@@ -1,0 +1,3 @@
+[0080.00] XSE: XSE|BEGIN|v=6|export=300004|trigger=console|date=2035-05-10T07:20|history=3012|realtime=32
+[0080.00] XSE: XSE|RESOURCES|supplies=230|intel=40
+[0080.01] XSE: XSE|END|export=300004|lines=3

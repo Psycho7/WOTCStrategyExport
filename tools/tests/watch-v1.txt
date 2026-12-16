@@ -1,0 +1,11 @@
+Log: Log file open, 12/16/26 08:00:00
+Init: Synthetic Launch.log for Watch-XseExport tests, format v1
+Log: Loading map
+[0010.00] XSE: XSE|BEGIN|v=1|export=100001|trigger=avenger_open|date=2035-03-01T08:00|history=1000|realtime=2
+[0010.00] XSE: XSE|SECTION|name=resources|count=1
+[0010.00] XSE: XSE|RESOURCES|supplies=100|intel=20
+[0010.00] XSE: XSE|SOLDIER|id=11|name=Test Alpha|rank=Squaddie
+[0010.01] XSE: XSE|END|export=100001|lines=5
+Log: Something unrelated
+[0020.00] XSE: XSE|BEGIN|v=1|export=100002|trigger=geoscape_open|date=2035-03-01T08:05|history=1003|realtime=12
+[0020.00] XSE: XSE|SECTION|name=resources|count=1

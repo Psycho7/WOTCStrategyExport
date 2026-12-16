@@ -86,7 +86,15 @@ War of the Chosen SDK 装好后不能直接命令行编译，需要先改三处�
 | `UpdateSelectedMissionData`、`CacheSelectedMissionData` | 影子室的敌人信息在玩家打开任务界面时才生成，会掷随机数并提交游戏状态 | 只读游戏已经缓存的数据，没有缓存时输出 `status=not_cached` |
 | `UIChosenInfo`、`UIAdventOperations` 的初始化 | 打开界面时会提交一个事件状态（触发剧情语音），黑暗事件卡片在 `bChosenActionEvent` 时也会提交 | 只读数据，不调用界面函数。另外 `AlienHQ.bHasSeenDoomMeter` 由界面自己写，mod 不写 |
 
-打开研究所、试验场等界面时，history 序号也会增加。这是游戏自己提交的事件（比如 `OpenChooseResearch`），不是本 mod 造成的。
+打开下面这些界面时 history 序号也会增加。这是游戏自己提交的游戏状态，不是本 mod 造成的，导出发生在提交之后（详见 FORMAT.md 的"触发"）：
+
+- 选择研究：提交 `OpenChooseResearch`；科研树耗尽时 `GetAvailableTechsForResearch` 随机选突破科研并提交。
+- 黑市购买：重算加急科研的价格并提交。
+- 黑市出售：给还没定价的物品随机定价并提交。
+- 抵抗报告：提交月度报告的叙事事件。
+- 抵抗命令：每次打开都提交 "Policy Screen Init"。
+- 隐秘行动：每次打开都提交叙事事件，其中有随机数。
+- 晋升：打开之前游戏先调用 `PromoteSoldier` 完成晋升并提交。
 
 ## 验证方法
 

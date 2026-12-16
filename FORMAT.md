@@ -18,20 +18,71 @@ build.cmd debug
 
 ## 触发
 
-| 触发方式 | `trigger=` 的值 |
-|---|---|
-| 复仇者号主界面（UIFacilityGrid）打开或重新获得焦点 | `avenger_open` / `avenger_focus` |
-| 地球仪（UIStrategyMap） | `geoscape_open` / `geoscape_focus` |
-| 任意任务界面（UIMission 及其子类） | `mission_screen_open` / `..._focus` |
-| 编队界面（UISquadSelect） | `squad_select_open` / `..._focus` |
-| 控制台命令 `XSEExport`（需要 `-allowconsole`） | `console` |
+自动导出由下表中的界面触发：界面打开（`open`）或重新获得焦点（`focus`）时启动一个 0.75 秒的计时器，期间再有触发就重新计时，到点时导出一次。判断按表的顺序，子类按父类算，表里单列的子类先判断。
 
-自动导出会等 0.75 秒并做防抖。如果 `load` 和游戏状态的 history 序号都和上一次自动导出时相同，就跳过。控制台命令总是导出，也不影响这个判断。
+| 界面 | 短名 | 触发的事件 |
+|---|---|---|
+| 复仇者号主界面（`UIFacilityGrid`） | `avenger` | open、focus |
+| 地球仪（`UIStrategyMap`） | `geoscape` | open、focus |
+| 任务界面（`UIMission` 及其子类） | `mission_screen` | open、focus |
+| 编队界面（`UISquadSelect`） | `squad_select` | open、focus |
+| 选择研究（`UIChooseResearch`，不含它的三个子类：研究档案、影子室档案、图纸档案） | `choose_research` | open（focus 见下） |
+| 选择试验场项目（`UIChooseProject`） | `choose_project` | 同上 |
+| 抵抗报告（`UIResistanceReport`） | `resistance_report` | 同上 |
+| 抵抗命令（`UIStrategyPolicy`） | `resistance_orders` | 同上 |
+| 隐秘行动（`UICovertActions`） | `covert_actions` | 同上 |
+| 英雄晋升（`UIArmory_PromotionHero`，派系英雄，以及训练中心里打开的晋升界面） | `promotion_hero` | 同上 |
+| 灵能兵晋升（`UIArmory_PromotionPsiOp`） | `promotion_psi` | 同上 |
+| 晋升（`UIArmory_Promotion`，不含上面两种） | `promotion` | 同上 |
+| 黑市购买（`UIBlackMarket_Buy`） | `black_market_buy` | 同上 |
+| 黑市出售（`UIBlackMarket_Sell`） | `black_market_sell` | 同上 |
+| 游击战术学院（`UIOfficerTrainingSchool`） | `gts` | 同上 |
 
-没有导出时输出一行 `SKIP`。它不在 `BEGIN` / `END` 块里，有两种：
+控制台命令 `XSEExport`（需要 `-allowconsole`）总是立即导出，`trigger=console`。
 
+### 计时器到点时
+
+1. 取这时最上层的界面（游戏界面栈的栈顶）。
+2. 最上层的界面不在表里（比如弹窗 `UIAlert`、研究报告 `UIResearchReport`、对话框）：不导出，输出 `SKIP|trigger=<t>|reason=not_on_trigger_screen|screen=<类名>`。`trigger` 是最后一次启动计时器的事件：发出事件的界面的短名加 `_open` 或 `_focus`。弹窗关掉后，如果下面是上表里的界面，它重新获得焦点时会再触发一次。下面不是表里的界面时不会再触发：例如研究完成时没有可选的研究，研究所就不会打开选择研究界面，关掉研究报告后停在研究所主界面，离开研究所之前不会再导出。
+3. 最上层的界面在表里：`trigger` 取最上层界面的短名，加上最后一次启动计时器的事件类型（`_open` 或 `_focus`）。然后按下面的规则去重，不跳过就导出，`BEGIN` 带 `screen`。
+
+所以 `trigger` 说明的是导出时玩家停在哪个界面，不一定是发出事件的那个界面。例如月初报告是一页接一页的：每关掉一页，地球仪重新获得焦点，游戏随即打开下一页。天选者活动、黑暗事件两页不在表里，到点时输出 `SKIP|trigger=geoscape_focus|reason=not_on_trigger_screen`。到了抵抗命令这一页，它的 open 事件在地球仪重新获得焦点之后才到，v7 记成 `resistance_orders_open`（v6 记成 `geoscape_focus`）；如果新命令卡的弹窗盖在上面，就先 SKIP，关掉弹窗后再记 `resistance_orders_focus`。
+
+`trigger` 的取值：`console`，或者上表的短名加 `_open` / `_focus`。
+
+### 决策界面的 focus
+
+上表从选择研究开始的 11 个界面只在打开时触发，重新获得焦点时一般不触发。例外：上一次计时器到点的结果是 `not_on_trigger_screen` 时，它们的 focus 也启动计时器，这时 `trigger` 是 `<短名>_focus`。
+
+原因是这些界面打开时常被游戏自己推出的界面盖住：研究完成后去研究所，选择研究上面压着研究报告和解锁弹窗；晋升、抵抗命令、隐秘行动打开时也可能弹出新兵种、新命令卡或教程弹窗。打开的那次计时器到点时最上层是弹窗，只能跳过；等弹窗关掉，界面收到的只有 focus。如果这个 focus 也不触发，玩家停在这些界面上时就一直不会导出。
+
+### 去重
+
+如果 `load` 和游戏状态的 history 序号都和上一次自动导出时相同，就跳过。控制台命令总是导出，也不影响这个判断。
+
+### SKIP
+
+没有导出时输出一行 `SKIP`。它不在 `BEGIN` / `END` 块里，有三种：
+
+- `SKIP|trigger=<t>|reason=not_on_trigger_screen|screen=<类名>`：计时器到点时最上层的界面不在上表里，见上文。`screen` 取不到时为空。
 - `SKIP|trigger=<t>|reason=unchanged|load=<n>|history=<h>`：自动导出时 `load` 和 history 序号都和上一次自动导出相同。
 - `SKIP|trigger=<t>|reason=not_in_strategy`：导出时不在战略层（取不到 `HQPRES` 或 XCOM 总部）。自动导出和控制台导出都可能输出这一种。
+
+### 打开这些界面时游戏自己提交的游戏状态
+
+下面这些界面打开时，游戏自己会提交游戏状态，history 序号随之增加。这不是本 mod 造成的，本 mod 也不调用这些界面上的任何函数。
+
+| 界面 | 游戏提交了什么 |
+|---|---|
+| 选择研究 | 每次打开都提交 `OpenChooseResearch` 事件。没有可研究的科研、也没有存着的突破科研时，还会随机选一个突破科研并提交 |
+| 黑市购买 | 每次打开都提交一次：重算加急科研的价格，并下架已经用不上的天选者情报 |
+| 黑市出售 | 有物品还没定价时随机定价并提交 |
+| 抵抗报告 | 化身尸检完成之前，打开时提交议会发言的事件 |
+| 抵抗命令 | 打开前提交 `OnViewStrategyPolicies`；打开时每次都提交一次，记下当前的命令卡槽。有新命令卡或第一次打开时，还会弹窗并提交 |
+| 隐秘行动 | 每次打开都提交一次叙事事件，其中有随机数。打开时弹了教程的，等教程关掉、界面第一次重新获得焦点时才提交 |
+| 晋升（三种） | 打开之前，游戏先给能晋升的士兵完成晋升（随机分配兵种、技能等）并提交 |
+
+一般情况下，这些提交都在本 mod 收到 open 或 focus 之前完成，导出又在那之后至少 0.75 秒，所以导出看到的是提交之后的状态。抵抗命令和隐秘行动是例外：它们在界面自己的 OnInit 里提交，而 OnInit 要等界面加载完才发出。在月初报告这类流程里，地球仪先重新获得焦点，游戏才推入这两个界面；如果界面加载超过 0.75 秒，可能先导出一次 `_focus`（在提交之前），再导出一次 `_open`（在提交之后）。因为 history 序号变了，这种导出不会被去重跳过，日志量会比 v6 多，归档时再按内容去重。
 
 进入战术地图时（战术界面 `UITacticalHUD` 初始化）只输出一行 `PHASE`，不做完整导出，见下文"战役和时间线"。
 
@@ -45,7 +96,7 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 
 | 记录 | 含义 |
 |---|---|
-| `BEGIN` | `v` 格式版本，`seq` 本进程内的序号，`trigger`，`date` 游戏内日期时间（`YYYY-MM-DDTHH:MM`，取不到时为 `unknown`），`history` history 序号，`realtime` 真实时间秒数（`WorldInfo.RealTimeSeconds` 取整，游戏暂停时也在走），`load`、`load_kind`、`rewind`、`campaign_changed`；导出时最上层是任务界面或编队界面时另有 `selected_mission`。见下文"战役和时间线" |
+| `BEGIN` | `v` 格式版本，`seq` 本进程内的序号，`trigger`（见上文"触发"），`screen` 导出时最上层界面的类名（不含包名，如 `UIChooseResearch`；控制台导出也有，取不到时为空），`date` 游戏内日期时间（`YYYY-MM-DDTHH:MM`，取不到时为 `unknown`），`history` history 序号，`realtime` 真实时间秒数（`WorldInfo.RealTimeSeconds` 取整，游戏暂停时也在走），`load`、`load_kind`、`rewind`、`campaign_changed`；导出时最上层是任务界面或编队界面时另有 `selected_mission`。见下文"战役和时间线" |
 | `CAMPAIGN` | 战役的开局设置，每次导出都有，紧跟 `BEGIN`。字段见下文"战役和时间线"。取不到战役设置时只有 `campaign=`（空）和 `status=missing` |
 | `ENCTEST` | 编码自检：`raw` 是原文，故意不转义，用来检查 Launch.log 的编码，读取方看到乱码是正常的；`esc` 是同一个字符串转义后的结果。字符串取第一个士兵的兵种名；没有士兵、或第一个士兵没有兵种时，两个都为空 |
 | `SECTION` | `name`、`count`（这一段实际输出的计入行数，见下文"段和计数"）。试验场没建、或取不到外星总部时另有 `status`，`count=0`；其他段没有内容时只有 `count=0` |
@@ -234,3 +285,11 @@ v7 的改动按主题分小节。
 - `SKIP`（`reason=unchanged`）：新增 `load`。自动导出的去重条件改为 `load` 和 history 都和上次相同。
 - 文档：写明 `SOLDIER` 的 `in_squad` 在编队界面之外的含义。
 - `SOLDIER` 的 `in_squad` 改为直接读 `XComHQ.Squad`。v6 用的是原版的 native 函数 `IsUnitInSquad`，结算界面点"继续"后，已被移出小队名单的受伤士兵仍是 1。
+
+### 触发时机
+
+- `trigger` 的含义变了：v6 用发出事件的界面命名，v7 用计时器到点时最上层的界面命名。v6 的 `geoscape_focus`、`avenger_focus` 可能是在研究报告、抵抗命令等界面上导出的，v7 不会再这样。
+- 新增 11 个决策界面的触发：选择研究、选择试验场项目、抵抗报告、抵抗命令、隐秘行动、三种晋升界面、黑市购买和出售、游击战术学院。只在打开时触发；上一次计时器因为最上层不是触发界面而跳过时，focus 也触发。短名见"触发"。
+- `BEGIN`：新增 `screen`，控制台导出也有。
+- `SKIP`：新增 `reason=not_on_trigger_screen`，带 `screen`。最上层不是触发界面时不再导出。
+- 文档：写明打开哪些界面时游戏自己会提交游戏状态。

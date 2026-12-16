@@ -34,6 +34,7 @@ function bool DoExport(string Trigger)
 {
 	local XComGameState_HeadquartersXCom XComHQ;
 	local XComGameState_CampaignSettings Settings;
+	local UIScreen Screen;
 	local TDateTime GameTime;
 	local string Campaign, S;
 	local int HistoryIndex, Day, Seconds, Rewind, CampaignChanged, SelectedMission;
@@ -59,13 +60,15 @@ function bool DoExport(string Trigger)
 	Seq = class'X2DownloadableContentInfo_WOTCStrategyExport'.static.NextSeq();
 	LineCount = 0;
 
-	S = "BEGIN|v=" $ XSE_FORMAT_VERSION $ "|seq=" $ Seq $ "|trigger=" $ Trigger
+	// The screen is only held in a local and only its class and fields are read.
+	Screen = `HQPRES.ScreenStack.GetCurrentScreen();
+	S = "BEGIN|v=" $ XSE_FORMAT_VERSION $ "|seq=" $ Seq $ "|trigger=" $ Trigger $ "|screen=" $ ScreenClassName(Screen)
 		$ "|date=" $ GetGameDateString() $ "|history=" $ HistoryIndex
 		$ "|realtime=" $ int(class'WorldInfo'.static.GetWorldInfo().RealTimeSeconds)
 		$ "|load=" $ class'X2DownloadableContentInfo_WOTCStrategyExport'.static.GetLoadNum()
 		$ "|load_kind=" $ class'X2DownloadableContentInfo_WOTCStrategyExport'.static.GetLoadKind()
 		$ "|rewind=" $ Rewind $ "|campaign_changed=" $ CampaignChanged;
-	SelectedMission = GetSelectedMissionID(XComHQ);
+	SelectedMission = GetSelectedMissionID(XComHQ, Screen);
 	if (SelectedMission != 0)
 		S $= "|selected_mission=" $ SelectedMission;
 	Emit(S);
@@ -179,19 +182,24 @@ static function XComGameState_CampaignSettings GetCampaignSettings()
 // (its own MissionRef; GOps changes it as the player switches), or squad select
 // (XComHQ.MissionRef, set just before squad select opens). XComHQ.MissionRef is not used
 // anywhere else: it keeps pointing at the last mission through the after-action screens.
-// The screen is only held in a local and only its field is read.
-static function int GetSelectedMissionID(XComGameState_HeadquartersXCom XComHQ)
+static function int GetSelectedMissionID(XComGameState_HeadquartersXCom XComHQ, UIScreen Screen)
 {
-	local UIScreen Screen;
 	local UIMission MissionScreen;
 
-	Screen = `HQPRES.ScreenStack.GetCurrentScreen();
 	MissionScreen = UIMission(Screen);
 	if (MissionScreen != none)
 		return MissionScreen.MissionRef.ObjectID;
 	if (UISquadSelect(Screen) != none)
 		return XComHQ.MissionRef.ObjectID;
 	return 0;
+}
+
+// Class name of a screen without its package, e.g. UIChooseResearch; "" for none.
+static function string ScreenClassName(UIScreen Screen)
+{
+	if (Screen == none)
+		return "";
+	return string(Screen.Class.Name);
 }
 
 //---------------------------------------------------------------------------------------

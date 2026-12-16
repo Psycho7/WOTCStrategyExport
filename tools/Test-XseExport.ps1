@@ -404,10 +404,12 @@ function Get-ContextVersion([int] $Line) {
 }
 
 if (-not $LogPath) {
-    if (-not $env:USERPROFILE) {
+    # The game writes under the user's Documents folder, wherever it is redirected (OneDrive).
+    $docs = [Environment]::GetFolderPath('MyDocuments')
+    if (-not $docs) {
         throw 'No default Launch.log location on this system: pass -LogPath.'
     }
-    $LogPath = Join-Path $env:USERPROFILE 'Documents' 'my games' 'XCOM2 War of the Chosen' 'XComGame' 'Logs' 'Launch.log'
+    $LogPath = Join-Path $docs 'my games' 'XCOM2 War of the Chosen' 'XComGame' 'Logs' 'Launch.log'
 }
 # .NET resolves relative paths against the process directory, not the current location.
 $LogPath = Convert-Path -LiteralPath $LogPath

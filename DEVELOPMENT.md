@@ -10,7 +10,7 @@
    cmd /c "build.cmd default > build_last.log 2>&1"
    Select-String -Path build_last.log -Pattern 'WOTCStrategyExport\\.*(error|warning)|SUCCESS|FAIL|Crash detected'
    ```
-   编译成功后会自动复制到游戏的 Mods 目录。游戏开着时也能复制，但脚本只在游戏启动时加载，要**重启游戏**才生效。
+   编译成功后会自动复制到游戏的 Mods 目录。**编译前先退出游戏**：游戏开着时 mod 的 `.u` 文件被占用，复制会一直重试（见下文"工具链的坑"）。脚本只在游戏启动时加载，改完要重启游戏才生效。
 3. **运行**：先开 Steam，再运行 `launch_xcom2.cmd`，读档触发一次导出。
 4. **查日志**：在 `Launch.log`（`%USERPROFILE%\Documents\my games\XCOM2 War of the Chosen\XComGame\Logs\`）里确认三件事：
    - 有 `Checking DLC installation for ...\Mods\WOTCStrategyExport`，说明 mod 被扫描到了；
@@ -53,7 +53,8 @@ War of the Chosen SDK 装好后不能直接命令行编译，需要先改三处�
 | 在主菜单崩溃，日志里有 `Failed to find function DLCInfoUpdateWeaponMaterial in PD_XGWeapon` | 当时 Steam 没开（日志里是 `STEAMWORKS initialized 0`）。出问题的类来自其他创意工坊 mod，不是本 mod。是不是 Steam 没开导致的，没有完全证实 | 启动脚本会检查 Steam，没开就拒绝启动 |
 | 编译器直接崩溃，日志里只有 `Crash Detected`，没有报错原因 | 见下文"UnrealScript 的坑"中结构体三元表达式一条 | 先看 SDK 的 `XComGame\Logs\*-Crash\*_Logfile.log`，崩溃前最后处理的是哪个文件，再查最近新加的不常见写法 |
 | PowerShell 脚本输出多了空行 | `$x = if (...) { @(,$arr) }` 会把数组展开 | 改成按下标循环。涉及嵌套数组的赋值都要小心展开问题 |
-| 控制台命令输入后看起来没反应 | 中文输入法可能让输入变成 `XsXSEExport` 这样的乱码；命令本身也不会在屏幕上给提示 | 先切到英文输入法；结果只在日志里 |
+| 编译卡在 `Copying built mod to game directory...` 不动 | 游戏开着，`WOTCStrategyExport.u` 被占用。X2ModBuildCommon 用 Robocopy `/R:1000000 /W:30` 复制，每 30 秒重试一次，几乎不会自己停 | 退出游戏，复制会在下一次重试时自动完成；以后编译前先退出游戏 |
+| 控制台命令输入后看起来没反应 | 中文输入法可能让输入变成 `XsXSEExport` 这样的乱码；命令本身也不会在屏幕上给提示。用 `~` 打开的大控制台里，输入的字看不见，但命令照常执行 | 先切到英文输入法；结果只在日志里 |
 
 ## UnrealScript 的坑
 
@@ -130,12 +131,18 @@ War of the Chosen SDK 装好后不能直接命令行编译，需要先改三处�
   - 影子室研究列表。
   - 各科研的天数，只核对过界面上直接显示的两项。
   - 试验场队列 `PG_QUEUE`。
+  - research、proving_ground、threats 的 `SECTION` 的 `count`：只在个别条目取不到游戏状态或模板时，才会和按引用个数算的结果不同，验证用的存档里没碰到。
+- **任务**：影子室建成前出击过、没打下来、仍在地图上的任务，影子室建成后不打开任务界面就导出：会不会出现 `status=ok`、`shadow_count` 为空而 `count` 有数字。
 - **战役和时间线**：
-  - 计时器挂在旧的 HQPRES 上时，读档或切换战术层、战略层会怎样：计时器会不会丢、会不会报错。源码里得不出结论（在 native 里）。
-  - DLCInfo 类默认值上的状态（`seq`、`load` 等）能不能跨读档、跨换地图保留，以及在 static 函数里给 config 变量的 `default.X` 赋值能不能编译通过。
-  - 读战术存档、打完回到战略层时，`load_kind` 是不是 `from_tactical`。
-  - `CAMPAIGN` 的 `campaign`（`StartTime`）的实际格式。
-  - 会话状态是 config 变量，游戏退出时会不会被写回 ini。退出游戏后检查用户目录的 `Documents\my games\XCOM2 War of the Chosen\XComGame\Config\XComGame.ini` 里没有 `[WOTCStrategyExport.X2DownloadableContentInfo_WOTCStrategyExport]` 这一节，并且重启后第一个 `BEGIN` 是 `seq=1`。
+  - 计时器挂在旧的 HQPRES 上时，读档或切换战术层、战略层会怎样：计时器会不会丢、会不会报错。源码里得不出结论（在 native 里）。从编队界面立刻出击、读档、从战术层回来，这几次换地图时都没有挂着的计时器，没丢导出、没有错误，但这种情况本身没触发。
+  - 读另一个战役的存档：`campaign_changed=1`，该战役第一次导出 `rewind=0`。
+  - 开新战役并跳过教程：首关有 `PHASE`，首关回来是 `new_campaign`，第二次回来是 `from_tactical`。
+  - 挑战模式、多人对战开局时，游戏发出开新战役通知带的可能是战略层的开局状态，`load` 会不会因此加 1。
+  - 多小队任务：`in_squad` 只看 `XComHQ.Squad`，另外存在 `AllSquads` 里的小队不算，没和界面对照过。
+- **触发**：
+  - 月末报告里的天选者活动页（`UIResistanceReport_ChosenEvents`）、新命令卡弹窗、教程弹窗：先出 SKIP、关掉后再出 `_focus` 的路径。
+  - 晋升界面上弹出确认框时的同一条路径。
+  - 影子室资料库（`UIShadowChamberArchives`）：应该没有输出。
+- **脚本**："文档"被 OneDrive 重定向时，各脚本的默认日志路径（用 `GetFolderPath('MyDocuments')`）。
 - **其他**：
-  - 控制台命令 `XSEExport`。
   - 不在编队里的士兵（疲惫、隐秘行动、羁绊、技能）。

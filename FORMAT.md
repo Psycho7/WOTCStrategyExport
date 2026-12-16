@@ -96,7 +96,7 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 
 | 记录 | 含义 |
 |---|---|
-| `BEGIN` | `v` 格式版本，`seq` 本进程内的序号，`trigger`（见上文"触发"），`screen` 导出时最上层界面的类名（不含包名，如 `UIChooseResearch`；控制台导出也有，取不到时为空），`date` 游戏内日期时间（`YYYY-MM-DDTHH:MM`，取不到时为 `unknown`），`history` history 序号，`realtime` 真实时间秒数（`WorldInfo.RealTimeSeconds` 取整，游戏暂停时也在走），`load`、`load_kind`、`rewind`、`campaign_changed`；导出时最上层是任务界面或编队界面时另有 `selected_mission`。见下文"战役和时间线" |
+| `BEGIN` | `v` 格式版本，`seq` 本进程内的序号，`trigger`（见上文"触发"），`screen` 导出时最上层界面的类名（不含包名，如 `UIChooseResearch`；控制台导出也有，取不到时为空），`date` 游戏内日期时间（`YYYY-MM-DDTHH:MM`，取不到时为 `unknown`；是游戏内部的 GMT 时间，和界面不同：复仇者号上的时钟和存档名显示的是复仇者号所在地的当地时间，两者差一个随位置而定的时差），`history` history 序号，`realtime` 真实时间秒数（`WorldInfo.RealTimeSeconds` 取整，游戏暂停时也在走；每次加载地图后从 0 开始，读档、从战术层回来时都实测如此），`load`、`load_kind`、`rewind`、`campaign_changed`；导出时最上层是任务界面或编队界面时另有 `selected_mission`。见下文"战役和时间线" |
 | `CAMPAIGN` | 战役的开局设置，每次导出都有，紧跟 `BEGIN`。字段见下文"战役和时间线"。取不到战役设置时只有 `campaign=`（空）和 `status=missing` |
 | `ENCTEST` | 编码自检：`raw` 是原文，故意不转义，用来检查 Launch.log 的编码，读取方看到乱码是正常的；`esc` 是同一个字符串转义后的结果。字符串取第一个士兵的兵种名；没有士兵、或第一个士兵没有兵种时，两个都为空 |
 | `SECTION` | `name`、`count`（这一段实际输出的计入行数，见下文"段和计数"）。试验场没建、或取不到外星总部时另有 `status`，`count=0`；其他段没有内容时只有 `count=0` |
@@ -220,7 +220,7 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 
 | 字段 | 含义 |
 |---|---|
-| `campaign` | 战役开始的时间（`StartTime`），游戏用它作战役的唯一标识。原样转义输出，格式由游戏决定。开局后界面不显示 |
+| `campaign` | 战役开始的时间（`StartTime`），游戏用它作战役的唯一标识。原样转义输出，格式由游戏决定，实测是开局时的真实日期时间，如 `2026.12.08-19.26.09`。开局后界面不显示 |
 | `difficulty` | 难度显示名，取不到时为空 |
 | `difficulty_n` | 难度档位，0-3 |
 | `tactical_difficulty_n`、`strategy_difficulty_n`、`game_length_n` | 战术难度、战略难度、游戏长度的档位下标。开局后界面不显示 |

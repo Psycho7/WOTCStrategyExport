@@ -4,6 +4,7 @@ BuildCache/
 
 # 导出样本（来自存档，只留在本地）
 exports/
+XseArchive/
 
 # ModBuddy / Visual Studio
 .vs/

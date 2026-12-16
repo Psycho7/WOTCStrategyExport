@@ -1,0 +1,5 @@
+[0060.00] XSE: XSE|SOLDIER|id=31|name=Test Charlie|rank=Sergeant
+[0060.01] XSE: XSE|END|export=300002|lines=4
+[0070.00] XSE: XSE|BEGIN|v=6|export=300003|trigger=squad_select_open|date=2035-05-10T07:00|history=3009|realtime=22
+[0070.00] XSE: XSE|RESOURCES|supplies=220|intel=40
+[0070.01] XSE: XSE|END|export=300003|lines=3

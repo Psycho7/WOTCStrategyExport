@@ -64,10 +64,11 @@ function Compare-CheckerOutput($Expected, [string[]] $Output, [int] $ExitCode) {
     return , $problems
 }
 
-# Same bytes with CRLF on every other line.
+# Same lines with CRLF on every other line. A Windows checkout (core.autocrlf) may already
+# have CRLF in the sample, so split on either ending, or the CRLF lines would get "\r\r\n".
 function Write-MixedLineEndings([string] $Source, [string] $Target) {
     $text = [System.IO.File]::ReadAllText($Source)
-    $lines = $text -split "`n"
+    $lines = $text -split "`r?`n"
     $sb = [System.Text.StringBuilder]::new()
     for ($i = 0; $i -lt $lines.Length; $i++) {
         [void]$sb.Append($lines[$i])

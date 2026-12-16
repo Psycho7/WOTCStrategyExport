@@ -36,7 +36,7 @@ XCOM 2: War of the Chosen 的只读 mod：把战略层信息整理成结构化�
 
 1. **编译**：`build.cmd`。SDK 和游戏路径写在 `build.cmd` 里，按自己的安装位置修改。SDK 第一次使用前要先改几处配置，见 [DEVELOPMENT.md](DEVELOPMENT.md#sdk-修复)。编译成功后自动部署到游戏的 `XComGame\Mods` 目录。
 2. **启动**：先开 Steam，再运行 `launch_xcom2.cmd`。它会把 mod 加入启用列表并直接启动游戏，具体改动见下一节。游戏路径和备份目录写在 `tools\Launch-WithExport.ps1` 里。不要用国服启动器启动，它会把 mod 列表冲掉。
-3. **触发**：进入复仇者号主界面、地球仪、任务界面或编队界面时自动导出。也可以在控制台输入 `XSEExport`。
+3. **触发**：进入复仇者号主界面、地球仪、任务界面或编队界面时自动导出。也可以在控制台输入 `XSEExport`。进入战术地图时不做完整导出，只在块外输出一行 `PHASE`。
 4. **读取**：`pwsh -File tools\Read-XseExport.ps1`，从 `Launch.log` 取出最新一次导出并解码中文。
 
 ## 对游戏的改动和卸载

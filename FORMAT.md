@@ -26,12 +26,14 @@ build.cmd debug
 | 编队界面（UISquadSelect） | `squad_select_open` / `..._focus` |
 | 控制台命令 `XSEExport`（需要 `-allowconsole`） | `console` |
 
-自动导出会等 0.75 秒并做防抖。如果游戏状态的 history 序号和上一次自动导出时相同，就跳过。控制台命令总是导出。
+自动导出会等 0.75 秒并做防抖。如果 `load` 和游戏状态的 history 序号都和上一次自动导出时相同，就跳过。控制台命令总是导出，也不影响这个判断。
 
 没有导出时输出一行 `SKIP`。它不在 `BEGIN` / `END` 块里，有两种：
 
-- `SKIP|trigger=<t>|reason=unchanged|history=<h>`：自动导出时 history 序号和上一次自动导出相同。
+- `SKIP|trigger=<t>|reason=unchanged|load=<n>|history=<h>`：自动导出时 `load` 和 history 序号都和上一次自动导出相同。
 - `SKIP|trigger=<t>|reason=not_in_strategy`：导出时不在战略层（取不到 `HQPRES` 或 XCOM 总部）。自动导出和控制台导出都可能输出这一种。
+
+进入战术地图时（战术界面 `UITacticalHUD` 初始化）只输出一行 `PHASE`，不做完整导出，见下文"战役和时间线"。
 
 ## 输出格式
 
@@ -43,12 +45,13 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 
 | 记录 | 含义 |
 |---|---|
-| `BEGIN` | `v` 格式版本，`export` 随机编号，`trigger`，`date` 游戏内日期时间（`YYYY-MM-DDTHH:MM`，取不到时为 `unknown`），`history` history 序号，`realtime` 真实时间秒数（`WorldInfo.RealTimeSeconds` 取整，游戏暂停时也在走） |
+| `BEGIN` | `v` 格式版本，`seq` 本进程内的序号，`trigger`，`date` 游戏内日期时间（`YYYY-MM-DDTHH:MM`，取不到时为 `unknown`），`history` history 序号，`realtime` 真实时间秒数（`WorldInfo.RealTimeSeconds` 取整，游戏暂停时也在走），`load`、`load_kind`、`rewind`、`campaign_changed`；导出时最上层是任务界面或编队界面时另有 `selected_mission`。见下文"战役和时间线" |
+| `CAMPAIGN` | 战役的开局设置，每次导出都有，紧跟 `BEGIN`。字段见下文"战役和时间线"。取不到战役设置时只有 `campaign=`（空）和 `status=missing` |
 | `ENCTEST` | 编码自检：`raw` 是原文，故意不转义，用来检查 Launch.log 的编码，读取方看到乱码是正常的；`esc` 是同一个字符串转义后的结果。字符串取第一个士兵的兵种名；没有士兵、或第一个士兵没有兵种时，两个都为空 |
 | `SECTION` | `name`、`count`（这一段实际输出的计入行数，见下文"段和计数"）。试验场没建、或取不到外星总部时另有 `status`，`count=0`；其他段没有内容时只有 `count=0` |
 | `RESOURCES` | supplies、monthly_supplies（顶部栏显示的月收入）、intel、alloys、elerium、elerium_cores、ability_points、scientists、engineers、contacts 当前/上限（研究抵抗通讯后才有）、power 已用/产出、power_state |
 | `INV` | 仓库物品：item、item_t、qty（未改装的无限物品为 `inf`）、cat（ItemCat）、weapon_cat（武器才有）、tier、`infinite=1`、`modified=1`，改装过并装了配件的另有 upgrades、upgrades_t。筛选规则和仓库界面一样（HideInInventory、HideIfResearched、HideIfPurchased）；无限物品仓库界面不显示，但这里会导出 |
-| `SOLDIER` | id、name、nick、rank/rank_n、class/class_t、char_t、status/status_n/status_unit（界面上显示的状态）、hq_status、mental/mental_t、will 当前/上限、hp 当前/上限、aim、mob、def、dodge、hack、psi、in_squad |
+| `SOLDIER` | id、name、nick、rank/rank_n、class/class_t、char_t、status/status_n/status_unit（界面上显示的状态）、hq_status、mental/mental_t、will 当前/上限、hp 当前/上限、aim、mob、def、dodge、hack、psi、in_squad（在 XCOM 总部的小队名单里。编队界面之外，它表示"上一次出击的小队里还能出任务的人"，见下文"战役和时间线"） |
 | `S_BOND` | 当前羁绊：id（士兵）、mate、mate_id、level |
 | `S_BOND_AVAIL` | 可以建立的羁绊：id（士兵）、mate、mate_id、next_level |
 | `S_ABIL` | 已获得的技能：id（士兵）、abil、abil_t |
@@ -89,8 +92,9 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 | `DARK_EVENT` | de_id、list（`pending` = 准备中，`active` = 进行中）、de。秘密事件：`secret=1`，de 为秘密标题，另有揭示费用字段，其他一概不输出。其他事件：de_t、summary，天选者打出的标 `chosen=1` |
 | `CHOSEN` | chosen_id；还没遇到的天选者只输出 `known=0`。已知的：`known=1`、chosen（名字）、nickname、class、chosen_t、`defeated=1`、knowledge_pct（情报条，含本月增长）、encounters、extracts、captured、action（本月行动，可能为空）、hunt_stage（0-2 = 敌对势力影响力，3 = 要塞已可进攻）、rival_faction、rival_faction_t |
 | `CHOSEN_TRAIT` | chosen_id、kind（`strength` / `weakness`）、slot，然后是 trait、trait_t、desc，未揭示的为 `hidden=1` |
-| `END` | `export`（和本块 `BEGIN` 相同）、`lines` = 本次导出的行数（含 `BEGIN` 和 `END` 本身） |
+| `END` | `seq`（和本块 `BEGIN` 相同）、`lines` = 本次导出的行数（含 `BEGIN` 和 `END` 本身） |
 | `SKIP` | 块外，见上文"触发" |
+| `PHASE` | 块外，进入战术地图时的一行，见下文"战役和时间线" |
 
 ## 段和计数
 
@@ -130,6 +134,68 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 - 类型列表（`types` 和 `shadow_crew`）不含平民和不在影子室显示的单位（如外星统治者）。`count` 不含平民，但含后者。
 - 装了 DLC_2 或某些 mod 时，影子室建成之前打开外星设施的任务界面，游戏也会写缓存，只是面板隐藏。影子室建成后，这些任务导出的是那次缓存的内容，可能早于影子室建成。
 
+## 战役和时间线
+
+这些字段让读取方分清是哪一局、本进程里第几次进入战略层、有没有回档。所有状态只在本进程内有效，重启游戏后从头算；跨进程的比较由读取方自己做。
+
+### seq 和 load
+
+- `seq`：本进程内递增的序号，从 1 开始。`BEGIN` 和 `PHASE` 共用一个计数器，各占一个号；`SKIP` 不占号。
+- `load`：本进程内第几次进入战略层，从 1 开始。0 表示 mod 还没收到过进入战略层或开新战役的通知。进入战术层不增加 `load`。TLE 天梯、挑战模式、多人对战开局时，游戏也会发出开新战役的通知，`load` 同样加 1，尽管这时没有进入战略层。所以 `load` 可以用来区分不同的加载，但不一定等于进入战略层的次数。
+- `load_kind`：这次是怎样进入战略层的。
+
+| `load_kind` | 含义 |
+|---|---|
+| `save` | 读了战略层存档 |
+| `from_tactical` | 从战术层回到战略层：出击回来，或读战术存档打完回来（后一种还没在游戏里验证） |
+| `new_campaign` | 开了新战役。跳过教程时，新战役先打第一关再进入战略层，这次返回不另算一次 `load`，仍是 `new_campaign` |
+| `unknown` | `load=0` |
+
+### rewind 和 campaign_changed
+
+两个字段总是输出 0 或 1。控制台导出也参与比较，并更新记录；`PHASE` 不参与。
+
+- `rewind=1`：和这个战役在本进程内上一次 `BEGIN` 相比，游戏时间更早（比到秒），或者游戏时间相同而 history 更小。在复仇者号里时游戏时间不走，所以时间相同、history 不同是常见情况。
+- `campaign_changed=1`：`CAMPAIGN` 的 `campaign` 和本进程内上一次 `BEGIN` 不同。
+- 本进程内第一次导出两个都是 0；某个战役在本进程内第一次导出时 `rewind=0`。
+
+### selected_mission
+
+`BEGIN` 的 `selected_mission` 是玩家正在看的任务，值对应 `MISSION` 的 `id`。导出时最上层是任务界面，取那个界面显示的任务；最上层是编队界面，取这次出击的任务。其他时候不输出：比如出击回来的结算界面期间，XCOM 总部记着的任务还是刚打完的那个，并不是玩家在选的任务。
+
+### CAMPAIGN
+
+数据来自战役设置（`XComGameState_CampaignSettings`）。开局后界面上还能看到的只有难度（暂停菜单"改变难度"）和铁人（铁人时暂停菜单的存档项是"保存并退出"），其他字段都标了"开局后界面不显示"。
+
+| 字段 | 含义 |
+|---|---|
+| `campaign` | 战役开始的时间（`StartTime`），游戏用它作战役的唯一标识。原样转义输出，格式由游戏决定。开局后界面不显示 |
+| `difficulty` | 难度显示名，取不到时为空 |
+| `difficulty_n` | 难度档位，0-3 |
+| `tactical_difficulty_n`、`strategy_difficulty_n`、`game_length_n` | 战术难度、战略难度、游戏长度的档位下标。开局后界面不显示 |
+| `ironman` | 铁人，0/1 |
+| `tutorial` | 开局时开了教程，0/1。开局后界面不显示 |
+| `xpack_narrative` | 遗失与被弃剧情，0/1。开局后界面不显示 |
+| `integrated_dlc` | 整合 DLC，0/1。开局后界面不显示 |
+| `second_wave` / `second_wave_t` | 二周目选项的显示名和内部名，逗号分隔，顺序一致；找不到显示名的项为空，但保留位置。开局后界面不显示 |
+| `narrative_dlc_t` | 开启了可选剧情的 DLC，逗号分隔。开局后界面不显示 |
+| `required_dlc_t` | 这个战役用到的 DLC 和 mod，逗号分隔。开局后界面不显示 |
+
+- 两个 DLC 列表只有内部名，没有显示名：取显示名要调用 native 函数 `GetDLCFriendlyName`，它有没有副作用还没确认。这是"每项同时带显示名"的例外。
+- 这些设置开局后也可能变：游戏里改难度会改难度和二周目；读档时如果装了新的 DLC 或 mod，游戏会把它加进 `required_dlc_t`。
+
+### PHASE
+
+`PHASE|phase=tactical|seq=<n>|campaign=<c>|date=<d>[|mission=<m>|mission_id=<id>]`
+
+- 每次进入战术地图（出击或读战术存档）时输出一行，只有 `phase=tactical` 一种。回到战略层由下一个 `BEGIN` 表明。
+- `campaign` 和 `CAMPAIGN` 的相同（取不到时为空）；`date` 格式同 `BEGIN`，是出击时从战略层带进战术层的游戏时间。
+- `mission` 是作战名（战术层任务介绍界面会显示），`mission_id` 是这个任务在战略层的 id，对应 `MISSION` 的 `id`。取不到战斗数据时两个都没有。
+
+### SOLDIER 的 in_squad
+
+`in_squad` 读的是 XCOM 总部的小队名单，玩家在编队界面里编排它。出击回来、结算界面关掉后，阵亡、被俘和当时不能出任务的人的位置被清空，其他人留在名单里，直到下次进编队界面；设施员工槽指派也可能把人移出。所以在编队界面之外，`in_squad=1` 的意思是"上一次出击的小队里还能出任务的人"。
+
 ## 读取导出
 
 ```
@@ -158,3 +224,12 @@ v7 的改动按主题分小节。
 - `SECTION` 的 `count`：research、proving_ground、threats 改为按实际输出的行数算。v6 按引用个数算，个别条目取不到游戏状态或模板而没有输出时，count 会偏大。
 - `MISSION`：`can_launch` 改为和任务界面一致。v6 只看 `CanLaunchMission`（任务来源和情境的条件），界面上"任务已锁定"的任务也是 1：外星设施所在地区还没联系、主线任务和天选者要塞还没满足条件（`bNotAtThreshold`）。锁定时新增 `locked=1`。
 - 文档补全：v6 已经输出、但这里之前没写的字段和规则（`BEGIN` 的 `realtime`、`END` 的 `export`、两种 `SKIP`、各条子记录的 `id`、`ENCTEST` 的 `raw` 不转义等）。这些不是格式变化。
+
+### 战役和时间线
+
+- `BEGIN`：删除 `export`（随机编号），换成本进程内递增的 `seq`；新增 `load`、`load_kind`、`rewind`、`campaign_changed`，以及可选的 `selected_mission`。
+- `END`：`export` 换成 `seq`。
+- 新记录 `CAMPAIGN`：块内，紧跟 `BEGIN`，计入 `lines`。
+- 新记录 `PHASE`：块外，进入战术地图时输出一行。
+- `SKIP`（`reason=unchanged`）：新增 `load`。自动导出的去重条件改为 `load` 和 history 都和上次相同。
+- 文档：写明 `SOLDIER` 的 `in_squad` 在编队界面之外的含义。

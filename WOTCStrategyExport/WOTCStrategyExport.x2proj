@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="12.0" DefaultTargets="Default" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <Guid>5b1c7e0e-3f6a-4c4e-9d0b-1a2f3c4d5e6f</Guid>
+    <Name>WOTC Strategy Export</Name>
+    <Description>Read-only export of strategy-layer info to Launch.log. Local use only.</Description>
+    <SteamPublishID>0</SteamPublishID>
+    <AssemblyName>WOTCStrategyExport</AssemblyName>
+    <RootNamespace>WOTCStrategyExport</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Folder Include="Config\" />
+    <Folder Include="Localization\" />
+    <Folder Include="Src\" />
+    <Folder Include="Src\WOTCStrategyExport\" />
+    <Folder Include="Src\WOTCStrategyExport\Classes\" />
+  </ItemGroup>
+  <PropertyGroup>
+    <SolutionRoot>$(MSBuildProjectDirectory)\..\</SolutionRoot>
+    <ScriptsDir>$(SolutionRoot).scripts\</ScriptsDir>
+    <BuildCommonRoot>$(ScriptsDir)X2ModBuildCommon\</BuildCommonRoot>
+  </PropertyGroup>
+  <Import Project="$(BuildCommonRoot)XCOM2.targets" />
+</Project>

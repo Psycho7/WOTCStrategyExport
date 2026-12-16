@@ -1,0 +1,71 @@
+# WOTCStrategyExport
+
+XCOM 2: War of the Chosen 的只读 mod：把战略层上玩家已经能看到的信息整理成结构化文本，写进游戏日志，让 Claude 一次读到全局状态，帮助选任务、配队、排研究和建设顺序。
+
+## 为什么做
+
+战略层的信息分散在十几个界面里：资源、士兵、任务、科研、设施、抵抗网络、天选者。要让 AI 帮忙做决策，就得让它看到这些信息，而截图转述又慢又容易漏。这个 mod 在进入相关界面时自动导出一份完整快照。
+
+## 导出什么
+
+一次导出约 650 行，分 12 类，每条同时带中文显示名和内部模板名：
+
+| 类别 | 内容 |
+| --- | --- |
+| 资源与仓库 | 补给、情报、合金、超铀等，仓库物品 |
+| 士兵 | 军衔、兵种、状态、羁绊、技能、装备 |
+| 工程师与科学家 | 技能、是否忙碌、分配位置 |
+| 任务 | 地球仪上可见的任务、奖励、情境、反制的黑暗事件、影子室敌人 |
+| 科研 / 试验场 / 制造 | 可选项目、费用、预计天数、进行中的项目 |
+| 复仇者号设施 | 设施格、升级、电力、员工、可建设施 |
+| 抵抗网络 | 大陆加成、地区联系和中继、三大势力、抵抗命令 |
+| 隐秘行动 | 可选行动、奖励、风险、人员和费用槽 |
+| 威胁 | 化身计划进度、黑暗事件、天选者情报 |
+
+字段格式见 [FORMAT.md](FORMAT.md)。
+
+## 原则
+
+- **只读**：不改游戏逻辑和存档，不覆盖原版类（只用 `UIScreenListener`），不创建或提交游戏状态，不掷随机数。很多看似只读的原版函数其实有副作用，这些都改成按原版公式自己计算。
+- **不剧透**：只导出界面上已经显示给玩家的信息。隐藏的黑暗事件、未揭示的天选者弱点、未侦测的敌人都不导出。
+- **对照界面验证**：每项导出都在游戏里触发，和界面截图逐项对照。
+
+## 使用
+
+需要：XCOM 2: War of the Chosen、War of the Chosen SDK、Steam、PowerShell 7（`pwsh`）。
+
+1. **编译**：`build.cmd`。SDK 和游戏路径写在 `build.cmd` 里，按自己的安装位置修改。SDK 第一次使用前要先改几处配置，见 [DEVELOPMENT.md](DEVELOPMENT.md#sdk-修复)。编译成功后自动部署到游戏的 `XComGame\Mods` 目录。
+2. **启动**：先开 Steam，再运行 `launch_xcom2.cmd`。它会把 mod 加入启用列表并直接启动游戏，具体改动见下一节。游戏路径和备份目录写在 `tools\Launch-WithExport.ps1` 里。不要用国服启动器启动，它会把 mod 列表冲掉。
+3. **触发**：进入复仇者号主界面、地球仪、任务界面或编队界面时自动导出。也可以在控制台输入 `XSEExport`。
+4. **读取**：`pwsh -File tools\Read-XseExport.ps1`，从 `Launch.log` 取出最新一次导出并解码中文。
+
+## 对游戏的改动和卸载
+
+mod 本身只读，但编译和启动脚本会改动下面这些项目外的文件。启动脚本改文件前会先备份。
+
+| 文件 | 改动 | 恢复方法 |
+|---|---|---|
+| 游戏目录 `XComGame\Config\DefaultModOptions.ini` | 追加 `ActiveMods="WOTCStrategyExport"` | 删掉这一行；或用国服启动器启动一次，它会自动重写 |
+| 用户目录 `Documents\my games\XCOM2 War of the Chosen\XComGame\Config\XComEngine.ini` | `[Engine.DownloadableContentEnumerator]` 下追加 `ModRootDirs=<游戏目录>\XComGame\Mods\` | 删掉这一行；或用备份恢复；或用国服启动器启动一次 |
+| 游戏目录 `XComGame\Mods\WOTCStrategyExport\` | 编译后部署的 mod | 删除整个文件夹即卸载 |
+| SDK 的 `Development\Src`、`XComGame\Script\*.u` 等 | X2ModBuildCommon 编译时的正常产物 | 不需要处理 |
+| SDK 的三个配置文件 | 首次配置 SDK 时手动修改，见 [DEVELOPMENT.md](DEVELOPMENT.md#sdk-修复) | 用自己的备份覆盖回去 |
+
+## 状态
+
+上面列出的内容都已实现，并在游戏里和界面截图逐项对照过。当前输出格式 `v=6`。还没验证过的情况见 [DEVELOPMENT.md](DEVELOPMENT.md#还没验证的情况)。
+
+## 目录
+
+```
+README.md                  本文件
+FORMAT.md                  输出格式说明
+DEVELOPMENT.md             开发说明：SDK 修复、踩过的坑、验证方法
+build.cmd                  命令行编译并部署
+launch_xcom2.cmd           启用 mod 并启动游戏
+tools/                     启动和读取脚本
+.scripts/                  构建脚本（含 X2ModBuildCommon，MIT 许可）
+WOTCStrategyExport/        mod 本体：x2proj、Config、Src
+```
+
+mod 本体放在和 mod 同名的子目录里，这是构建脚本的要求：它按 mod 名找这个目录，并把目录里的全部文件部署到游戏的 Mods 目录。

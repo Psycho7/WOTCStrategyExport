@@ -1,0 +1,2254 @@
+//---------------------------------------------------------------------------------------
+//  XSE_Exporter
+//  Read-only dump of strategy-layer info into Launch.log.
+//
+//  Rules:
+//   - Never creates/submits game states, never calls functions that cache or roll data.
+//   - Only exports what the strategy UI already shows the player.
+//
+//  Line format (after the "XSE: " log tag):
+//     <RECORD>|key=value|key=value...
+//  Display strings are escaped: non-ASCII -> \uXXXX, '\' -> \\, '|' -> |,
+//  '=' -> =, newline -> \n, HTML tags stripped.
+//---------------------------------------------------------------------------------------
+class XSE_Exporter extends Object;
+
+const XSE_FORMAT_VERSION = 6;
+
+var int LineCount;
+var int ExportId;
+
+//---------------------------------------------------------------------------------------
+// Entry point
+//---------------------------------------------------------------------------------------
+static function Run(string Trigger)
+{
+	local XSE_Exporter Exporter;
+
+	Exporter = new class'XSE_Exporter';
+	Exporter.DoExport(Trigger);
+}
+
+function DoExport(string Trigger)
+{
+	local XComGameState_HeadquartersXCom XComHQ;
+
+	XComHQ = XComGameState_HeadquartersXCom(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'XComGameState_HeadquartersXCom', true));
+	if (`HQPRES == none || XComHQ == none)
+	{
+		`log("XSE|SKIP|trigger=" $ Trigger $ "|reason=not_in_strategy",, 'XSE');
+		return;
+	}
+
+	ExportId = Rand(1000000);
+	LineCount = 0;
+
+	Emit("BEGIN|v=" $ XSE_FORMAT_VERSION $ "|export=" $ ExportId $ "|trigger=" $ Trigger
+		$ "|date=" $ GetGameDateString() $ "|history=" $ `XCOMHISTORY.GetCurrentHistoryIndex()
+		$ "|realtime=" $ int(class'WorldInfo'.static.GetWorldInfo().RealTimeSeconds));
+
+	// Encoding self-test: one raw (unescaped) display string and the same one escaped.
+	EmitEncodingTest();
+
+	ExportResources(XComHQ);
+	ExportInventory(XComHQ);
+	ExportSoldiers(XComHQ);
+	ExportStaff(XComHQ);
+	ExportMissions(XComHQ);
+	ExportResearch(XComHQ);
+	ExportProvingGround(XComHQ);
+	ExportBuildItems(XComHQ);
+	ExportFacilities(XComHQ);
+	ExportResistance(XComHQ);
+	ExportCovertActions(XComHQ);
+	ExportThreats(XComHQ);
+
+	Emit("END|export=" $ ExportId $ "|lines=" $ (LineCount + 1));
+}
+
+//---------------------------------------------------------------------------------------
+// Research
+//
+// Mirrors UIChooseResearch, but never calls XComHQ.GetAvailableTechsForResearch():
+// when the tech tree is exhausted that function rolls a random breakthrough and
+// submits a game state. We repeat its filter without that branch.
+// Hours are estimated without XComHQ.GetResearchHours() (which builds a scratch
+// game state): see EstimateTechHours().
+//---------------------------------------------------------------------------------------
+function ExportResearch(XComGameState_HeadquartersXCom XComHQ)
+{
+	local XComGameStateHistory History;
+	local XComGameState_Tech Tech, CurTech;
+	local array<XComGameState_Tech> Normal, Shadow;
+	local array<StateObjectReference> Done;
+	local StateObjectReference Ref;
+	local XComGameState_HeadquartersProjectResearch Proj;
+	local bool bHasShadowChamber, bExhausted;
+	local int Hours;
+	local string S;
+
+	History = `XCOMHISTORY;
+	bHasShadowChamber = (XComHQ.GetFacilityByName('ShadowChamber') != none);
+
+	// Same filter as GetAvailableTechsForResearch(false) / (true), minus the breakthrough roll.
+	CurTech = XComHQ.GetCurrentResearchTech();
+	foreach History.IterateByClassType(class'XComGameState_Tech', Tech)
+	{
+		if (Tech.GetMyTemplate() == none)
+			continue;
+		if ((CurTech == none || Tech.ObjectID != CurTech.ObjectID) && XComHQ.IsTechAvailableForResearch(Tech.GetReference(), false))
+			Normal.AddItem(Tech);
+	}
+	if (XComHQ.CurrentBreakthroughTech.ObjectID != 0)
+	{
+		if ((CurTech == none || XComHQ.CurrentBreakthroughTech.ObjectID != CurTech.ObjectID)
+			&& XComHQ.IsTechAvailableForResearch(XComHQ.CurrentBreakthroughTech, false, false, true))
+		{
+			Normal.AddItem(XComGameState_Tech(History.GetGameStateForObjectID(XComHQ.CurrentBreakthroughTech.ObjectID)));
+		}
+	}
+	else if (Normal.Length == 0)
+	{
+		// The game would roll a breakthrough tech the next time the list is built.
+		bExhausted = true;
+	}
+
+	if (bHasShadowChamber)
+	{
+		CurTech = XComHQ.GetCurrentShadowTech();
+		foreach History.IterateByClassType(class'XComGameState_Tech', Tech)
+		{
+			if (Tech.GetMyTemplate() == none)
+				continue;
+			if ((!XComHQ.HasActiveShadowProject() || CurTech == none || Tech.ObjectID != CurTech.ObjectID)
+				&& XComHQ.IsTechAvailableForResearch(Tech.GetReference(), true))
+				Shadow.AddItem(Tech);
+		}
+	}
+
+	Done = XComHQ.GetCompletedResearchTechs();
+
+	Emit("SECTION|name=research|count=" $ (Normal.Length + Shadow.Length + Done.Length));
+
+	S = "RESEARCH|science=" $ XComHQ.GetScienceScore(true);
+	S $= "|shadow_chamber=" $ (bHasShadowChamber ? "1" : "0");
+	if (bExhausted)
+		S $= "|tree_exhausted=1";
+	Emit(S);
+
+	// Research projects in progress or paused (labs and Shadow Chamber; Proving Ground is separate)
+	foreach XComHQ.Projects(Ref)
+	{
+		Proj = XComGameState_HeadquartersProjectResearch(History.GetGameStateForObjectID(Ref.ObjectID));
+		if (Proj == none || Proj.bProvingGroundProject)
+			continue;
+		Tech = XComGameState_Tech(History.GetGameStateForObjectID(Proj.ProjectFocus.ObjectID));
+		if (Tech == none || Tech.GetMyTemplate() == none)
+			continue;
+
+		// The UI shows exact hours for the active project, a projection for paused ones.
+		Hours = Proj.bForcePaused ? Proj.GetProjectedNumHoursRemaining() : Proj.GetCurrentNumHoursRemaining();
+
+		S = "R_PROJECT|list=" $ (Proj.bShadowProject ? "shadow" : "labs");
+		S $= "|tech=" $ Esc(Tech.GetDisplayName());
+		S $= "|tech_t=" $ Tech.GetMyTemplateName();
+		S $= "|paused=" $ (Proj.bForcePaused ? "1" : "0");
+		S $= HoursFields(Hours, Proj.bInstant);
+		S $= "|pct=" $ int(100 * Proj.GetPercentComplete());
+		S $= TechFlags(Tech);
+		Emit(S);
+	}
+
+	foreach Normal(Tech)
+		ExportTechChoice(XComHQ, Tech, "labs", XComHQ.ResearchCostScalars, 0, Normal.Length > 0);
+	foreach Shadow(Tech)
+		ExportTechChoice(XComHQ, Tech, "shadow", XComHQ.ResearchCostScalars, 0, Normal.Length > 0);
+
+	// Completed research (the Research Archives list)
+	foreach Done(Ref)
+	{
+		Tech = XComGameState_Tech(History.GetGameStateForObjectID(Ref.ObjectID));
+		if (Tech == none || Tech.GetMyTemplate() == none)
+			continue;
+		Emit("R_DONE|tech=" $ Esc(Tech.GetDisplayName()) $ "|tech_t=" $ Tech.GetMyTemplateName()
+			$ (Tech.TimesResearched > 1 ? "|times=" $ Tech.TimesResearched : ""));
+	}
+}
+
+// One entry of a research or Proving Ground choice list (UIChooseResearch / UIChooseProject).
+function ExportTechChoice(XComGameState_HeadquartersXCom XComHQ, XComGameState_Tech Tech, string ListName,
+	array<StrategyCostScalar> CostScalars, int DiscountPercent, bool bNormalTechsAvailable)
+{
+	local X2TechTemplate T;
+	local StrategyRequirement Req;
+	local StrategyCost EmptyCost;
+	local bool bPaused, bFree;
+	local string S, Summary;
+	local int Hours;
+
+	T = Tech.GetMyTemplate();
+	bPaused = XComHQ.HasPausedProject(Tech.GetReference());
+	// The UI shows no cost for paused projects and for completed non-repeatable techs.
+	bFree = bPaused || (XComHQ.TechIsResearched(Tech.GetReference()) && !T.bRepeatable);
+	Req = GetBestRequirementsForUI(XComHQ, T);
+
+	Hours = EstimateTechHours(XComHQ, Tech, bNormalTechsAvailable);
+
+	Summary = Tech.GetSummary();
+	if (T.GetValueFn != none)
+		Summary = Repl(Summary, "%VALUE", T.GetValueFn());
+
+	S = (ListName == "proving_ground" ? "PG_AVAIL" : "R_AVAIL");
+	S $= "|list=" $ ListName;
+	S $= "|tech=" $ Esc(Tech.GetDisplayName());
+	S $= "|tech_t=" $ Tech.GetMyTemplateName();
+	S $= HoursFields(Hours, Hours == 0);
+	if (bFree)
+	{
+		S $= CostFields(XComHQ, EmptyCost, CostScalars, 0);
+		S $= "|can_start=1";
+	}
+	else
+	{
+		S $= CostFields(XComHQ, T.Cost, CostScalars, DiscountPercent);
+		S $= "|can_start=" $ (XComHQ.MeetsRequirmentsAndCanAffordCost(T.Requirements, T.Cost, CostScalars, DiscountPercent, T.AlternateRequirements) ? "1" : "0");
+		S $= "|meets_req=" $ (XComHQ.MeetsAllStrategyRequirements(Req) ? "1" : "0");
+		S $= "|req=" $ Esc(class'UIUtilities_Strategy'.static.GetTechReqString(Req, T.Cost));
+	}
+	S $= "|paused=" $ (bPaused ? "1" : "0");
+	S $= "|priority=" $ (Tech.IsPriority() ? "1" : "0");
+	S $= "|tier=" $ T.SortingTier;
+	S $= TechFlags(Tech);
+	S $= "|summary=" $ Esc(Summary);
+	Emit(S);
+}
+
+// UIChooseResearch.GetBestStrategyRequirementsForUI
+static function StrategyRequirement GetBestRequirementsForUI(XComGameState_HeadquartersXCom XComHQ, X2TechTemplate T)
+{
+	local StrategyRequirement AltRequirement;
+
+	if (!XComHQ.MeetsAllStrategyRequirements(T.Requirements) && T.AlternateRequirements.Length > 0)
+	{
+		foreach T.AlternateRequirements(AltRequirement)
+		{
+			if (XComHQ.MeetsAllStrategyRequirements(AltRequirement))
+				return AltRequirement;
+		}
+	}
+	return T.Requirements;
+}
+
+static function string TechFlags(XComGameState_Tech Tech)
+{
+	local string S;
+
+	if (Tech.IsInstant())
+		S $= "|instant=1";
+	if (Tech.bBreakthrough)
+		S $= "|breakthrough=1";
+	if (Tech.bInspired)
+		S $= "|inspired=1";
+	if (Tech.GetMyTemplate().bRepeatable)
+		S $= "|repeatable=1";
+	if (Tech.GetMyTemplate().bAutopsy)
+		S $= "|autopsy=1";
+	return S;
+}
+
+//---------------------------------------------------------------------------------------
+// Research time estimate, read-only.
+// Same result as XComHQ.GetResearchHours(), which instead creates a scratch project in a
+// pending game state (never submitted). Here the formula of
+// XComGameState_HeadquartersProjectResearch / ...ProvingGround is repeated on plain values.
+// Returns 0 for instant, -1 if no progress is possible (no scientists / engineers),
+// -2 if unknown (see the breakthrough note below).
+//---------------------------------------------------------------------------------------
+function int EstimateTechHours(XComGameState_HeadquartersXCom XComHQ, XComGameState_Tech Tech, bool bNormalTechsAvailable)
+{
+	local XComGameState_HeadquartersProjectResearch Paused;
+	local int Work, Points;
+
+	Paused = XComHQ.GetPausedProject(Tech.GetReference());
+	if (Paused != none)
+		return Paused.bInstant ? 0 : Paused.GetProjectedNumHoursRemaining();
+
+	if (Tech.IsInstant())
+		return 0;
+
+	// For a breakthrough tech, XComGameState_Tech.GetProjectPoints() calls
+	// GetAvailableTechsForResearch(), which may roll and submit a game state when the
+	// tree is exhausted and no breakthrough is stored. Only call it when that cannot happen.
+	if (Tech.bBreakthrough && XComHQ.CurrentBreakthroughTech.ObjectID == 0 && !bNormalTechsAvailable)
+		return -2;
+
+	Work = TechWorkPerHour(XComHQ, Tech, false);
+	Points = Tech.GetProjectPoints(Work);
+	if (Work > 0)
+		return Points / Work;
+
+	Work = TechWorkPerHour(XComHQ, Tech, true);
+	if (Work > 0)
+		return Points / Work;
+	return -1;
+}
+
+// Mirrors CalculateWorkPerHour() of a new (not yet queued, not paused) research project.
+function int TechWorkPerHour(XComGameState_HeadquartersXCom XComHQ, XComGameState_Tech Tech, bool bAssumeActive)
+{
+	local XComGameState_HeadquartersResistance ResHQ;
+	local X2TechTemplate T;
+	local int Work;
+
+	T = Tech.GetMyTemplate();
+
+	if (T.bProvingGround)
+	{
+		// A new project is not at the front of the build queue.
+		if (!bAssumeActive)
+			return 0;
+		Work = XComHQ.ProvingGroundRate;
+		Work += Round(float(Work) * (float(XComHQ.EngineeringEffectivenessPercentIncrease) / 100.0));
+		return Work;
+	}
+
+	if (T.bShadowProject)
+		return XComHQ.GetScienceScore(true);
+
+	if (XComHQ.HasActiveShadowProject() && !bAssumeActive)
+		return 0;
+
+	Work = Tech.bBreakthrough ? 5 : XComHQ.GetScienceScore(true);
+	if (Work == 0)
+		return 0;
+
+	Work += Round(float(Work) * (float(XComHQ.ResearchEffectivenessPercentIncrease) / 100.0));
+
+	ResHQ = XComGameState_HeadquartersResistance(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'XComGameState_HeadquartersResistance', true));
+	if (ResHQ != none)
+	{
+		if (Tech.IsWeaponTech() && ResHQ.WeaponsResearchScalar > 0)
+			Work = Round(float(Work) * ResHQ.WeaponsResearchScalar);
+		else if (Tech.IsArmorTech() && ResHQ.ArmorResearchScalar > 0)
+			Work = Round(float(Work) * ResHQ.ArmorResearchScalar);
+	}
+	return Work;
+}
+
+//---------------------------------------------------------------------------------------
+// Proving Ground (UIFacility_ProvingGround build queue + UIChooseProject list)
+//---------------------------------------------------------------------------------------
+function ExportProvingGround(XComGameState_HeadquartersXCom XComHQ)
+{
+	local XComGameStateHistory History;
+	local XComGameState_FacilityXCom Facility;
+	local XComGameState_HeadquartersProjectProvingGround Proj;
+	local XComGameState_Tech Tech;
+	local array<StateObjectReference> Avail;
+	local StateObjectReference Ref;
+	local int i, Hours;
+	local string S;
+
+	History = `XCOMHISTORY;
+	Facility = XComHQ.GetFacilityByName('ProvingGround');
+	if (Facility == none)
+	{
+		Emit("SECTION|name=proving_ground|count=0|status=no_facility");
+		return;
+	}
+
+	Avail = XComHQ.GetAvailableProvingGroundProjects();   // read-only (no state changes)
+	Emit("SECTION|name=proving_ground|count=" $ (Facility.BuildQueue.Length + Avail.Length));
+	Emit("PG|rate=" $ XComHQ.ProvingGroundRate $ "|discount_pct=" $ XComHQ.ProvingGroundPercentDiscount);
+
+	// Queue: the first entry shows its exact remaining time, later ones add their projection
+	// to the running total (same as UIFacility_ProvingGround.UpdateBuildQueue).
+	for (i = 0; i < Facility.BuildQueue.Length; i++)
+	{
+		Proj = XComGameState_HeadquartersProjectProvingGround(History.GetGameStateForObjectID(Facility.BuildQueue[i].ObjectID));
+		if (Proj == none)
+			continue;
+		Tech = XComGameState_Tech(History.GetGameStateForObjectID(Proj.ProjectFocus.ObjectID));
+
+		if (i == 0)
+			Hours = Proj.GetCurrentNumHoursRemaining();
+		else if (Hours >= 0)
+			Hours += Proj.GetProjectedNumHoursRemaining();
+
+		S = "PG_QUEUE|pos=" $ (i + 1);
+		S $= "|tech=" $ Esc(Tech != none ? Tech.GetDisplayName() : "");
+		S $= "|tech_t=" $ (Tech != none ? Tech.GetMyTemplateName() : '');
+		S $= HoursFields(Hours, Proj.bInstant);
+		if (i == 0)
+			S $= "|pct=" $ int(100 * Proj.GetPercentComplete());
+		Emit(S);
+	}
+
+	foreach Avail(Ref)
+	{
+		Tech = XComGameState_Tech(History.GetGameStateForObjectID(Ref.ObjectID));
+		if (Tech == none || Tech.GetMyTemplate() == none)
+			continue;
+		ExportTechChoice(XComHQ, Tech, "proving_ground", XComHQ.ProvingGroundCostScalars, XComHQ.ProvingGroundPercentDiscount, true);
+	}
+}
+
+//---------------------------------------------------------------------------------------
+// Engineering: Build Items (UIInventory_BuildItems)
+//---------------------------------------------------------------------------------------
+function ExportBuildItems(XComGameState_HeadquartersXCom XComHQ)
+{
+	local X2ItemTemplateManager ItemMgr;
+	local array<X2ItemTemplate> Buildable, Shown;
+	local X2ItemTemplate T;
+	local XComGameState_HeadquartersProjectBuildItem BuildProj;
+	local XComGameState_Item ItemState;
+	local StateObjectReference Ref;
+	local string S, Tab;
+	local float EngBonus;
+	local bool bTutorialLock, bCanBuild;
+
+	ItemMgr = class'X2ItemTemplateManager'.static.GetItemTemplateManager();
+	Buildable = ItemMgr.GetBuildableItemTemplates();   // read-only template filter
+
+	foreach Buildable(T)
+	{
+		if (GetBuildTab(ItemMgr, T) != "")
+			Shown.AddItem(T);
+	}
+
+	// UIInventory_BuildItems.InWelcomeToEngineering: during the tutorial only one item can be built.
+	bTutorialLock = !class'XComGameState_HeadquartersXCom'.static.IsObjectiveCompleted(class'UIInventory_BuildItems'.default.WelcomeEngineeringObjective);
+
+	Emit("SECTION|name=build_items|count=" $ Shown.Length);
+	Emit("ENGINEERING|engineering=" $ XComHQ.GetEngineeringScore(true) $ (bTutorialLock ? "|tutorial_lock=1" : ""));
+
+	// Item build projects in progress (rare in WOTC: almost every item is instant)
+	foreach XComHQ.Projects(Ref)
+	{
+		BuildProj = XComGameState_HeadquartersProjectBuildItem(`XCOMHISTORY.GetGameStateForObjectID(Ref.ObjectID));
+		if (BuildProj == none)
+			continue;
+		ItemState = XComGameState_Item(`XCOMHISTORY.GetGameStateForObjectID(BuildProj.ProjectFocus.ObjectID));
+		Emit("BUILD_QUEUE|item=" $ Esc(ItemState != none ? CleanItemName(ItemState.GetMyTemplate().GetItemFriendlyName()) : "")
+			$ "|item_t=" $ (ItemState != none ? ItemState.GetMyTemplateName() : '')
+			$ HoursFields(BuildProj.GetCurrentNumHoursRemaining(), BuildProj.bInstant));
+	}
+
+	foreach Shown(T)
+	{
+		Tab = GetBuildTab(ItemMgr, T);
+		EngBonus = class'UIUtilities_Strategy'.static.GetEngineeringDiscount(T.Requirements.RequiredEngineeringScore);
+
+		S = "BUILD|tab=" $ Tab;
+		S $= "|item=" $ Esc(CleanItemName(T.GetItemFriendlyName()));
+		S $= "|item_t=" $ T.DataName;
+		S $= "|cat=" $ T.ItemCat;
+		S $= "|tier=" $ T.Tier;
+		S $= "|owned=" $ CountOwned(XComHQ, T.DataName);
+		S $= HoursFields(EstimateItemBuildHours(XComHQ, T), T.GetPointsToComplete() == 0);
+		S $= CostFields(XComHQ, T.Cost, XComHQ.ItemBuildCostScalars, EngBonus);
+		if (EngBonus > 0)
+			S $= "|eng_discount_pct=" $ int(EngBonus);
+		// UIInventory_BuildItems.CanBuildItem
+		bCanBuild = (!bTutorialLock || T.DataName == class'UIInventory_BuildItems'.default.TutorialBuildItem);
+		bCanBuild = bCanBuild && XComHQ.MeetsRequirmentsAndCanAffordCost(T.Requirements, T.Cost, XComHQ.ItemBuildCostScalars, EngBonus, T.AlternateRequirements);
+		S $= "|can_build=" $ (bCanBuild ? "1" : "0");
+		S $= "|req=" $ Esc(class'UIUtilities_Strategy'.static.GetStrategyReqString(T.Requirements));
+		if (T.bPriority)
+			S $= "|priority=1";
+		if (T.bOneTimeBuild)
+			S $= "|one_time=1";
+		Emit(S);
+	}
+}
+
+// Which Build Items tab the template appears on; "" = not shown on that screen.
+static function string GetBuildTab(X2ItemTemplateManager ItemMgr, X2ItemTemplate T)
+{
+	if (ItemMgr.BuildItemWeaponCategories.Find(T.ItemCat) != INDEX_NONE)
+		return "weapon";
+	if (ItemMgr.BuildItemArmorCategories.Find(T.ItemCat) != INDEX_NONE)
+		return "armor";
+	if (ItemMgr.BuildItemMiscCategories.Find(T.ItemCat) != INDEX_NONE)
+		return "misc";
+	return "";
+}
+
+// Quantity column of UIInventory_BuildItems: HQ storage + everything equipped by crew.
+static function int CountOwned(XComGameState_HeadquartersXCom XComHQ, name TemplateName)
+{
+	local XComGameStateHistory History;
+	local XComGameState_Item Item;
+	local XComGameState_Unit Unit;
+	local StateObjectReference ItemRef, UnitRef;
+	local int Qty;
+
+	History = `XCOMHISTORY;
+	foreach XComHQ.Inventory(ItemRef)
+	{
+		Item = XComGameState_Item(History.GetGameStateForObjectID(ItemRef.ObjectID));
+		if (Item != none && Item.GetMyTemplateName() == TemplateName)
+			Qty += Item.Quantity;
+	}
+	foreach XComHQ.Crew(UnitRef)
+	{
+		Unit = XComGameState_Unit(History.GetGameStateForObjectID(UnitRef.ObjectID));
+		if (Unit == none)
+			continue;
+		foreach Unit.InventoryItems(ItemRef)
+		{
+			Item = XComGameState_Item(History.GetGameStateForObjectID(ItemRef.ObjectID));
+			if (Item != none && Item.GetMyTemplateName() == TemplateName)
+				Qty += Item.Quantity;
+		}
+	}
+	return Qty;
+}
+
+// Same result as XComHQ.GetItemBuildTime() without its scratch game state:
+// XComGameState_HeadquartersProjectBuildItem.SetProjectFocus + CalculateWorkPerHour(assume active).
+static function int EstimateItemBuildHours(XComGameState_HeadquartersXCom XComHQ, X2ItemTemplate T)
+{
+	local int Points, Work;
+
+	if (T.GetPointsToComplete() == 0)
+		return 0;
+
+	Points = Round(float(T.GetPointsToComplete()) * `ScaleStrategyArrayFloat(class'X2StrategyGameRulesetDataStructures'.default.BuildItemProject_TimeScalar));
+	Work = XComHQ.XComHeadquarters_DefaultConstructionWorkPerHour;
+	Work += Round(float(Work) * (float(XComHQ.EngineeringEffectivenessPercentIncrease) / 100.0));
+	return (Work > 0) ? (Points / Work) : -1;
+}
+
+//---------------------------------------------------------------------------------------
+// Avenger facilities
+//
+// One ROOM line per room of the Avenger, in map order, with the same room states as
+// UIFacilityGrid_FacilityOverlay.UpdateData. Several game helpers are avoided because
+// they build scratch game states: Room.GetLootString, Room.GetEstimatedClearHours,
+// XComHQ.GetFacilityBuildEstimateString. Their results are recomputed read-only.
+// Room.GetUpgradeProject is avoided too (it reads a field of a possibly-none project).
+//---------------------------------------------------------------------------------------
+function ExportFacilities(XComGameState_HeadquartersXCom XComHQ)
+{
+	local XComGameState_HeadquartersRoom Room;
+	local array<XComGameState_HeadquartersRoom> Rooms;
+	local int i;
+
+	foreach `XCOMHISTORY.IterateByClassType(class'XComGameState_HeadquartersRoom', Room)
+	{
+		for (i = 0; i < Rooms.Length; i++)
+		{
+			if (Room.MapIndex < Rooms[i].MapIndex)
+				break;
+		}
+		Rooms.InsertItem(i, Room);
+	}
+
+	Emit("SECTION|name=facilities|count=" $ Rooms.Length);
+	Emit("AVENGER|construction_rate=" $ XComHQ.ConstructionRate
+		$ "|power=" $ XComHQ.GetPowerConsumed() $ "/" $ XComHQ.GetPowerProduced()
+		$ (XComHQ.bInstantSingleExcavation ? "|instant_excavation=1" : ""));
+
+	foreach Rooms(Room)
+		ExportRoom(XComHQ, Room);
+
+	ExportBuildableFacilities(XComHQ);
+}
+
+function ExportRoom(XComGameState_HeadquartersXCom XComHQ, XComGameState_HeadquartersRoom Room)
+{
+	local XComGameState_FacilityXCom Facility;
+	local X2FacilityTemplate FT;
+	local X2SpecialRoomFeatureTemplate Feature;
+	local XComGameState_HeadquartersProject Proj;
+	local StrategyCost ClearCost;
+	local string S, RoomState;
+	local int Hours;
+	local bool bMeetsReq;
+
+	Facility = Room.GetFacility();
+	FT = (Facility != none) ? Facility.GetMyTemplate() : none;
+	Feature = Room.GetSpecialFeature();
+
+	// Same order of checks as UIFacilityGrid_FacilityOverlay.UpdateData
+	if (Facility != none)
+	{
+		if (Facility.bTutorialLocked)        RoomState = "tutorial_locked";
+		else if (Room.UnderConstruction)     RoomState = "under_construction";
+		else if (FT != none && FT.bIsCoreFacility) RoomState = "core";
+		else                                 RoomState = "facility";
+	}
+	else
+	{
+		if (Room.bTutorialLocked)            RoomState = "tutorial_locked";
+		else if (Room.ClearingRoom)          RoomState = "clearing";
+		else if (Room.Locked)                RoomState = "locked";
+		else if (Feature != none && !Room.HasShieldedPowerCoil()) RoomState = "feature";
+		else                                 RoomState = "empty";   // a cleared power coil room is shown as buildable
+	}
+
+	S = "ROOM|room_id=" $ Room.ObjectID $ "|map=" $ Room.MapIndex $ "|row=" $ Room.GridRow $ "|state=" $ RoomState;
+
+	if (Facility != none)
+	{
+		S $= "|facility=" $ Esc(FT != none ? FT.DisplayName : "");
+		S $= "|facility_t=" $ Facility.GetMyTemplateName();
+		S $= "|power=" $ Facility.GetPowerOutput();
+		if (Facility.UpkeepCost > 0)
+			S $= "|upkeep=" $ Facility.UpkeepCost;
+		if (RoomState == "core" || RoomState == "facility")
+			S $= "|queue=" $ Esc(Facility.GetQueueMessage());
+	}
+	if (Room.HasShieldedPowerCoil())
+		S $= "|power_coil=1";
+	if (Feature != none && Facility == none)
+	{
+		S $= "|feature=" $ Esc(Room.GetSpecialFeatureLabel());
+		S $= "|feature_t=" $ Room.SpecialFeature;
+	}
+
+	if (RoomState == "under_construction")
+	{
+		Proj = FindRoomProject(XComHQ, Room, class'XComGameState_HeadquartersProjectBuildFacility');
+		S $= ProjectTimeFields(Proj);
+	}
+	else if (RoomState == "clearing")
+	{
+		Proj = Room.GetClearRoomProject();
+		S $= ProjectTimeFields(Proj);
+	}
+	else if (RoomState == "feature")
+	{
+		// What build mode shows on hover: requirement, or cost + reward (UpdateFeatureRoom),
+		// plus the excavation time estimate of UIRoom.
+		if (Feature.GetDepthBasedCostFn != none)
+			ClearCost = Feature.GetDepthBasedCostFn(Room);
+		else
+			ClearCost = Feature.Cost;
+		bMeetsReq = XComHQ.MeetsAllStrategyRequirements(Feature.Requirements);
+		S $= "|clear=" $ Esc(Feature.ClearText);
+		S $= CostFields(XComHQ, ClearCost, XComHQ.RoomSpecialFeatureCostScalars, 0);
+		S $= "|meets_req=" $ (bMeetsReq ? "1" : "0");
+		if (!bMeetsReq)
+			S $= "|req=" $ Esc(class'UIUtilities_Strategy'.static.GetStrategyReqString(Feature.Requirements));
+		else
+			S $= RoomLootFields(Room);
+		S $= "|build_slots=" $ Room.BuildSlots.Length;
+		Hours = EstimateClearHours(XComHQ, Room, Feature);
+		S $= "|clear_hours=" $ Hours;
+		if (Hours > 0)
+			S $= "|clear_days=" $ class'X2StrategyGameRulesetDataStructures'.static.HoursToDays(Hours);
+	}
+	Emit(S);
+
+	// Staff: a facility's own slots, or the room's build slots (excavation / construction)
+	if (Facility != none && !Room.UnderConstruction)
+		ExportStaffSlots(Room, Facility.StaffSlots, "facility", FT != none && FT.bHideStaffSlots);
+	else if (Room.BuildSlots.Length > 0 && (Room.UnderConstruction || Room.ClearingRoom || RoomState == "feature"))
+		ExportStaffSlots(Room, Room.BuildSlots, "build", false);
+
+	if (Facility != none && (RoomState == "core" || RoomState == "facility"))
+		ExportFacilityUpgrades(XComHQ, Room, Facility);
+
+}
+
+// Remaining time of a project the way the grid shows it: exact while progressing, projection when paused.
+static function string ProjectTimeFields(XComGameState_HeadquartersProject Proj)
+{
+	local int Hours;
+
+	if (Proj == none)
+		return "|hours=-2";
+	if (Proj.MakingProgress())
+	{
+		Hours = Proj.GetCurrentNumHoursRemaining();
+		if (Hours <= 0)
+			Hours = 1;   // same guard as the grid overlay
+		return HoursFields(Hours, false);
+	}
+	return "|paused=1" $ HoursFields(Proj.GetProjectedNumHoursRemaining(), false);
+}
+
+// Facility construction project of a room (BuildFacility: AuxilaryReference is the room).
+static function XComGameState_HeadquartersProject FindRoomProject(XComGameState_HeadquartersXCom XComHQ,
+	XComGameState_HeadquartersRoom Room, class<XComGameState_HeadquartersProject> ProjClass)
+{
+	local StateObjectReference Ref;
+	local XComGameState_HeadquartersProject Proj;
+
+	foreach XComHQ.Projects(Ref)
+	{
+		Proj = XComGameState_HeadquartersProject(`XCOMHISTORY.GetGameStateForObjectID(Ref.ObjectID));
+		if (Proj != none && ClassIsChildOf(Proj.Class, ProjClass) && Proj.AuxilaryReference.ObjectID == Room.ObjectID)
+			return Proj;
+	}
+	return none;
+}
+
+// "|loot=..|loot_t=Name:qty,.." from the room's pre-rolled loot, without the scratch state of GetLootString.
+static function string RoomLootFields(XComGameState_HeadquartersRoom Room)
+{
+	local X2ItemTemplateManager ItemMgr;
+	local X2ItemTemplate T;
+	local array<name> Names;
+	local array<int> Counts;
+	local name LootName;
+	local string L, LT;
+	local int i;
+
+	if (Room.Loot.LootToBeCreated.Length == 0)
+		return "";
+
+	foreach Room.Loot.LootToBeCreated(LootName)
+	{
+		i = Names.Find(LootName);
+		if (i == INDEX_NONE)
+		{
+			Names.AddItem(LootName);
+			Counts.AddItem(1);
+		}
+		else
+		{
+			Counts[i] += 1;
+		}
+	}
+
+	ItemMgr = class'X2ItemTemplateManager'.static.GetItemTemplateManager();
+	for (i = 0; i < Names.Length; i++)
+	{
+		T = ItemMgr.FindItemTemplate(Names[i]);
+		L $= (L == "" ? "" : ", ") $ (T != none ? T.GetItemFriendlyName() : string(Names[i])) $ " x" $ Counts[i];
+		LT $= (LT == "" ? "" : ",") $ Names[i] $ ":" $ Counts[i];
+	}
+	return "|loot=" $ Esc(L) $ "|loot_t=" $ LT;
+}
+
+// Same result as Room.GetEstimatedClearHours(): XComGameState_HeadquartersProjectClearRoom
+// SetProjectFocus + GetProjectedNumHoursRemaining, on plain values.
+static function int EstimateClearHours(XComGameState_HeadquartersXCom XComHQ, XComGameState_HeadquartersRoom Room, X2SpecialRoomFeatureTemplate Feature)
+{
+	local XComGameState_HeadquartersResistance ResHQ;
+	local int Points, Rate, Slots, Work;
+
+	Points = Feature.GetPointsToComplete() * Room.BuildSlots.Length;
+	if (Room.GridRow == 0)
+		Points *= `ScaleStrategyArrayFloat(class'X2StrategyGameRulesetDataStructures'.default.ClearRoomProjectFirstRow_TimeScalar);
+	Points = Round(float(Points) * `ScaleStrategyArrayFloat(class'X2StrategyGameRulesetDataStructures'.default.ClearRoomProject_TimeScalar));
+
+	Rate = XComHQ.ConstructionRate;
+	if (Rate == 0)
+		Rate = XComHQ.XComHeadquarters_DefaultConstructionWorkPerHour;
+	Slots = Max(Room.GetNumFilledBuildSlots(), 1);
+
+	ResHQ = XComGameState_HeadquartersResistance(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'XComGameState_HeadquartersResistance', true));
+	Work = Round(float(Rate * Slots) * (ResHQ != none ? ResHQ.GetExcavateScalar() : 1.0));
+	return (Work > 0) ? (Points / Work) : -1;
+}
+
+function ExportStaffSlots(XComGameState_HeadquartersRoom Room, array<StateObjectReference> SlotRefs, string Kind, bool bFacilityHidesSlots)
+{
+	local XComGameState_StaffSlot Slot;
+	local XComGameState_Unit Unit;
+	local string S, SlotType;
+	local int i;
+
+	for (i = 0; i < SlotRefs.Length; i++)
+	{
+		Slot = XComGameState_StaffSlot(`XCOMHISTORY.GetGameStateForObjectID(SlotRefs[i].ObjectID));
+		if (Slot == none || Slot.GetMyTemplate() == none || Slot.IsHidden())
+			continue;
+
+		if (Slot.IsEngineerSlot())       SlotType = "engineer";
+		else if (Slot.IsScientistSlot()) SlotType = "scientist";
+		else if (Slot.IsSoldierSlot())   SlotType = "soldier";
+		else                             SlotType = "other";
+
+		S = "R_STAFF|room_id=" $ Room.ObjectID $ "|kind=" $ Kind $ "|slot=" $ i $ "|type=" $ SlotType;
+		S $= "|slot_t=" $ Slot.GetMyTemplateName();
+		if (bFacilityHidesSlots)
+			S $= "|ui_hidden=1";
+		if (Slot.IsLocked())
+		{
+			S $= "|locked=1";
+		}
+		else if (Slot.IsSlotFilled())
+		{
+			Unit = Slot.GetAssignedStaff();
+			S $= "|unit=" $ Esc(Slot.GetNameDisplayString());
+			S $= "|unit_id=" $ Slot.GetAssignedStaffRef().ObjectID;
+			if (Slot.IsSlotFilledWithGhost())
+				S $= "|ghost=1";
+			if (Unit != none && !Unit.IsSoldier())
+				S $= "|skill=" $ Unit.GetSkillLevel();
+			S $= "|bonus=" $ Esc(Slot.GetBonusDisplayString());
+		}
+		else
+		{
+			S $= "|empty=1";
+		}
+		Emit(S);
+	}
+}
+
+// Installed upgrades, the one being built, and the list of UIChooseUpgrade.
+function ExportFacilityUpgrades(XComGameState_HeadquartersXCom XComHQ, XComGameState_HeadquartersRoom Room, XComGameState_FacilityXCom Facility)
+{
+	local XComGameStateHistory History;
+	local XComGameState_FacilityUpgrade UpState;
+	local XComGameState_HeadquartersProjectUpgradeFacility UpProj;
+	local array<X2FacilityUpgradeTemplate> Buildable;
+	local X2FacilityUpgradeTemplate UT;
+	local StateObjectReference Ref;
+	local array<name> Installed;
+	local bool bBuilding, bHasPower, bCanBuild;
+	local int Discount;
+	local string S;
+
+	History = `XCOMHISTORY;
+
+	foreach Facility.Upgrades(Ref)
+	{
+		UpState = XComGameState_FacilityUpgrade(History.GetGameStateForObjectID(Ref.ObjectID));
+		if (UpState == none || UpState.GetMyTemplate() == none)
+			continue;
+		Installed.AddItem(UpState.GetMyTemplateName());
+		Emit("R_UPGRADE|room_id=" $ Room.ObjectID $ "|status=installed"
+			$ "|upgrade=" $ Esc(UpState.GetMyTemplate().DisplayName)
+			$ "|upgrade_t=" $ UpState.GetMyTemplateName());
+	}
+
+	foreach XComHQ.Projects(Ref)
+	{
+		UpProj = XComGameState_HeadquartersProjectUpgradeFacility(History.GetGameStateForObjectID(Ref.ObjectID));
+		if (UpProj == none || UpProj.AuxilaryReference.ObjectID != Facility.ObjectID)
+			continue;
+		bBuilding = true;
+		UpState = XComGameState_FacilityUpgrade(History.GetGameStateForObjectID(UpProj.ProjectFocus.ObjectID));
+		Emit("R_UPGRADE|room_id=" $ Room.ObjectID $ "|status=building"
+			$ "|upgrade=" $ Esc(UpgradeName(UpState))
+			$ "|upgrade_t=" $ (UpState != none ? UpState.GetMyTemplateName() : '')
+			$ ProjectTimeFields(UpProj));
+	}
+
+	// Facility.CanUpgrade(): no new upgrade while one is being built
+	if (bBuilding)
+		return;
+
+	Buildable = Facility.GetBuildableUpgrades();   // read-only filter
+	foreach Buildable(UT)
+	{
+		Discount = XComHQ.GetPendingFacilityDiscountPercent(UT.DataName);
+		// UIChooseUpgrade.HasEnoughPower
+		bHasPower = (UT.iPower >= 0 || Room.HasShieldedPowerCoil()
+			|| (XComHQ.GetPowerConsumed() - UT.iPower) <= XComHQ.GetPowerProduced());
+		bCanBuild = (Installed.Find(UT.DataName) == INDEX_NONE) && bHasPower
+			&& XComHQ.MeetsRequirmentsAndCanAffordCost(UT.Requirements, UT.Cost, XComHQ.FacilityUpgradeCostScalars, Discount);
+
+		S = "R_UPGRADE|room_id=" $ Room.ObjectID $ "|status=available";
+		S $= "|upgrade=" $ Esc(UT.DisplayName);
+		S $= "|upgrade_t=" $ UT.DataName;
+		S $= CostFields(XComHQ, UT.Cost, XComHQ.FacilityUpgradeCostScalars, Discount);
+		S $= "|power=" $ UT.iPower;
+		S $= "|has_power=" $ (bHasPower ? "1" : "0");
+		if (UT.UpkeepCost > 0)
+			S $= "|upkeep=" $ UT.UpkeepCost;
+		if (Installed.Find(UT.DataName) != INDEX_NONE)
+			S $= "|already_installed=1";
+		S $= "|can_build=" $ (bCanBuild ? "1" : "0");
+		S $= "|req=" $ Esc(class'UIUtilities_Strategy'.static.GetStrategyReqString(UT.Requirements));
+		S $= HoursFields(EstimateUpgradeHours(XComHQ, Room, UT), UT.GetPointsToComplete() == 0);
+		S $= "|summary=" $ Esc(UT.Summary);
+		Emit(S);
+	}
+}
+
+static function string UpgradeName(XComGameState_FacilityUpgrade UpState)
+{
+	if (UpState == none || UpState.GetMyTemplate() == none)
+		return "";
+	return UpState.GetMyTemplate().DisplayName;
+}
+
+// XComGameState_HeadquartersProjectUpgradeFacility: default rate + the room's builder skill.
+static function int EstimateUpgradeHours(XComGameState_HeadquartersXCom XComHQ, XComGameState_HeadquartersRoom Room, X2FacilityUpgradeTemplate UT)
+{
+	local XComGameState_StaffSlot BuildSlot;
+	local XComGameState_Unit Builder;
+	local int Points, Work;
+
+	if (UT.GetPointsToComplete() == 0)
+		return 0;
+	Points = Round(float(UT.GetPointsToComplete()) * `ScaleStrategyArrayFloat(class'X2StrategyGameRulesetDataStructures'.default.UpgradeFacilityProject_TimeScalar));
+	Work = XComHQ.XComHeadquarters_DefaultConstructionWorkPerHour;
+	if (Room.BuildSlots.Length > 0)
+	{
+		BuildSlot = Room.GetBuildSlot();
+		Builder = (BuildSlot != none) ? BuildSlot.GetAssignedStaff() : none;
+		if (Builder != none)
+			Work += Builder.GetSkillLevel();
+	}
+	return (Work > 0) ? (Points / Work) : -1;
+}
+
+// The list of UIChooseFacility. Room-dependent parts (power coil) assume an ordinary room.
+function ExportBuildableFacilities(XComGameState_HeadquartersXCom XComHQ)
+{
+	local array<X2FacilityTemplate> Templates;
+	local X2FacilityTemplate FT;
+	local int Discount, SciReq, EngReq;
+	local bool bHasPower, bHasStaffing, bCanBuild;
+	local string S;
+
+	Templates = class'X2StrategyElementTemplateManager'.static.GetStrategyElementTemplateManager().GetBuildableFacilityTemplates();
+	foreach Templates(FT)
+	{
+		Discount = XComHQ.GetPendingFacilityDiscountPercent(FT.DataName);
+		bHasPower = (FT.iPower > 0) || (XComHQ.GetPowerConsumed() + Abs(FT.iPower) <= XComHQ.GetPowerProduced());
+
+		// UIChooseFacility.HasEnoughStaffing
+		bHasStaffing = true;
+		SciReq = 0;
+		EngReq = 0;
+		if (FT.CalculateStaffingRequirementFn != none)
+		{
+			FT.CalculateStaffingRequirementFn(FT, SciReq, EngReq);
+			bHasStaffing = (XComHQ.GetEngineeringScore(true) >= EngReq && XComHQ.GetScienceScore(true) >= SciReq);
+		}
+		bCanBuild = bHasPower && bHasStaffing
+			&& XComHQ.MeetsRequirmentsAndCanAffordCost(FT.Requirements, FT.Cost, XComHQ.FacilityBuildCostScalars, Discount);
+
+		S = "FAC_BUILD|facility=" $ Esc(FT.DisplayName);
+		S $= "|facility_t=" $ FT.DataName;
+		S $= CostFields(XComHQ, FT.Cost, XComHQ.FacilityBuildCostScalars, Discount);
+		S $= "|power=" $ FT.iPower;
+		S $= "|has_power=" $ (bHasPower ? "1" : "0");
+		if (FT.UpkeepCost > 0)
+			S $= "|upkeep=" $ FT.UpkeepCost;
+		if (SciReq > 0 || EngReq > 0)
+			S $= "|staff_req=sci:" $ SciReq $ ",eng:" $ EngReq $ "|has_staffing=" $ (bHasStaffing ? "1" : "0");
+		S $= "|can_build=" $ (bCanBuild ? "1" : "0");
+		S $= "|req=" $ Esc(class'UIUtilities_Strategy'.static.GetStrategyReqString(FT.Requirements));
+		S $= HoursFields(EstimateFacilityBuildHours(XComHQ, FT), false);
+		if (FT.bPriority)
+			S $= "|priority=1";
+		if (FT.bIsUniqueFacility)
+			S $= "|unique=1";
+		S $= "|summary=" $ Esc(FT.Summary);
+		Emit(S);
+	}
+}
+
+// XComGameState_HeadquartersProjectBuildFacility for an empty room with no builder assigned.
+static function int EstimateFacilityBuildHours(XComGameState_HeadquartersXCom XComHQ, X2FacilityTemplate FT)
+{
+	local XComGameState_HeadquartersResistance ResHQ;
+	local int Points, Work;
+
+	Points = Round(float(FT.GetPointsToComplete()) * `ScaleStrategyArrayFloat(class'X2StrategyGameRulesetDataStructures'.default.BuildFacilityProject_TimeScalar));
+	ResHQ = XComGameState_HeadquartersResistance(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'XComGameState_HeadquartersResistance', true));
+	Work = Round(XComHQ.ConstructionRate * (ResHQ != none ? ResHQ.GetFacilityBuildScalar() : 1.0));
+	return (Work > 0) ? (Points / Work) : -1;
+}
+
+//---------------------------------------------------------------------------------------
+// Shared field builders
+//---------------------------------------------------------------------------------------
+
+// "|hours=..|days=..|time=.." in the UI's units. Hours: 0 = instant, -1 = stalled, -2 = unknown.
+static function string HoursFields(int Hours, bool bInstant)
+{
+	if (bInstant || Hours == 0)
+		return "|hours=0|instant=1";
+	if (Hours < 0)
+		return "|hours=" $ Hours;
+	return "|hours=" $ Hours
+		$ "|days=" $ class'X2StrategyGameRulesetDataStructures'.static.HoursToDays(Hours)
+		$ "|time=" $ Esc(class'UIUtilities_Text'.static.GetTimeRemainingString(Hours));
+}
+
+// "|cost=<UI string>|cost_t=Supplies:30,AlienAlloy:5|afford=0/1" after scalars and discount.
+static function string CostFields(XComGameState_HeadquartersXCom XComHQ, StrategyCost Cost, array<StrategyCostScalar> CostScalars, float DiscountPercent)
+{
+	local StrategyCost Scaled;
+	local ArtifactCost C;
+	local string T;
+
+	Scaled = XComHQ.GetScaledStrategyCost(Cost, CostScalars, DiscountPercent);
+	foreach Scaled.ArtifactCosts(C)
+		T $= (T == "" ? "" : ",") $ C.ItemTemplateName $ ":" $ C.Quantity;
+	foreach Scaled.ResourceCosts(C)
+		T $= (T == "" ? "" : ",") $ C.ItemTemplateName $ ":" $ C.Quantity;
+
+	if (T == "")
+		return "|cost=|cost_t=|afford=1";
+
+	return "|cost=" $ Esc(class'UIUtilities_Strategy'.static.GetStrategyCostString(Cost, CostScalars, DiscountPercent))
+		$ "|cost_t=" $ T
+		$ "|afford=" $ (XComHQ.CanAffordAllStrategyCosts(Cost, CostScalars, DiscountPercent) ? "1" : "0");
+}
+
+//---------------------------------------------------------------------------------------
+// Resistance network: continents, regions, factions and resistance orders.
+// Mirrors UIStrategyMapItem_Region / UIStrategyMap (continent bonus), the contact and
+// outpost popups of UIAlert, and UIStrategyPolicy. Unknown factions only say so.
+//---------------------------------------------------------------------------------------
+function ExportResistance(XComGameState_HeadquartersXCom XComHQ)
+{
+	local XComGameStateHistory History;
+	local XComGameState_HeadquartersResistance ResHQ;
+	local XComGameState_Continent Continent;
+	local XComGameState_WorldRegion Region;
+	local XComGameState_ResistanceFaction Faction;
+	local array<XComGameState_Continent> Continents;
+	local array<XComGameState_WorldRegion> Regions;
+	local array<XComGameState_ResistanceFaction> Factions;
+	local StateObjectReference Ref;
+	local string S;
+
+	History = `XCOMHISTORY;
+	ResHQ = XComGameState_HeadquartersResistance(History.GetSingleGameStateObjectForClass(class'XComGameState_HeadquartersResistance', true));
+
+	foreach History.IterateByClassType(class'XComGameState_Continent', Continent)
+		Continents.AddItem(Continent);
+	foreach History.IterateByClassType(class'XComGameState_WorldRegion', Region)
+		Regions.AddItem(Region);
+	if (ResHQ != none)
+	{
+		foreach ResHQ.Factions(Ref)
+		{
+			Faction = XComGameState_ResistanceFaction(History.GetGameStateForObjectID(Ref.ObjectID));
+			if (Faction != none)
+				Factions.AddItem(Faction);
+		}
+	}
+
+	Emit("SECTION|name=resistance|count=" $ (Continents.Length + Regions.Length + Factions.Length));
+
+	S = "RES_NETWORK";
+	S $= "|contacts=" $ XComHQ.GetCurrentResContacts() $ "/" $ XComHQ.GetPossibleResContacts();
+	S $= "|contact_researched=" $ (XComHQ.IsContactResearched() ? "1" : "0");
+	S $= "|outpost_researched=" $ (XComHQ.IsOutpostResearched() ? "1" : "0");
+	if (XComHQ.bInstantContacts)
+		S $= "|instant_contacts=1";
+	if (XComHQ.bFreeContact)
+		S $= "|free_contact=1";
+	Emit(S);
+
+	foreach Continents(Continent)
+		ExportContinent(Continent);
+	foreach Regions(Region)
+		ExportRegion(XComHQ, Region);
+	foreach Factions(Faction)
+		ExportFaction(Faction);
+	if (ResHQ != none)
+		ExportResistanceOrders(ResHQ, Factions);
+}
+
+function ExportContinent(XComGameState_Continent Continent)
+{
+	local XComGameState_StrategyCard Card;
+	local string S;
+
+	S = "CONTINENT|continent_id=" $ Continent.ObjectID;
+	S $= "|continent=" $ Esc(Continent.GetMyTemplate().DisplayName);
+	S $= "|continent_t=" $ Continent.GetMyTemplateName();
+	if (Continent.ShouldBeVisible())   // the map shows continent info once radio relays are researched
+	{
+		S $= "|res_level=" $ Continent.GetResistanceLevel() $ "/" $ Continent.GetMaxResistanceLevel();
+		S $= "|relays=" $ Continent.GetNumRadioTowers() $ "/" $ Continent.GetMaxRadioTowers();
+		Card = Continent.GetContinentBonusCard();
+		if (Card != none)
+		{
+			S $= "|bonus=" $ Esc(Card.GetDisplayName());
+			S $= "|bonus_t=" $ Card.GetMyTemplateName();
+			S $= "|bonus_summary=" $ Esc(Card.GetSummaryText());
+		}
+		S $= "|bonus_active=" $ (Continent.bContinentBonusActive ? "1" : "0");
+	}
+	else
+	{
+		S $= "|hidden=1";
+	}
+	Emit(S);
+}
+
+function ExportRegion(XComGameState_HeadquartersXCom XComHQ, XComGameState_WorldRegion Region)
+{
+	local XComGameState_AdventChosen Chosen;
+	local StateObjectReference Ref;
+	local int MinDays, MaxDays;
+	local string S, Linked;
+
+	S = "REGION|region_id=" $ Region.ObjectID;
+	S $= "|region=" $ Esc(Region.GetDisplayName());
+	S $= "|region_t=" $ Region.GetMyTemplateName();
+	S $= "|continent_id=" $ Region.Continent.ObjectID;
+	S $= "|level=" $ ResLevelName(Region.ResistanceLevel);
+	if (XComHQ.StartingRegion.ObjectID == Region.ObjectID)
+		S $= "|res_hq=1";
+
+	foreach Region.LinkedRegions(Ref)
+		Linked $= (Linked == "" ? "" : ",") $ Ref.ObjectID;
+	S $= "|linked=" $ Linked;
+
+	// The map draws a region label only from "unlocked" on (UIStrategyMapItem_Region.ShouldDrawUI).
+	if (Region.ResistanceLevel >= eResLevel_Unlocked)
+	{
+		if (Region.bCanScanForContact || Region.HaveMadeContact())
+			S $= "|supply=" $ Region.GetSupplyDropReward(true);
+
+		Chosen = Region.GetControllingChosen();
+		if (Chosen != none && Chosen.bMetXCom && !Chosen.bDefeated && Region.HaveMadeContact())
+			S $= "|chosen=" $ Esc(Chosen.GetChosenClassName()) $ "|chosen_t=" $ Chosen.GetMyTemplateName();
+
+		if (Region.bCanScanForContact || Region.bCanScanForOutpost)
+		{
+			S $= "|scan=" $ (Region.bCanScanForContact ? "contact" : "outpost");
+			S $= "|scan_hours=" $ Region.GetNumScanHoursRemaining();
+			S $= "|scan_days=" $ Region.GetNumScanDaysRemaining();
+		}
+
+		// Contact button and popup (UIAlert.BuildContactAlert)
+		if (XComHQ.IsContactResearched() && Region.ResistanceLevel == eResLevel_Unlocked && !Region.bCanScanForContact)
+		{
+			S $= "|next=contact";
+			S $= CostFields(XComHQ, Region.CalcContactCost(), Region.ContactCostScalars, 0);
+			S $= "|has_capacity=" $ (XComHQ.GetRemainingContactCapacity() > 0 ? "1" : "0");
+			if (XComHQ.bInstantContacts)
+			{
+				S $= "|next_days=0";
+			}
+			else
+			{
+				Region.MakeContactETA(MinDays, MaxDays);
+				S $= "|next_days=" $ MinDays $ (MinDays == MaxDays ? "" : "-" $ MaxDays);
+			}
+			S $= "|supply_after=" $ Region.GetSupplyDropReward(true);
+		}
+		// Radio relay button and popup (UIAlert.BuildOutpostAlert)
+		else if (XComHQ.IsOutpostResearched() && Region.ResistanceLevel == eResLevel_Contact && !Region.bCanScanForOutpost)
+		{
+			S $= "|next=outpost";
+			S $= CostFields(XComHQ, Region.CalcOutpostCost(), Region.OutpostCostScalars, 0);
+			Region.BuildHavenETA(MinDays, MaxDays);
+			S $= "|next_days=" $ MinDays $ (MinDays == MaxDays ? "" : "-" $ MaxDays);
+			S $= "|supply_after=" $ Region.GetSupplyDropReward(, true);
+		}
+	}
+	Emit(S);
+}
+
+static function string ResLevelName(EResistanceLevelType Level)
+{
+	switch (Level)
+	{
+	case eResLevel_Locked:   return "locked";
+	case eResLevel_Unlocked: return "unlocked";
+	case eResLevel_Contact:  return "contact";
+	case eResLevel_Outpost:  return "outpost";
+	}
+	return "unknown";
+}
+
+function ExportFaction(XComGameState_ResistanceFaction Faction)
+{
+	local string S;
+
+	S = "FACTION|faction_id=" $ Faction.ObjectID;
+	// UIStrategyPolicy and UICovertActions only show a faction after its HQ reveal.
+	if (!Faction.bSeenFactionHQReveal)
+	{
+		Emit(S $ "|known=0");
+		return;
+	}
+
+	S $= "|known=1";
+	S $= "|faction=" $ Esc(Faction.GetFactionTitle());
+	S $= "|faction_t=" $ Faction.GetMyTemplateName();
+	S $= "|faction_name=" $ Esc(Faction.FactionName);
+	S $= "|influence=" $ Esc(Faction.GetInfluenceString());
+	S $= "|influence_level=" $ int(Faction.GetInfluence());
+	S $= "|order_slots=" $ Faction.GetNumCardSlots();
+	if (Faction.GetInfluence() < eFactionInfluence_Influential)
+		S $= "|next_slot_locked=1";
+	Emit(S);
+}
+
+// Resistance orders in play (wild-card column, then each known faction) and the hand.
+function ExportResistanceOrders(XComGameState_HeadquartersResistance ResHQ, array<XComGameState_ResistanceFaction> Factions)
+{
+	local XComGameState_ResistanceFaction Faction;
+	local array<StateObjectReference> Cards;
+	local StateObjectReference Ref;
+	local int i;
+
+	Cards = ResHQ.GetWildCardSlots();
+	for (i = 0; i < Cards.Length; i++)
+		ExportOrderCard("R_ORDER|column=wild|slot=" $ i, Cards[i]);
+
+	foreach Factions(Faction)
+	{
+		if (!Faction.bSeenFactionHQReveal)
+			continue;
+		Cards = Faction.GetCardSlots();
+		for (i = 0; i < Cards.Length; i++)
+			ExportOrderCard("R_ORDER|column=" $ Faction.GetMyTemplateName() $ "|slot=" $ i, Cards[i]);
+	}
+
+	Cards = ResHQ.GetHandCards();
+	foreach Cards(Ref)
+		ExportOrderCard("R_HAND", Ref);
+}
+
+function ExportOrderCard(string Prefix, StateObjectReference CardRef)
+{
+	local XComGameState_StrategyCard Card;
+	local string S;
+
+	Card = XComGameState_StrategyCard(`XCOMHISTORY.GetGameStateForObjectID(CardRef.ObjectID));
+	S = Prefix;
+	if (Card == none)
+	{
+		S $= "|empty=1";
+	}
+	else
+	{
+		S $= "|card=" $ Esc(Card.GetDisplayName());
+		S $= "|card_t=" $ Card.GetMyTemplateName();
+		S $= "|card_faction_t=" $ Card.GetAssociatedFactionName();
+		S $= "|summary=" $ Esc(Card.GetSummaryText());
+	}
+	Emit(S);
+}
+
+//---------------------------------------------------------------------------------------
+// Covert actions: the list of UICovertActions with what its panels show.
+// Never exported: which risks will actually happen (rolled in advance) or their exact
+// chances; only the risk level text the screen shows.
+//---------------------------------------------------------------------------------------
+function ExportCovertActions(XComGameState_HeadquartersXCom XComHQ)
+{
+	local XComGameState_CovertAction Action;
+	local XComGameState_ResistanceFaction Faction;
+	local array<XComGameState_CovertAction> Actions;
+	local array<int> Unchecked;
+	local bool bInProgress;
+	local int NotChecked;
+	local int i;
+
+	foreach `XCOMHISTORY.IterateByClassType(class'XComGameState_CovertAction', Action)
+	{
+		Faction = Action.GetFaction();
+		if (Faction == none)
+			continue;
+		if (Faction.CovertActions.Find('ObjectID', Action.ObjectID) == INDEX_NONE &&
+			Faction.GoldenPathActions.Find('ObjectID', Action.ObjectID) == INDEX_NONE)
+			continue;
+
+		if (Action.bStarted)
+		{
+			Actions.InsertItem(0, Action);
+			Unchecked.InsertItem(0, 0);
+			bInProgress = true;
+		}
+		else if (Action.GetMyTemplate().bGoldenPath || Faction.bSeenFactionHQReveal)
+		{
+			NotChecked = 0;
+			if (IsCovertActionDisplayed(Action, Faction, NotChecked))
+			{
+				Actions.AddItem(Action);
+				Unchecked.AddItem(NotChecked);
+			}
+		}
+	}
+
+	Emit("SECTION|name=covert_actions|count=" $ Actions.Length);
+	for (i = 0; i < Actions.Length; i++)
+		ExportCovertAction(XComHQ, Actions[i], bInProgress, Unchecked[i] != 0);
+}
+
+// XComGameState_CovertAction.CanActionBeDisplayed() without its side effect: some reward
+// checks (engineer / scientist) roll a random number. Only the checks known to be
+// read-only are called; any other reward with a check is assumed available and flagged.
+static function bool IsCovertActionDisplayed(XComGameState_CovertAction Action, XComGameState_ResistanceFaction Faction, out int NotChecked)
+{
+	local X2CovertActionTemplate T;
+	local X2StrategyElementTemplateManager StratMgr;
+	local X2RewardTemplate RT;
+	local name RewardName;
+
+	T = Action.GetMyTemplate();
+	if (!T.bGoldenPath && !T.bDisplayRequiresAvailable)
+		return true;
+
+	StratMgr = class'X2StrategyElementTemplateManager'.static.GetStrategyElementTemplateManager();
+	foreach T.Rewards(RewardName)
+	{
+		RT = X2RewardTemplate(StratMgr.FindStrategyElementTemplate(RewardName));
+		if (RT == none || RT.IsRewardAvailableFn == none)
+			continue;
+		if (!IsSafeRewardCheck(RewardName))
+		{
+			NotChecked = 1;
+			continue;
+		}
+		if (!RT.IsRewardAvailableFn(none, Faction.GetReference()))
+			return false;
+	}
+	return true;
+}
+
+static function bool IsSafeRewardCheck(name RewardName)
+{
+	switch (RewardName)
+	{
+	case 'Reward_FactionInfluence':
+	case 'Reward_RevealStronghold':
+	case 'Reward_UnlockStronghold':
+	case 'Reward_CancelChosenActivity':
+	case 'Reward_RemoveDoom':
+	case 'Reward_FindFaction':
+	case 'Reward_FindFarthestFaction':
+		return true;
+	}
+	return false;
+}
+
+function ExportCovertAction(XComGameState_HeadquartersXCom XComHQ, XComGameState_CovertAction Action, bool bAnyInProgress, bool bNotChecked)
+{
+	local XComGameState_ResistanceFaction Faction;
+	local X2StrategyElementTemplateManager StratMgr;
+	local X2CovertActionRiskTemplate RiskTemplate;
+	local array<StrategyCostScalar> NoScalars;
+	local array<string> Labels, Values;
+	local string S, Status, Risks, RisksT;
+	local int i;
+
+	Faction = Action.GetFaction();
+	if (Action.bStarted)
+		Status = "in_progress";
+	else if (bAnyInProgress)
+		Status = "blocked";               // another covert action is running
+	else if (Action.RequiredFactionInfluence > Faction.GetInfluence())
+		Status = "influence_required";
+	else
+		Status = "available";
+
+	S = "COVERT|action_id=" $ Action.ObjectID $ "|status=" $ Status;
+	S $= "|faction=" $ Esc(Faction.GetFactionTitle());
+	S $= "|faction_t=" $ Faction.GetMyTemplateName();
+	S $= "|objective=" $ Esc(Action.GetObjective());
+	S $= "|action=" $ Esc(Action.GetDisplayName());
+	S $= "|action_t=" $ Action.GetMyTemplateName();
+	if (Action.bNewAction)
+		S $= "|new=1";
+	if (Status == "influence_required")
+		S $= "|req_influence=" $ Esc(Faction.FactionInfluenceStrings[int(Action.RequiredFactionInfluence)]);
+	if (bNotChecked)
+		S $= "|availability_unchecked=1";
+
+	S $= "|hours=" $ Action.GetNumHoursRemaining() $ "|days=" $ Action.GetNumDaysRemaining();
+	if (Action.bBondmateDurationBonusApplied)
+		S $= "|bond_bonus=1";
+	S $= "|location=" $ Esc(Action.GetLocationDisplayString());
+	if (Action.RewardRefs.Length > 0)
+	{
+		S $= "|reward=" $ Esc(Action.GetRewardDescriptionString());
+		S $= "|reward_details=" $ Esc(Action.GetRewardDetailsString());
+	}
+	NoScalars.Length = 0;
+	S $= CostFields(XComHQ, Action.GetMyTemplate().Cost, NoScalars, 0);
+	if (!Action.bStarted)
+		S $= "|can_begin=" $ (Action.CanBeginAction() ? "1" : "0");
+
+	// Risks are hidden until the first covert action tutorial is done (UICovertActions.RefreshRisksPanel).
+	if (class'XComGameState_HeadquartersXCom'.static.IsObjectiveCompleted('XP2_M0_FirstCovertActionTutorial'))
+	{
+		Action.GetRisksStrings(Labels, Values);
+		for (i = 0; i < Labels.Length; i++)
+			Risks $= (Risks == "" ? "" : ", ") $ Labels[i] $ ": " $ Values[i];
+
+		StratMgr = class'X2StrategyElementTemplateManager'.static.GetStrategyElementTemplateManager();
+		for (i = 0; i < Action.Risks.Length; i++)
+		{
+			RiskTemplate = X2CovertActionRiskTemplate(StratMgr.FindStrategyElementTemplate(Action.Risks[i].RiskTemplateName));
+			if (RiskTemplate != none && Action.NegatedRisks.Find(Action.Risks[i].RiskTemplateName) == INDEX_NONE)
+				RisksT $= (RisksT == "" ? "" : ",") $ Action.Risks[i].RiskTemplateName $ ":" $ Action.Risks[i].Level;
+		}
+		S $= "|risks=" $ Esc(Risks) $ "|risks_t=" $ RisksT;
+		if (Action.HasAmbushRisk())
+			S $= "|ambush=1";
+	}
+	Emit(S);
+
+	for (i = 0; i < Action.StaffSlots.Length; i++)
+	{
+		if (Action.ShouldStaffSlotBeDisplayed(i))
+			ExportCovertStaffSlot(Action, i);
+	}
+	for (i = 0; i < Action.CostSlots.Length; i++)
+	{
+		if (Action.ShouldCostSlotBeDisplayed(i))
+			ExportCovertCostSlot(XComHQ, Action, i);
+	}
+}
+
+// One staff slot of a covert action (UICovertActionStaffSlot.UpdateData).
+function ExportCovertStaffSlot(XComGameState_CovertAction Action, int Index)
+{
+	local XComGameState_StaffSlot Slot;
+	local XComGameState_Reward Reward;
+	local string S;
+
+	Slot = Action.GetStaffSlot(Index);
+	if (Slot == none)
+		return;
+	Reward = XComGameState_Reward(`XCOMHISTORY.GetGameStateForObjectID(Action.StaffSlots[Index].RewardRef.ObjectID));
+
+	S = "CA_STAFF|action_id=" $ Action.ObjectID $ "|slot=" $ Index;
+	if (Action.StaffSlots[Index].bOptional)
+		S $= "|optional=1";
+	else
+		S $= "|required=1";
+	if (Action.StaffSlots[Index].bFame)
+		S $= "|famous=1";
+
+	if (Slot.IsEngineerSlot())       S $= "|type=engineer";
+	else if (Slot.IsScientistSlot()) S $= "|type=scientist";
+	else                             S $= "|type=soldier";
+	S $= "|slot_t=" $ Slot.GetMyTemplateName();
+
+	if (Slot.IsSlotFilled())
+	{
+		S $= "|unit=" $ Esc(Slot.GetNameDisplayString());
+		S $= "|unit_id=" $ Slot.GetAssignedStaffRef().ObjectID;
+	}
+	else
+	{
+		S $= "|empty=1|label=" $ Esc(Slot.GetNameDisplayString());
+		if (Slot.RequiredMinRank > 0)
+			S $= "|min_rank=" $ Slot.RequiredMinRank;
+		if (Slot.RequiredClass != '')
+			S $= "|req_class_t=" $ Slot.RequiredClass;
+	}
+
+	if (Reward != none && !Action.bCompleted)
+	{
+		S $= "|reward=" $ Esc(Reward.GetRewardPreviewString());
+		S $= "|reward_t=" $ Reward.GetMyTemplateName();
+	}
+	Emit(S);
+}
+
+// One optional resource cost of a covert action (UICovertActionCostSlot.UpdateData).
+function ExportCovertCostSlot(XComGameState_HeadquartersXCom XComHQ, XComGameState_CovertAction Action, int Index)
+{
+	local XComGameState_Reward Reward;
+	local array<StrategyCostScalar> NoScalars;
+	local string S;
+
+	Reward = XComGameState_Reward(`XCOMHISTORY.GetGameStateForObjectID(Action.CostSlots[Index].RewardRef.ObjectID));
+
+	S = "CA_COST|action_id=" $ Action.ObjectID $ "|slot=" $ Index;
+	NoScalars.Length = 0;
+	S $= CostFields(XComHQ, Action.CostSlots[Index].Cost, NoScalars, 0);
+	if (Action.CostSlots[Index].bPurchased)
+		S $= "|purchased=1";
+	if (Reward != none)
+	{
+		S $= "|reward=" $ Esc(Reward.GetRewardPreviewString());
+		S $= "|reward_t=" $ Reward.GetMyTemplateName();
+	}
+	Emit(S);
+}
+
+//---------------------------------------------------------------------------------------
+// Threats: Avatar project, dark events, Chosen.
+// Mirrors UIStrategyMap_HUD (doom meter, lose timer), UIAdventOperations (dark event
+// cards and the facility / retaliation countdowns) and UIChosenInfo. Secret dark
+// events keep their secret title; unrevealed Chosen traits stay hidden.
+//---------------------------------------------------------------------------------------
+function ExportThreats(XComGameState_HeadquartersXCom XComHQ)
+{
+	local XComGameStateHistory History;
+	local XComGameState_HeadquartersAlien AlienHQ;
+	local XComGameState_AdventChosen Chosen;
+	local array<XComGameState_AdventChosen> AllChosen;
+	local int i;
+
+	History = `XCOMHISTORY;
+	AlienHQ = XComGameState_HeadquartersAlien(History.GetSingleGameStateObjectForClass(class'XComGameState_HeadquartersAlien', true));
+	if (AlienHQ == none)
+	{
+		Emit("SECTION|name=threats|count=0|status=no_alien_hq");
+		return;
+	}
+
+	foreach History.IterateByClassType(class'XComGameState_AdventChosen', Chosen)
+		AllChosen.AddItem(Chosen);
+
+	Emit("SECTION|name=threats|count=" $ (AlienHQ.ChosenDarkEvents.Length + AlienHQ.ActiveDarkEvents.Length + AllChosen.Length));
+
+	ExportAvatar(AlienHQ);
+
+	for (i = 0; i < AlienHQ.ChosenDarkEvents.Length; i++)
+		ExportDarkEvent(XComHQ, AlienHQ.ChosenDarkEvents[i], "pending");
+	for (i = 0; i < AlienHQ.ActiveDarkEvents.Length; i++)
+		ExportDarkEvent(XComHQ, AlienHQ.ActiveDarkEvents[i], "active");
+
+	foreach AllChosen(Chosen)
+		ExportChosen(Chosen);
+}
+
+function ExportAvatar(XComGameState_HeadquartersAlien AlienHQ)
+{
+	local XComGameState_MissionSite Mission;
+	local XComGameState_MissionCalendar Calendar;
+	local XComGameState_WorldRegion Region;
+	local TDateTime RetalDate;
+	local int Days, Hours, Minutes, Seconds, Weeks;
+	local string S;
+
+	S = "AVATAR";
+	S $= "|doom=" $ AlienHQ.GetCurrentDoom() $ "/" $ AlienHQ.GetMaxDoom();
+	// UIStrategyMap_HUD only draws the meter once there is doom or the player has seen it.
+	if (AlienHQ.AIMode != "Lose" && AlienHQ.GetCurrentDoom(true) <= 0 && !AlienHQ.bHasSeenDoomMeter)
+		S $= "|meter_hidden=1";
+	if (AlienHQ.AIMode == "Lose" && AlienHQ.AtMaxDoom())
+	{
+		AlienHQ.GetTimerDisplayValues(Days, Hours, Minutes, Seconds);
+		S $= "|lose_timer=" $ Days $ "d" $ Hours $ "h" $ Minutes $ "m";
+	}
+
+	// Countdowns in the header of the Dark Events screen (UIAdventOperations.BuildTitlePanel)
+	if (AlienHQ.bHasSeenFacility && AlienHQ.bBuildingFacility && AlienHQ.AIMode != "Lose")
+	{
+		Weeks = class'X2StrategyGameRulesetDataStructures'.static.DifferenceInDays(AlienHQ.FacilityBuildEndTime, `STRATEGYRULES.GameTime) / 7;
+		S $= "|new_facility_weeks=" $ Weeks;   // 0 = "imminent"
+	}
+	Calendar = XComGameState_MissionCalendar(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'XComGameState_MissionCalendar', true));
+	if (AlienHQ.bHasSeenRetaliation && Calendar != none && Calendar.GetNextDateForMissionSource('MissionSource_Retaliation', RetalDate))
+	{
+		Weeks = class'X2StrategyGameRulesetDataStructures'.static.DifferenceInDays(RetalDate, `STRATEGYRULES.GameTime) / 7;
+		S $= "|retaliation_weeks=" $ Weeks;    // 0 = "imminent"
+	}
+	Emit(S);
+
+	// Doom pips shown on map pins (alien facilities and other available missions).
+	foreach `XCOMHISTORY.IterateByClassType(class'XComGameState_MissionSite', Mission)
+	{
+		if (!Mission.Available || Mission.Doom <= 0)
+			continue;
+		Region = Mission.GetWorldRegion();
+		S = "DOOM_SOURCE|mission_id=" $ Mission.ObjectID;
+		S $= "|source_t=" $ Mission.Source;
+		S $= "|region=" $ Esc(Region != none ? Region.GetDisplayName() : "");
+		S $= "|doom=" $ Mission.Doom;
+		Emit(S);
+	}
+}
+
+function ExportDarkEvent(XComGameState_HeadquartersXCom XComHQ, StateObjectReference Ref, string ListName)
+{
+	local XComGameState_DarkEvent DE;
+	local array<StrategyCostScalar> NoScalars;
+	local StateObjectReference NoneRef;
+	local string S;
+
+	DE = XComGameState_DarkEvent(`XCOMHISTORY.GetGameStateForObjectID(Ref.ObjectID));
+	if (DE == none)
+		return;
+
+	S = "DARK_EVENT|de_id=" $ DE.ObjectID $ "|list=" $ ListName;
+	S $= "|de=" $ Esc(DE.GetDisplayName());   // secret events: the secret title only
+	if (DE.bSecretEvent)
+	{
+		NoScalars.Length = 0;
+		S $= "|secret=1";
+		S $= CostFields(XComHQ, DE.RevealCost, NoScalars, 0);
+	}
+	else
+	{
+		S $= "|de_t=" $ DE.GetMyTemplateName();
+		S $= "|summary=" $ Esc(DE.GetSummary());
+		if (DE.ChosenRef != NoneRef)
+			S $= "|chosen=1";
+	}
+	Emit(S);
+}
+
+function ExportChosen(XComGameState_AdventChosen Chosen)
+{
+	local XComGameState_ResistanceFaction Rival;
+	local array<X2AbilityTemplate> Traits;
+	local string S;
+	local int HuntStage;
+
+	S = "CHOSEN|chosen_id=" $ Chosen.ObjectID;
+	// UIChosenInfo lists only Chosen the player has met.
+	if (!Chosen.bMetXCom)
+	{
+		Emit(S $ "|known=0");
+		return;
+	}
+
+	Rival = Chosen.GetRivalFaction();
+	if (Chosen.IsStrongholdMissionAvailable())
+		HuntStage = 3;
+	else if (Rival != none)
+		HuntStage = int(Rival.GetInfluence());
+
+	S $= "|known=1";
+	S $= "|chosen=" $ Esc(Chosen.GetChosenName());
+	S $= "|nickname=" $ Esc(Chosen.GetChosenNickname());
+	S $= "|class=" $ Esc(Chosen.GetChosenClassName());
+	S $= "|chosen_t=" $ Chosen.GetMyTemplateName();
+	if (Chosen.bDefeated)
+		S $= "|defeated=1";
+	S $= "|knowledge_pct=" $ Chosen.GetKnowledgePercent(true);
+	S $= "|encounters=" $ Chosen.GetNumEncounters();
+	S $= "|extracts=" $ Chosen.GetNumExtracts();
+	S $= "|captured=" $ Chosen.GetNumSoldiersCaptured();
+	S $= "|action=" $ Esc(Chosen.GetCurrentMonthActionName());
+	S $= "|hunt_stage=" $ HuntStage;    // stronghold fragments shown on the screen (3 = stronghold available)
+	if (Rival != none)
+		S $= "|rival_faction=" $ Esc(Rival.GetFactionTitle()) $ "|rival_faction_t=" $ Rival.GetMyTemplateName();
+	Emit(S);
+
+	Traits = Chosen.GetChosenStrengths();
+	ExportChosenTraits(Chosen, Traits, "strength");
+	Traits = Chosen.GetChosenWeaknesses();
+	ExportChosenTraits(Chosen, Traits, "weakness");
+}
+
+function ExportChosenTraits(XComGameState_AdventChosen Chosen, array<X2AbilityTemplate> Traits, string Kind)
+{
+	local string S;
+	local int i;
+
+	for (i = 0; i < Traits.Length; i++)
+	{
+		if (Traits[i] == none)
+			continue;
+		S = "CHOSEN_TRAIT|chosen_id=" $ Chosen.ObjectID $ "|kind=" $ Kind $ "|slot=" $ i;
+		// Same reveal rule as UIChosenInfo.RefreshDisplay
+		if (Traits[i].AbilityRevealEvent == '' || Chosen.RevealedChosenTraits.Find(Traits[i].DataName) != INDEX_NONE)
+		{
+			S $= "|trait=" $ Esc(Traits[i].LocFriendlyName);
+			S $= "|trait_t=" $ Traits[i].DataName;
+			S $= "|desc=" $ Esc(Traits[i].LocLongDescription);
+		}
+		else
+		{
+			S $= "|hidden=1";
+		}
+		Emit(S);
+	}
+}
+
+//---------------------------------------------------------------------------------------
+// Resources (the Avenger HUD resource bar, plus cores and ability points)
+//---------------------------------------------------------------------------------------
+function ExportResources(XComGameState_HeadquartersXCom XComHQ)
+{
+	local XComGameState_HeadquartersResistance ResHQ;
+	local string S;
+
+	ResHQ = XComGameState_HeadquartersResistance(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'XComGameState_HeadquartersResistance', true));
+
+	Emit("SECTION|name=resources|count=1");
+
+	S = "RESOURCES";
+	S $= "|supplies=" $ XComHQ.GetSupplies();
+	if (ResHQ != none)
+		S $= "|monthly_supplies=" $ ResHQ.GetSuppliesReward();
+	S $= "|intel=" $ XComHQ.GetIntel();
+	S $= "|alloys=" $ XComHQ.GetAlienAlloys();
+	S $= "|elerium=" $ XComHQ.GetEleriumDust();
+	S $= "|elerium_cores=" $ XComHQ.GetEleriumCores();
+	S $= "|ability_points=" $ XComHQ.GetAbilityPoints();
+	S $= "|scientists=" $ XComHQ.GetNumberOfScientists();
+	S $= "|engineers=" $ XComHQ.GetNumberOfEngineers();
+	if (XComHQ.IsContactResearched())
+		S $= "|contacts=" $ XComHQ.GetCurrentResContacts() $ "/" $ XComHQ.GetPossibleResContacts();
+	S $= "|power=" $ XComHQ.GetPowerConsumed() $ "/" $ XComHQ.GetPowerProduced();
+	S $= "|power_state=" $ GetEnum(Enum'EPowerState', XComHQ.PowerState);
+	Emit(S);
+}
+
+//---------------------------------------------------------------------------------------
+// HQ inventory, using the same visibility filter as the Storage screen (UIInventory_Storage).
+// Unmodified infinite items are hidden there but usable in loadouts: exported with infinite=1.
+//---------------------------------------------------------------------------------------
+function ExportInventory(XComGameState_HeadquartersXCom XComHQ)
+{
+	local StateObjectReference ItemRef;
+	local XComGameState_Item Item;
+	local X2ItemTemplate ItemTemplate;
+	local array<XComGameState_Item> Visible;
+	local bool bInfinite;
+	local string S;
+
+	foreach XComHQ.Inventory(ItemRef)
+	{
+		Item = XComGameState_Item(`XCOMHISTORY.GetGameStateForObjectID(ItemRef.ObjectID));
+		if (Item == none || Item.GetMyTemplate() == none)
+			continue;
+		ItemTemplate = Item.GetMyTemplate();
+		if (ItemTemplate.HideInInventory || !ItemTemplate.HasDisplayData())
+			continue;
+		if (XComHQ.IsTechResearched(ItemTemplate.HideIfResearched) || XComHQ.HasItemByName(ItemTemplate.HideIfPurchased))
+			continue;
+		Visible.AddItem(Item);
+	}
+
+	Emit("SECTION|name=inventory|count=" $ Visible.Length);
+
+	foreach Visible(Item)
+	{
+		ItemTemplate = Item.GetMyTemplate();
+		bInfinite = ItemTemplate.bInfiniteItem && !Item.HasBeenModified();
+
+		S = "INV|item=" $ Esc(CleanItemName(ItemTemplate.GetItemFriendlyName(Item.ObjectID)));
+		S $= "|item_t=" $ ItemTemplate.DataName;
+		S $= "|qty=" $ (bInfinite ? "inf" : string(Item.Quantity));
+		S $= "|cat=" $ ItemTemplate.ItemCat;
+		if (X2WeaponTemplate(ItemTemplate) != none)
+			S $= "|weapon_cat=" $ X2WeaponTemplate(ItemTemplate).WeaponCat;
+		S $= "|tier=" $ ItemTemplate.Tier;
+		if (bInfinite)
+			S $= "|infinite=1";
+		if (Item.HasBeenModified())
+			S $= "|modified=1" $ GetUpgradeFields(Item);
+		Emit(S);
+	}
+}
+
+//---------------------------------------------------------------------------------------
+// Soldiers
+//---------------------------------------------------------------------------------------
+function ExportSoldiers(XComGameState_HeadquartersXCom XComHQ)
+{
+	local array<XComGameState_Unit> Soldiers;
+	local XComGameState_Unit Unit;
+
+	Soldiers = XComHQ.GetSoldiers();
+	Emit("SECTION|name=soldiers|count=" $ Soldiers.Length);
+
+	foreach Soldiers(Unit)
+	{
+		ExportSoldier(XComHQ, Unit);
+	}
+}
+
+function ExportSoldier(XComGameState_HeadquartersXCom XComHQ, XComGameState_Unit Unit)
+{
+	local X2SoldierClassTemplate ClassTemplate;
+	local string S, Status, TimeLabel, TimeValue, ClassName;
+	local name ClassTemplateName;
+	local int Rank;
+
+	ClassTemplate = Unit.GetSoldierClassTemplate();
+	ClassTemplateName = Unit.GetSoldierClassTemplateName();
+	ClassName = (ClassTemplate != none) ? ClassTemplate.DisplayName : "";
+	Rank = Unit.GetRank();
+
+	class'UIUtilities_Strategy'.static.GetPersonnelStatusSeparate(Unit, Status, TimeLabel, TimeValue, -1, true);
+
+	S = "SOLDIER|id=" $ Unit.ObjectID;
+	S $= "|name=" $ Esc(Unit.GetName(eNameType_Full));
+	S $= "|nick=" $ Esc(Unit.GetNickName(true));
+	S $= "|rank=" $ Esc(class'X2ExperienceConfig'.static.GetRankName(Rank, ClassTemplateName));
+	S $= "|rank_n=" $ Rank;
+	S $= "|class=" $ Esc(ClassName);
+	S $= "|class_t=" $ ClassTemplateName;
+	S $= "|char_t=" $ Unit.GetMyTemplateName();
+	S $= "|status=" $ Esc(Status);
+	S $= "|status_n=" $ Esc(TimeValue);
+	S $= "|status_unit=" $ Esc(TimeLabel);
+	S $= "|hq_status=" $ GetEnum(Enum'ESoldierStatus', Unit.GetStatus());
+	S $= "|mental=" $ Esc(Unit.GetMentalStateLabel());
+	S $= "|mental_t=" $ GetEnum(Enum'EMentalState', Unit.GetMentalState());
+	S $= "|will=" $ int(Unit.GetCurrentStat(eStat_Will)) $ "/" $ int(Unit.GetMaxStat(eStat_Will));
+	S $= "|hp=" $ int(Unit.GetCurrentStat(eStat_HP)) $ "/" $ int(Unit.GetMaxStat(eStat_HP));
+	S $= "|aim=" $ int(Unit.GetCurrentStat(eStat_Offense));
+	S $= "|mob=" $ int(Unit.GetCurrentStat(eStat_Mobility));
+	S $= "|def=" $ int(Unit.GetCurrentStat(eStat_Defense));
+	S $= "|dodge=" $ int(Unit.GetCurrentStat(eStat_Dodge));
+	S $= "|hack=" $ int(Unit.GetCurrentStat(eStat_Hacking));
+	S $= "|psi=" $ int(Unit.GetCurrentStat(eStat_PsiOffense));
+	S $= "|in_squad=" $ (XComHQ.IsUnitInSquad(Unit.GetReference()) ? "1" : "0");
+	Emit(S);
+
+	ExportSoldierBonds(Unit);
+	ExportSoldierAbilities(Unit);
+	ExportSoldierItems(Unit);
+}
+
+function ExportSoldierBonds(XComGameState_Unit Unit)
+{
+	local StateObjectReference BondmateRef;
+	local SoldierBond BondData;
+	local XComGameState_Unit Bondmate;
+
+	if (Unit.HasSoldierBond(BondmateRef, BondData))
+	{
+		Bondmate = XComGameState_Unit(`XCOMHISTORY.GetGameStateForObjectID(BondmateRef.ObjectID));
+		Emit("S_BOND|id=" $ Unit.ObjectID $ "|mate_id=" $ BondmateRef.ObjectID
+			$ "|mate=" $ Esc(Bondmate != none ? Bondmate.GetName(eNameType_Full) : "")
+			$ "|level=" $ BondData.BondLevel);
+	}
+
+	BondmateRef.ObjectID = 0;
+	if (Unit.HasSoldierBondAvailable(BondmateRef, BondData))
+	{
+		Bondmate = XComGameState_Unit(`XCOMHISTORY.GetGameStateForObjectID(BondmateRef.ObjectID));
+		Emit("S_BOND_AVAIL|id=" $ Unit.ObjectID $ "|mate_id=" $ BondmateRef.ObjectID
+			$ "|mate=" $ Esc(Bondmate != none ? Bondmate.GetName(eNameType_Full) : "")
+			$ "|next_level=" $ (BondData.BondLevel + 1));
+	}
+}
+
+function ExportSoldierAbilities(XComGameState_Unit Unit)
+{
+	local array<SoldierClassAbilityType> Abilities;
+	local SoldierClassAbilityType Ability;
+	local X2AbilityTemplateManager AbilityMgr;
+	local X2AbilityTemplate AbilityTemplate;
+
+	AbilityMgr = class'X2AbilityTemplateManager'.static.GetAbilityTemplateManager();
+	Abilities = Unit.GetEarnedSoldierAbilities();
+
+	foreach Abilities(Ability)
+	{
+		AbilityTemplate = AbilityMgr.FindAbilityTemplate(Ability.AbilityName);
+		Emit("S_ABIL|id=" $ Unit.ObjectID
+			$ "|abil=" $ Esc(AbilityTemplate != none ? AbilityTemplate.LocFriendlyName : "")
+			$ "|abil_t=" $ Ability.AbilityName);
+	}
+}
+
+function ExportSoldierItems(XComGameState_Unit Unit)
+{
+	local array<XComGameState_Item> Items;
+	local XComGameState_Item Item;
+	local X2ItemTemplate ItemTemplate;
+	local string S;
+
+	Items = Unit.GetAllInventoryItems(, false);
+
+	foreach Items(Item)
+	{
+		ItemTemplate = Item.GetMyTemplate();
+		if (ItemTemplate == none)
+			continue;
+
+		S = "S_ITEM|id=" $ Unit.ObjectID;
+		S $= "|slot=" $ GetEnum(Enum'EInventorySlot', Item.InventorySlot);
+		S $= "|item=" $ Esc(CleanItemName(ItemTemplate.GetItemFriendlyName(Item.ObjectID)));
+		S $= "|item_t=" $ ItemTemplate.DataName;
+		S $= GetUpgradeFields(Item);
+		Emit(S);
+	}
+}
+
+//---------------------------------------------------------------------------------------
+// Engineers and scientists (crew who are not soldiers), with the status the staff-slot
+// drop-down shows (X2StrategyGameRulesetDataStructures.GetStafferStatus, read-only).
+//---------------------------------------------------------------------------------------
+function ExportStaff(XComGameState_HeadquartersXCom XComHQ)
+{
+	local XComGameStateHistory History;
+	local StateObjectReference Ref;
+	local XComGameState_Unit Unit;
+	local XComGameState_StaffSlot Slot;
+	local array<XComGameState_Unit> Staff;
+	local StaffUnitInfo Info;
+	local EStaffStatus StaffStatus;
+	local string S;
+
+	History = `XCOMHISTORY;
+	foreach XComHQ.Crew(Ref)
+	{
+		Unit = XComGameState_Unit(History.GetGameStateForObjectID(Ref.ObjectID));
+		if (Unit != none && (Unit.IsEngineer() || Unit.IsScientist()))
+			Staff.AddItem(Unit);
+	}
+
+	Emit("SECTION|name=staff|count=" $ Staff.Length);
+
+	foreach Staff(Unit)
+	{
+		Info.UnitRef = Unit.GetReference();
+		StaffStatus = class'X2StrategyGameRulesetDataStructures'.static.GetStafferStatus(Info);
+		Slot = Unit.GetStaffSlot();
+
+		S = "STAFF|id=" $ Unit.ObjectID;
+		S $= "|name=" $ Esc(Unit.GetFullName());
+		S $= "|type=" $ (Unit.IsEngineer() ? "engineer" : "scientist");
+		S $= "|char_t=" $ Unit.GetMyTemplateName();
+		S $= "|skill=" $ Unit.GetSkillLevel();
+		S $= "|status=" $ (StaffStatus == eStaffStatus_Busy ? "busy" : "available");
+		S $= "|status_text=" $ Esc(class'UIUtilities_Strategy'.default.m_strStaffStatus[StaffStatus]);
+		if (Slot != none)
+		{
+			S $= "|location=" $ Esc(Unit.GetLocation());
+			S $= "|slot_t=" $ Slot.GetMyTemplateName();
+			if (Slot.Room.ObjectID != 0)
+				S $= "|room_id=" $ Slot.Room.ObjectID;
+			else if (Slot.GetFacility() != none)
+				S $= "|room_id=" $ Slot.GetFacility().Room.ObjectID;
+		}
+		if (Unit.ObjectID == XComHQ.GetShenReference().ObjectID || Unit.ObjectID == XComHQ.GetTyganReference().ObjectID)
+			S $= "|head=1";
+		if (Unit.IsInjured())
+			S $= "|injured=1";
+		Emit(S);
+	}
+}
+
+// "|upgrades=..|upgrades_t=.." for a weapon with attachments, "" otherwise.
+static function string GetUpgradeFields(XComGameState_Item Item)
+{
+	local array<X2WeaponUpgradeTemplate> Upgrades;
+	local X2WeaponUpgradeTemplate Upgrade;
+	local string UpNames, UpTemplates;
+
+	Upgrades = Item.GetMyWeaponUpgradeTemplates();
+	if (Upgrades.Length == 0)
+		return "";
+
+	foreach Upgrades(Upgrade)
+	{
+		if (Upgrade == none)
+			continue;
+		UpNames $= (UpNames == "" ? "" : ",") $ Esc(Upgrade.GetItemFriendlyName());
+		UpTemplates $= (UpTemplates == "" ? "" : ",") $ Upgrade.DataName;
+	}
+	return "|upgrades=" $ UpNames $ "|upgrades_t=" $ UpTemplates;
+}
+
+// Cosmetic off-hand items (e.g. WristBladeLeft_MG) have no localized name.
+static function string CleanItemName(string ItemName)
+{
+	if (InStr(ItemName, "has no FriendlyName") != -1)
+		return "";
+	return ItemName;
+}
+
+//---------------------------------------------------------------------------------------
+// Missions (only those visible on the geoscape: Available == true)
+//---------------------------------------------------------------------------------------
+function ExportMissions(XComGameState_HeadquartersXCom XComHQ)
+{
+	local XComGameState_MissionSite Mission;
+	local array<XComGameState_MissionSite> Visible;
+
+	foreach `XCOMHISTORY.IterateByClassType(class'XComGameState_MissionSite', Mission)
+	{
+		if (Mission.Available)
+			Visible.AddItem(Mission);
+	}
+
+	Emit("SECTION|name=missions|count=" $ Visible.Length);
+
+	foreach Visible(Mission)
+	{
+		ExportMission(XComHQ, Mission);
+	}
+}
+
+function ExportMission(XComGameState_HeadquartersXCom XComHQ, XComGameState_MissionSite Mission)
+{
+	local X2MissionSourceTemplate Source;
+	local XComGameState_WorldRegion Region;
+	local string S, FailReason;
+	local int MinRank, MaxRank;
+
+	Source = Mission.GetMissionSource();
+	Region = Mission.GetWorldRegion();
+
+	S = "MISSION|id=" $ Mission.ObjectID;
+	S $= "|source=" $ Esc(Source != none ? Source.MissionPinLabel : "");
+	S $= "|source_t=" $ Mission.Source;
+	S $= "|mission=" $ Esc(Mission.GetMissionObjectiveText());
+	S $= "|mission_t=" $ Mission.GeneratedMission.Mission.MissionName;
+	S $= "|op=" $ Esc(Mission.GeneratedMission.BattleOpName);
+	S $= "|region=" $ Esc(Region != none ? Region.GetMyTemplate().DisplayName : "");
+	S $= "|region_t=" $ (Region != none ? Region.GetMyTemplateName() : '');
+	S $= "|difficulty=" $ Esc(Mission.GetMissionDifficultyLabel(true));
+	S $= "|reward=" $ Esc(Mission.GetRewardAmountString());
+	if (Mission.Expiring)
+		S $= "|expires_h=" $ Mission.GetHoursRemaining();
+	S $= "|can_launch=" $ (Mission.CanLaunchMission(FailReason) ? "1" : "0");
+	if (FailReason != "")
+		S $= "|launch_block=" $ Esc(FailReason);
+	if (Mission.HasRankLimits(MinRank, MaxRank))
+		S $= "|rank_limit=" $ MinRank $ "-" $ MaxRank;
+	if (Mission.GeneratedMission.Mission.MaxSoldiers > 0)
+		S $= "|max_soldiers=" $ Mission.GeneratedMission.Mission.MaxSoldiers;
+	Emit(S);
+
+	ExportMissionRewards(Mission);
+	ExportMissionSitreps(Mission, Source);
+	ExportMissionDarkEvent(Mission);
+	ExportMissionChosen(Mission, Region);
+	ExportMissionEnemies(XComHQ, Mission);
+}
+
+function ExportMissionRewards(XComGameState_MissionSite Mission)
+{
+	local StateObjectReference RewardRef;
+	local XComGameState_Reward Reward;
+
+	foreach Mission.Rewards(RewardRef)
+	{
+		Reward = XComGameState_Reward(`XCOMHISTORY.GetGameStateForObjectID(RewardRef.ObjectID));
+		if (Reward == none)
+			continue;
+		Emit("M_REWARD|id=" $ Mission.ObjectID
+			$ "|reward=" $ Esc(Reward.GetRewardString())
+			$ "|reward_t=" $ Reward.GetMyTemplateName());
+	}
+}
+
+function ExportMissionSitreps(XComGameState_MissionSite Mission, X2MissionSourceTemplate Source)
+{
+	local X2SitRepTemplateManager SitRepMgr;
+	local X2SitRepTemplate SitRep;
+	local name SitRepName;
+
+	// Mirror UIMission.UpdateSitreps: some mission sources hide sitreps from the player.
+	if (Source != none && Source.bBlockSitrepDisplay)
+	{
+		if (Mission.GeneratedMission.SitReps.Length > 0)
+			Emit("M_SITREP|id=" $ Mission.ObjectID $ "|hidden=1");
+		return;
+	}
+
+	SitRepMgr = class'X2SitRepTemplateManager'.static.GetSitRepTemplateManager();
+	foreach Mission.GeneratedMission.SitReps(SitRepName)
+	{
+		SitRep = SitRepMgr.FindSitRepTemplate(SitRepName);
+		if (SitRep == none)
+			continue;
+		Emit("M_SITREP|id=" $ Mission.ObjectID
+			$ "|sitrep=" $ Esc(SitRep.GetFriendlyName())
+			$ "|sitrep_t=" $ SitRepName
+			$ "|negative=" $ (SitRep.bNegativeEffect ? "1" : "0")
+			$ "|desc=" $ Esc(SitRep.Description));
+	}
+}
+
+function ExportMissionDarkEvent(XComGameState_MissionSite Mission)
+{
+	local XComGameState_DarkEvent DarkEvent;
+
+	if (!Mission.HasDarkEvent())
+		return;
+
+	DarkEvent = Mission.GetDarkEvent();
+	if (DarkEvent == none)
+		return;
+
+	if (DarkEvent.bSecretEvent)
+	{
+		// Hidden dark event: only what the UI shows (secret title), never the template.
+		Emit("M_DARKEVENT|id=" $ Mission.ObjectID $ "|hidden=1"
+			$ "|de=" $ Esc(DarkEvent.GetDisplayName())
+			$ "|de_t=HIDDEN"
+			$ "|pre=" $ Esc(DarkEvent.GetPreMissionText()));
+	}
+	else
+	{
+		Emit("M_DARKEVENT|id=" $ Mission.ObjectID $ "|hidden=0"
+			$ "|de=" $ Esc(DarkEvent.GetDisplayName())
+			$ "|de_t=" $ DarkEvent.GetMyTemplateName()
+			$ "|summary=" $ Esc(DarkEvent.GetSummary())
+			$ "|pre=" $ Esc(DarkEvent.GetPreMissionText()));
+	}
+}
+
+function ExportMissionChosen(XComGameState_MissionSite Mission, XComGameState_WorldRegion Region)
+{
+	local XComGameState_HeadquartersAlien AlienHQ;
+	local XComGameState_AdventChosen Chosen;
+
+	if (Region == none)
+		return;
+
+	AlienHQ = XComGameState_HeadquartersAlien(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'XComGameState_HeadquartersAlien'));
+	Chosen = Region.GetControllingChosen();
+
+	// Same visibility rule as UIMission.UpdateChosen
+	if (AlienHQ != none && AlienHQ.bChosenActive && Chosen != none && Chosen.bMetXCom && !Chosen.bDefeated)
+	{
+		Emit("M_CHOSEN|id=" $ Mission.ObjectID
+			$ "|chosen=" $ Esc(Chosen.GetChosenName())
+			$ "|chosen_class=" $ Esc(Chosen.GetChosenClassName())
+			$ "|chosen_t=" $ Chosen.GetMyTemplateName());
+	}
+}
+
+function ExportMissionEnemies(XComGameState_HeadquartersXCom XComHQ, XComGameState_MissionSite Mission)
+{
+	local int NumUnits;
+	local array<X2CharacterTemplate> Templates;
+	local X2CharacterTemplate CharTemplate;
+	local string Names, TemplateNames;
+	local int Unknown;
+
+	// Enemy info is only shown when the Shadow Chamber is built (UIMission.IsShadowChamberConstructed)
+	if (XComHQ.GetFacilityByName('ShadowChamber') == none)
+	{
+		Emit("M_ENEMIES|id=" $ Mission.ObjectID $ "|status=no_shadow_chamber");
+		return;
+	}
+
+	// We never generate the encounter data ourselves (that would roll RNG and write state).
+	// It is filled in when the player opens this mission's screen.
+	if (Mission.SelectedMissionData.SelectedMissionScheduleName == '')
+	{
+		Emit("M_ENEMIES|id=" $ Mission.ObjectID $ "|status=not_cached");
+		return;
+	}
+
+	Mission.GetShadowChamberMissionInfo(NumUnits, Templates);
+
+	foreach Templates(CharTemplate)
+	{
+		if (CharTemplate == none || CharTemplate.bIsCivilian || CharTemplate.bHideInShadowChamber)
+			continue;
+
+		if (XComHQ.HasSeenCharacterTemplate(CharTemplate))
+		{
+			Names $= (Names == "" ? "" : ",") $ Esc(CharTemplate.strCharacterName);
+			TemplateNames $= (TemplateNames == "" ? "" : ",") $ CharTemplate.DataName;
+		}
+		else
+		{
+			Unknown++;
+		}
+	}
+
+	Emit("M_ENEMIES|id=" $ Mission.ObjectID $ "|status=ok"
+		$ "|count=" $ NumUnits
+		$ "|types=" $ Names
+		$ "|types_t=" $ TemplateNames
+		$ "|unknown_types=" $ Unknown
+		$ "|cached_fl=" $ Mission.SelectedMissionData.ForceLevel
+		$ "|cached_al=" $ Mission.SelectedMissionData.AlertLevel);
+}
+
+//---------------------------------------------------------------------------------------
+// Helpers
+//---------------------------------------------------------------------------------------
+function Emit(string Body)
+{
+	LineCount++;
+	`log("XSE|" $ Body,, 'XSE');
+}
+
+function EmitEncodingTest()
+{
+	local XComGameState_Unit Unit;
+	local array<XComGameState_Unit> Soldiers;
+	local string Sample;
+
+	Soldiers = class'UIUtilities_Strategy'.static.GetXComHQ().GetSoldiers();
+	if (Soldiers.Length > 0)
+	{
+		Unit = Soldiers[0];
+		Sample = Unit.GetSoldierClassTemplate() != none ? Unit.GetSoldierClassTemplate().DisplayName : "";
+	}
+	Emit("ENCTEST|raw=" $ Sample $ "|esc=" $ Esc(Sample));
+}
+
+static function string GetGameDateString()
+{
+	local TDateTime T;
+	local X2StrategyGameRuleset Rules;
+	local XComGameState_GameTime TimeState;
+
+	Rules = `STRATEGYRULES;
+	if (Rules != none)
+	{
+		T = Rules.GameTime;
+	}
+	else
+	{
+		TimeState = XComGameState_GameTime(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'XComGameState_GameTime', true));
+		if (TimeState == none)
+			return "unknown";
+		T = TimeState.CurrentTime;
+	}
+
+	return T.m_iYear $ "-" $ Pad2(T.m_iMonth) $ "-" $ Pad2(T.m_iDay)
+		$ "T" $ Pad2(class'X2StrategyGameRulesetDataStructures'.static.GetHour(T)) $ ":"
+		$ Pad2(class'X2StrategyGameRulesetDataStructures'.static.GetMinute(T));
+}
+
+static function string Pad2(int N)
+{
+	return (N < 10 ? "0" : "") $ N;
+}
+
+// Remove <...> markup (font/color tags) the UI wraps around strings.
+static function string StripTags(string In)
+{
+	local int Open, Close;
+	local string Out;
+
+	Out = In;
+	Open = InStr(Out, "<");
+	while (Open != -1)
+	{
+		Close = InStr(Mid(Out, Open), ">");
+		if (Close == -1)
+			break;
+		Out = Left(Out, Open) $ Mid(Out, Open + Close + 1);
+		Open = InStr(Out, "<");
+	}
+	return Out;
+}
+
+// ASCII-safe escaping so the log survives whatever encoding Launch.log uses.
+static function string Esc(string In)
+{
+	local int i, Code;
+	local string C, Out;
+
+	In = StripTags(In);
+	for (i = 0; i < Len(In); i++)
+	{
+		C = Mid(In, i, 1);
+		Code = Asc(C);
+		if (Code == 92)                 // backslash
+			Out $= "\\\\";
+		else if (Code == 10)
+			Out $= "\\n";
+		else if (Code == 13)
+			continue;
+		else if (Code == 124 || Code == 61 || Code < 32 || Code > 126)   // '|', '=', control, non-ASCII
+			Out $= "\\u" $ Hex4(Code);
+		else
+			Out $= C;
+	}
+	return Out;
+}
+
+static function string Hex4(int Code)
+{
+	local string Digits, Out;
+	local int i;
+
+	Digits = "0123456789ABCDEF";
+	for (i = 0; i < 4; i++)
+	{
+		Out = Mid(Digits, Code & 15, 1) $ Out;
+		Code = Code >> 4;
+	}
+	return Out;
+}

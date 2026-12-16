@@ -1,0 +1,23 @@
+# 编译产物
+BuildCache/
+*.log
+
+# 导出样本（来自存档，只留在本地）
+exports/
+
+# ModBuddy / Visual Studio
+.vs/
+*.suo
+*.user
+*.XCOM_suo
+obj/
+bin/
+
+# 编辑器和系统文件
+.vscode/
+*.swp
+*~
+*.bak
+Thumbs.db
+desktop.ini
+.DS_Store

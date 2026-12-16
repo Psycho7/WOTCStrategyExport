@@ -1,0 +1,126 @@
+# 开发说明
+
+这份文档记录开发这个 mod 时需要知道的事：分支和提交规范、怎么配 SDK、踩过的坑、哪些游戏函数不能调用、导出怎么验证、还有哪些情况没验证过。使用方法见 [README.md](README.md)，输出格式见 [FORMAT.md](FORMAT.md)。
+
+## 开发流程
+
+1. **先查源码**：每个类名、字段和函数都先在 SDK 原版源码（`Development\SrcOrig\XComGame\Classes\*.uc`，宏定义在 `Development\SrcOrig\Core\Globals.uci`）里确认，并读到函数底部，确认没有副作用。名字像 `Get...` 的函数也可能写状态或掷随机数，见下文"不能调用的游戏函数"。
+2. **编译**：运行 `build.cmd`，要求 0 错误 0 警告。
+   ```powershell
+   cmd /c "build.cmd default > build_last.log 2>&1"
+   Select-String -Path build_last.log -Pattern 'WOTCStrategyExport\\.*(error|warning)|SUCCESS|FAIL|Crash detected'
+   ```
+   编译成功后会自动复制到游戏的 Mods 目录。游戏开着时也能复制，但脚本只在游戏启动时加载，要**重启游戏**才生效。
+3. **运行**：先开 Steam，再运行 `launch_xcom2.cmd`，读档触发一次导出。
+4. **查日志**：在 `Launch.log`（`%USERPROFILE%\Documents\my games\XCOM2 War of the Chosen\XComGame\Logs\`）里确认三件事：
+   - 有 `Checking DLC installation for ...\Mods\WOTCStrategyExport`，说明 mod 被扫描到了；
+   - 有成对的 `XSE|BEGIN` / `XSE|END`；
+   - 没有与 XSE 相关的 `Error:` 或 `Accessed None`。
+5. **验证**：用 `tools\Read-XseExport.ps1` 读出导出，和游戏界面截图逐项对照（见下文"验证方法"）。
+6. **更新文档**：改了输出就升 `XSE_Exporter.uc` 里的 `XSE_FORMAT_VERSION`，并更新 FORMAT.md。
+
+## 分支和提交
+
+仓库采用 GitHub flow，提交信息采用 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/v1.0.0/)。
+
+- `main` 始终是能编译、验证过的版本，不直接往 `main` 提交。
+- 每个改动从 `main` 开一个新分支，分支名用 `<类型>/<简短描述>`，如 `feat/staff-export`、`fix/covert-risk`、`docs/format`。
+- 推送分支后开 PR，在游戏里验证通过再合并回 `main`，合并后删除分支。
+- 提交信息格式为 `<类型>(<范围>): <描述>`，范围可省略，描述用中文。PR 标题也按这个格式写。
+  - 类型：`feat`（新的导出内容）、`fix`（修正导出错误）、`docs`（只改文档）、`refactor`（不改输出的代码调整）、`build`（构建和启动脚本）、`chore`（其他杂项）。
+  - 范围：`exporter`、`listener`、`scripts`、`docs` 等。
+  - 输出格式有不兼容的变化（字段改名、删除或含义改变）时，在类型后加 `!`，如 `feat(exporter)!: ...`，并在正文写明变化。
+
+## SDK 修复
+
+War of the Chosen SDK 装好后不能直接命令行编译，需要先改三处配置。改之前先备份原文件。
+
+1. SDK 的 `XComGame\Config\DefaultEngine.ini`：删除 `+EditPackages=XCom_DLC_Day0`。
+2. SDK 的 `XComGame\Config\XComEngine.ini`：删除 `EditPackages=XCom_DLC_Day0`。
+3. SDK 的 `XComGame\Config\XComEditorUserSettings.ini`：`[SourceControl]` 下把 `Disabled=False` 改成 `True`。
+
+网上的修复清单里还有一条"删除 `Development\SrcOrig\DLC_3\Classes` 下带 TLE 的文件"，但较新的 SDK 里已经没有这些文件。**照清单操作前先检查实际状态**，不要假设问题一定存在。
+
+## 工具链的坑
+
+| 问题 | 原因 | 解决办法 |
+|---|---|---|
+| 编译失败：找不到 `Get-FileHash` | 从 PowerShell 7 启动 Windows PowerShell 5.1 时，继承了 PS7 的 `PSModulePath`，导致 5.1 的模块加载错乱 | `build.cmd` 和 `launch_xcom2.cmd` 开头都写了 `set PSModulePath=`。从 pwsh 调用 powershell.exe 时都要先清掉这个变量 |
+| 国服启动器的 mod 列表里没有本地 mod | 它只列出创意工坊订阅的 mod | 不用启动器，直接启动 `XCom2.exe -review -noRedscreens -allowconsole`。游戏目录有 `steam_appid.txt`，只要 Steam 开着就能直接启动 |
+| 加进启用列表后 mod 仍没加载 | 国服启动器每次启动都会重写游戏的 `DefaultModOptions.ini`（启用列表）和用户的 `XComEngine.ini`，把 `ModRootDirs` 改成只有创意工坊目录 | 启动脚本每次都检查并补上这两处（改之前先备份）。用过一次国服启动器后，重新运行 `launch_xcom2.cmd` 即可 |
+| 改了用户目录的 `XComModOptions.ini` 不生效 | 它末尾的 `[IniVersion]` 记录的是 Default 文件的哈希；Default 一变，游戏就会按 Default 重新生成它 | 改游戏目录下的 `DefaultModOptions.ini` |
+| 改配置时游戏还开着 | 游戏退出时可能把内存里的配置写回 | 启动脚本检测到 `XCom2` 进程在运行时直接拒绝执行 |
+| 在主菜单崩溃，日志里有 `Failed to find function DLCInfoUpdateWeaponMaterial in PD_XGWeapon` | 当时 Steam 没开（日志里是 `STEAMWORKS initialized 0`）。出问题的类来自其他创意工坊 mod，不是本 mod。是不是 Steam 没开导致的，没有完全证实 | 启动脚本会检查 Steam，没开就拒绝启动 |
+| 编译器直接崩溃，日志里只有 `Crash Detected`，没有报错原因 | 见下文"UnrealScript 的坑"中结构体三元表达式一条 | 先看 SDK 的 `XComGame\Logs\*-Crash\*_Logfile.log`，崩溃前最后处理的是哪个文件，再查最近新加的不常见写法 |
+| PowerShell 脚本输出多了空行 | `$x = if (...) { @(,$arr) }` 会把数组展开 | 改成按下标循环。涉及嵌套数组的赋值都要小心展开问题 |
+| 控制台命令输入后看起来没反应 | 中文输入法可能让输入变成 `XsXSEExport` 这样的乱码；命令本身也不会在屏幕上给提示 | 先切到英文输入法；结果只在日志里 |
+
+## UnrealScript 的坑
+
+| 问题 | 解决办法 |
+|---|---|
+| `a && b ? x : y` 报错 `Right type is incompatible with '&&'` | 三元运算符优先级比 `&&` 高。先算出一个 bool 局部变量，再写三元表达式 |
+| 三元表达式的两个分支是结构体（如 `StrategyCost`）时，编译器直接崩溃 | 结构体的二选一改用 if/else |
+| `State` 不能当变量名 | 它是关键字。类似的还有 `Class`、`Default`、`Self`、`Super`、`Global` |
+| `Booleans may not be out parameters` | 不允许 `out bool`，改成 `out int` |
+| 局部数组报 `local variable used before assigned a value` | 空数组直接传给函数也会警告，先写 `Arr.Length = 0;` |
+| 没用到的局部变量会报警告 | 删掉 |
+| 没有 `Trim()`；字符串里 `"\\"` 是一个反斜杠，`"\n"` 不是换行 | 写代码前查 `Core\Classes\Object.uc` 和 `Globals.uci`。日志用 `` `log(msg,,'Tag') ``，枚举转名字用 `GetEnum(Enum'X', v)` |
+| `SetTimer` 挂在 `WorldInfo` 上被拒（`SetTimer() called on bStatic Actor`） | WorldInfo 是静态 Actor。计时器挂到 `` `HQPRES ``（战略层一直存在）或一个正常的 UIScreen 上 |
+| Launch.log 里中文变成乱码 | Launch.log 只能写 ASCII。所有显示名都转成 `\uXXXX`，由 `Read-XseExport.ps1` 解码，不要改回直接输出中文 |
+| 散兵、圣殿骑士的左手武器显示名是 `Error! WristBladeLeft_MG has no FriendlyName!` | 外观用的副手物品没有本地化名。`CleanItemName()` 把这种名字置空，只保留模板名 |
+
+## 不能调用的游戏函数
+
+本 mod 只读：不创建、不提交 `XComGameState`，不掷随机数，不写缓存。下面这些原版函数看起来只读，实际不是，已改为自己按原版公式计算或跳过。
+
+| 函数 | 问题 | 替代做法 |
+|---|---|---|
+| `XComHQ.GetAvailableTechsForResearch()` | 可研究列表为空、又没有存着的突破科研时，会用 `SYNC_RAND` 随机选一个突破科研并提交游戏状态。`XComGameState_Tech.GetProjectPoints()` 对突破科研也会间接调用它 | 自己复刻筛选逻辑（`IsTechAvailableForResearch` 本身只读）；会触发那条分支时突破科研的时间输出 `hours=-2` |
+| `GetResearchHours`、`GetItemBuildTime` | 用 `CreateChangeState` 建一个临时项目算时间，用完清理但不提交 | 按原版公式自己算。如果其他 mod 改了公式会有偏差，所以验证时要对照界面上的天数 |
+| `Room.GetLootString`、`Room.GetEstimatedClearHours`、`XComHQ.GetFacilityBuildEstimateString` | 建临时游戏状态 | 战利品直接读 `Room.Loot.LootToBeCreated` 计数；时间自己算 |
+| `Room.GetUpgradeProject` | 会访问可能为 none 的项目字段 | 不调用 |
+| `CovertAction.CanActionBeDisplayed()` | 对主线和"需要可用"类行动会调用奖励模板的 `IsRewardAvailableFn`；工程师、科学家奖励的这个函数在人员多时会 `Roll()` | 自己重写这个判断，只调用 7 个已确认只读的原版检查；mod 加的奖励检查跳过并标 `availability_unchecked=1` |
+| `StrategyCard.CanBeRemoved()` | 建临时游戏状态 | 不导出这一项 |
+| `UpdateSelectedMissionData`、`CacheSelectedMissionData` | 影子室的敌人信息在玩家打开任务界面时才生成，会掷随机数并提交游戏状态 | 只读游戏已经缓存的数据，没有缓存时输出 `status=not_cached` |
+| `UIChosenInfo`、`UIAdventOperations` 的初始化 | 打开界面时会提交一个事件状态（触发剧情语音），黑暗事件卡片在 `bChosenActionEvent` 时也会提交 | 只读数据，不调用界面函数。另外 `AlienHQ.bHasSeenDoomMeter` 由界面自己写，mod 不写 |
+
+打开研究所、试验场等界面时，history 序号也会增加。这是游戏自己提交的事件（比如 `OpenChooseResearch`），不是本 mod 造成的。
+
+## 验证方法
+
+改了导出代码后进游戏触发一次导出，再截下表中的界面逐项对照。标"自己算的"的数值最容易出偏差，要重点看。
+
+| 内容 | 要截的界面 | 对照重点 |
+|---|---|---|
+| 士兵、任务 | 编队界面、兵营、各任务详情 | 士兵属性和装备；编队界面里在队士兵的状态统一显示"任务中"，真实状态看 `hq_status` |
+| 资源、仓库 | 顶部资源栏、仓库 | 数量和条目一一对应 |
+| 科研、工程 | 研究所"选择研究"列表、试验场队列和项目列表、工程部"制造物品"三个标签页 | 条目不多不少；`days`（自己算的）；`cost` 和 `can_start` / `can_build` 是否和界面的红色或可点击状态一致 |
+| 设施 | "建造设施"模式下的设施格、未挖掘格子的悬停提示、设施列表、员工面板、升级列表 | 每个格子的 state；挖掘奖励 `loot`（自己数的）；剩余天数和建造天数 |
+| 抵抗网络 | 地球仪地区标签、联系和中继弹窗、大陆加成提示、抵抗命令界面、隐秘行动列表和详情 | 联系费用和天数（自己算的）；地区收入；隐秘行动的风险等级、状态，以及哪些行动出现在列表里（列表过滤是自己重写的） |
+| 威胁 | 地图顶部化身进度条和设施图标、黑暗事件界面两页、每个天选者的情报界面 | 化身进度格数；倒计时周数（自己算的）；天选者优缺点哪些显示、哪些是"未知" |
+
+已知的近似：`FAC_BUILD` 的耗电按普通房间算（电力线圈房间里任何设施都不耗电）；建造天数按"没有指派工程师"算；`clear_hours` 按"当前已派人数，至少 1 人"算。
+
+## 还没验证的情况
+
+以下情况的代码已写，但验证用的存档里没有，还没和界面对照过。
+
+- **设施**：
+  - 未挖掘的格子：清理费用、挖掘奖励 `loot`、`clear_hours`。需要一个早期存档。
+  - 挖掘中和建造中格子的剩余时间，以及这两种格子的 `R_STAFF kind=build` 槽位。
+  - 升级建造中的 `R_UPGRADE status=building`。WOTC 的设施升级似乎都是立即完成，可能永远不会出现。
+  - 设施格悬停时显示的状态文字，如灵能实验室的训练状态。
+- **抵抗网络**：可开始和需要影响力的隐秘行动；正在扫描联系或建中继的地区。
+- **威胁**：
+  - 隐藏的黑暗事件（`secret=1`）。
+  - 未揭示的天选者优缺点（`hidden=1`）。
+  - 化身计划完成后的 `lose_timer`，以及进度条出现前的 `meter_hidden=1`。
+  - 要塞的化身进度地图上不单独显示，只能从总数推算。
+- **科研**：
+  - 影子室研究列表。
+  - 各科研的天数，只核对过界面上直接显示的两项。
+  - 试验场队列 `PG_QUEUE`。
+- **其他**：
+  - 控制台命令 `XSEExport`。
+  - 不在编队里的士兵（疲惫、隐秘行动、羁绊、技能）。

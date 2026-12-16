@@ -21,3 +21,7 @@ bin/
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# Claude Code 本机设置（个人，不进仓库）
+CLAUDE.local.md
+.claude/settings.local.json

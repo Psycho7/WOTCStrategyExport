@@ -52,7 +52,7 @@
         "MISSION": {
           "scope": "block",
           "required": ["id", "source", "source_t", "mission", "mission_t", "op", "region", "region_t", "difficulty", "reward", "can_launch"],
-          "optional": ["expires_h", "launch_block", "rank_limit", "max_soldiers"]
+          "optional": ["expires_h", "locked", "launch_block", "rank_limit", "max_soldiers"]
         },
         "M_REWARD": { "scope": "block", "required": ["id", "reward", "reward_t"], "optional": [] },
         "M_SITREP": { "scope": "block", "required": ["id"], "optional": ["hidden", "sitrep", "sitrep_t", "negative", "desc"] },

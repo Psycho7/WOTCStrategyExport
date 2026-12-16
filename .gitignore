@@ -23,6 +23,6 @@ Thumbs.db
 desktop.ini
 .DS_Store
 
-# Claude Code 本机设置（个人，不进仓库）
-CLAUDE.local.md
-.claude/settings.local.json
+# 本机文件（个人设置、笔记、报告、交接文档，不进仓库）：文件名带 .local.
+# 包括 CLAUDE.local.md、.claude/settings.local.json
+*.local.*

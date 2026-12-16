@@ -4,7 +4,7 @@
 //
 //  Rules:
 //   - Never creates/submits game states, never calls functions that cache or roll data.
-//   - Only exports what the strategy UI already shows the player.
+//   - May also export data the UI does not show; FORMAT.md marks such fields.
 //
 //  Line format (after the "XSE: " log tag):
 //     <RECORD>|key=value|key=value...
@@ -16,36 +16,61 @@ class XSE_Exporter extends Object;
 const XSE_FORMAT_VERSION = 7;
 
 var int LineCount;
-var int ExportId;
+var int Seq;
 
 //---------------------------------------------------------------------------------------
 // Entry point
 //---------------------------------------------------------------------------------------
-static function Run(string Trigger)
+// Returns true when a BEGIN ... END block was written, false for SKIP reason=not_in_strategy.
+static function bool Run(string Trigger)
 {
 	local XSE_Exporter Exporter;
 
 	Exporter = new class'XSE_Exporter';
-	Exporter.DoExport(Trigger);
+	return Exporter.DoExport(Trigger);
 }
 
-function DoExport(string Trigger)
+function bool DoExport(string Trigger)
 {
 	local XComGameState_HeadquartersXCom XComHQ;
+	local XComGameState_CampaignSettings Settings;
+	local TDateTime GameTime;
+	local string Campaign, S;
+	local int HistoryIndex, Day, Seconds, Rewind, CampaignChanged, SelectedMission;
 
 	XComHQ = XComGameState_HeadquartersXCom(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'XComGameState_HeadquartersXCom', true));
 	if (`HQPRES == none || XComHQ == none)
 	{
 		`log("XSE|SKIP|trigger=" $ Trigger $ "|reason=not_in_strategy",, 'XSE');
-		return;
+		return false;
 	}
 
-	ExportId = Rand(1000000);
+	Settings = GetCampaignSettings();
+	if (Settings != none)
+		Campaign = Settings.StartTime;
+	HistoryIndex = `XCOMHISTORY.GetCurrentHistoryIndex();
+	if (GetGameTime(GameTime))
+	{
+		Day = GameTime.m_iYear * 10000 + GameTime.m_iMonth * 100 + GameTime.m_iDay;
+		Seconds = int(GameTime.m_fTime);
+	}
+	class'X2DownloadableContentInfo_WOTCStrategyExport'.static.RecordExport(Campaign, Day, Seconds, HistoryIndex, Rewind, CampaignChanged);
+
+	Seq = class'X2DownloadableContentInfo_WOTCStrategyExport'.static.NextSeq();
 	LineCount = 0;
 
-	Emit("BEGIN|v=" $ XSE_FORMAT_VERSION $ "|export=" $ ExportId $ "|trigger=" $ Trigger
-		$ "|date=" $ GetGameDateString() $ "|history=" $ `XCOMHISTORY.GetCurrentHistoryIndex()
-		$ "|realtime=" $ int(class'WorldInfo'.static.GetWorldInfo().RealTimeSeconds));
+	S = "BEGIN|v=" $ XSE_FORMAT_VERSION $ "|seq=" $ Seq $ "|trigger=" $ Trigger
+		$ "|date=" $ GetGameDateString() $ "|history=" $ HistoryIndex
+		$ "|realtime=" $ int(class'WorldInfo'.static.GetWorldInfo().RealTimeSeconds)
+		$ "|load=" $ class'X2DownloadableContentInfo_WOTCStrategyExport'.static.GetLoadNum()
+		$ "|load_kind=" $ class'X2DownloadableContentInfo_WOTCStrategyExport'.static.GetLoadKind()
+		$ "|rewind=" $ Rewind $ "|campaign_changed=" $ CampaignChanged;
+	SelectedMission = GetSelectedMissionID(XComHQ);
+	if (SelectedMission != 0)
+		S $= "|selected_mission=" $ SelectedMission;
+	Emit(S);
+
+	ExportCampaign(Settings);
 
 	// Encoding self-test: one raw (unescaped) display string and the same one escaped.
 	EmitEncodingTest();
@@ -63,7 +88,110 @@ function DoExport(string Trigger)
 	ExportCovertActions(XComHQ);
 	ExportThreats(XComHQ);
 
-	Emit("END|export=" $ ExportId $ "|lines=" $ (LineCount + 1));
+	Emit("END|seq=" $ Seq $ "|lines=" $ (LineCount + 1));
+	return true;
+}
+
+// One line when a tactical map starts (UITacticalHUD OnInit). Not a full export.
+// There is no strategy ruleset in tactical, so the date comes from the GameTime state
+// copied into the tactical start state.
+static function RunPhase(string Phase)
+{
+	local XComGameState_CampaignSettings Settings;
+	local XComGameState_BattleData BattleData;
+	local string S;
+
+	S = "PHASE|phase=" $ Phase $ "|seq=" $ class'X2DownloadableContentInfo_WOTCStrategyExport'.static.NextSeq();
+	Settings = GetCampaignSettings();
+	S $= "|campaign=" $ (Settings != none ? Esc(Settings.StartTime) : "");
+	S $= "|date=" $ GetGameDateString();
+
+	BattleData = XComGameState_BattleData(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'XComGameState_BattleData', true));
+	if (BattleData != none)
+		S $= "|mission=" $ Esc(BattleData.m_strOpName) $ "|mission_id=" $ BattleData.m_iMissionID;
+
+	`log("XSE|" $ S,, 'XSE');
+}
+
+//---------------------------------------------------------------------------------------
+// Campaign settings: everything chosen when the campaign started.
+// Only fields are read, plus the four difficulty macros the game itself uses everywhere.
+// DLC lists are template names only: their display names need the native
+// GetDLCFriendlyName, whose side effects are unknown.
+//---------------------------------------------------------------------------------------
+function ExportCampaign(XComGameState_CampaignSettings Settings)
+{
+	local int Difficulty, i, WaveIndex;
+	local string S, DifficultyName, Waves, WaveNames;
+
+	if (Settings == none)
+	{
+		Emit("CAMPAIGN|campaign=|status=missing");
+		return;
+	}
+
+	Difficulty = `CampaignDifficultySetting;
+	if (Difficulty >= 0 && Difficulty < class'UIShellDifficulty'.default.m_arrDifficultyTypeStrings.Length)
+		DifficultyName = class'UIShellDifficulty'.default.m_arrDifficultyTypeStrings[Difficulty];
+	S = "CAMPAIGN|campaign=" $ Esc(Settings.StartTime);
+	S $= "|difficulty=" $ Esc(DifficultyName);
+	S $= "|difficulty_n=" $ Difficulty;
+	S $= "|tactical_difficulty_n=" $ `TacticalDifficultySetting;
+	S $= "|strategy_difficulty_n=" $ `StrategyDifficultySetting;
+	S $= "|game_length_n=" $ `GameLengthSetting;
+	S $= "|ironman=" $ (Settings.bIronmanEnabled ? "1" : "0");
+	S $= "|tutorial=" $ (Settings.bTutorialEnabled ? "1" : "0");
+	S $= "|xpack_narrative=" $ (Settings.bXPackNarrativeEnabled ? "1" : "0");
+	S $= "|integrated_dlc=" $ (Settings.bIntegratedDLCEnabled ? "1" : "0");
+
+	// Second wave display names sit at the same index as their ID in UIShellDifficulty's
+	// config list. An ID missing there keeps its slot as an empty name.
+	for (i = 0; i < Settings.SecondWaveOptions.Length; i++)
+	{
+		WaveIndex = class'UIShellDifficulty'.default.SecondWaveOptions.Find('ID', Settings.SecondWaveOptions[i]);
+		Waves $= (i == 0 ? "" : ",");
+		if (WaveIndex != INDEX_NONE && WaveIndex < class'UIShellDifficulty'.default.SecondWaveDescriptions.Length)
+			Waves $= Esc(class'UIShellDifficulty'.default.SecondWaveDescriptions[WaveIndex]);
+		WaveNames $= (i == 0 ? "" : ",") $ Settings.SecondWaveOptions[i];
+	}
+	S $= "|second_wave=" $ Waves $ "|second_wave_t=" $ WaveNames;
+	S $= "|narrative_dlc_t=" $ JoinNames(Settings.EnabledOptionalNarrativeDLC);
+	S $= "|required_dlc_t=" $ JoinNames(Settings.RequiredDLC);
+	Emit(S);
+}
+
+static function string JoinNames(array<name> Names)
+{
+	local int i;
+	local string Out;
+
+	for (i = 0; i < Names.Length; i++)
+		Out $= (i == 0 ? "" : ",") $ Names[i];
+	return Out;
+}
+
+static function XComGameState_CampaignSettings GetCampaignSettings()
+{
+	return XComGameState_CampaignSettings(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'XComGameState_CampaignSettings', true));
+}
+
+// Mission the player is looking at right now: the mission screen on top of the stack
+// (its own MissionRef; GOps changes it as the player switches), or squad select
+// (XComHQ.MissionRef, set just before squad select opens). XComHQ.MissionRef is not used
+// anywhere else: it keeps pointing at the last mission through the after-action screens.
+// The screen is only held in a local and only its field is read.
+static function int GetSelectedMissionID(XComGameState_HeadquartersXCom XComHQ)
+{
+	local UIScreen Screen;
+	local UIMission MissionScreen;
+
+	Screen = `HQPRES.ScreenStack.GetCurrentScreen();
+	MissionScreen = UIMission(Screen);
+	if (MissionScreen != none)
+		return MissionScreen.MissionRef.ObjectID;
+	if (UISquadSelect(Screen) != none)
+		return XComHQ.MissionRef.ObjectID;
+	return 0;
 }
 
 //---------------------------------------------------------------------------------------
@@ -1802,7 +1930,9 @@ function ExportSoldier(XComGameState_HeadquartersXCom XComHQ, XComGameState_Unit
 	S $= "|dodge=" $ int(Unit.GetCurrentStat(eStat_Dodge));
 	S $= "|hack=" $ int(Unit.GetCurrentStat(eStat_Hacking));
 	S $= "|psi=" $ int(Unit.GetCurrentStat(eStat_PsiOffense));
-	S $= "|in_squad=" $ (XComHQ.IsUnitInSquad(Unit.GetReference()) ? "1" : "0");
+	// XComHQ.Squad itself, not the native IsUnitInSquad: after the after-action screen that one
+	// still reported a wounded soldier whom RemoveInvalidSoldiersFromSquad had taken out of Squad.
+	S $= "|in_squad=" $ (XComHQ.Squad.Find('ObjectID', Unit.ObjectID) != INDEX_NONE ? "1" : "0");
 	Emit(S);
 
 	ExportSoldierBonds(Unit);
@@ -2219,9 +2349,9 @@ function EmitEncodingTest()
 	Emit("ENCTEST|raw=" $ Sample $ "|esc=" $ Esc(Sample));
 }
 
-static function string GetGameDateString()
+// Strategy ruleset's clock when there is one, else the GameTime state in the history.
+static function bool GetGameTime(out TDateTime T)
 {
-	local TDateTime T;
 	local X2StrategyGameRuleset Rules;
 	local XComGameState_GameTime TimeState;
 
@@ -2229,14 +2359,22 @@ static function string GetGameDateString()
 	if (Rules != none)
 	{
 		T = Rules.GameTime;
+		return true;
 	}
-	else
-	{
-		TimeState = XComGameState_GameTime(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'XComGameState_GameTime', true));
-		if (TimeState == none)
-			return "unknown";
-		T = TimeState.CurrentTime;
-	}
+
+	TimeState = XComGameState_GameTime(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'XComGameState_GameTime', true));
+	if (TimeState == none)
+		return false;
+	T = TimeState.CurrentTime;
+	return true;
+}
+
+static function string GetGameDateString()
+{
+	local TDateTime T;
+
+	if (!GetGameTime(T))
+		return "unknown";
 
 	return T.m_iYear $ "-" $ Pad2(T.m_iMonth) $ "-" $ Pad2(T.m_iDay)
 		$ "T" $ Pad2(class'X2StrategyGameRulesetDataStructures'.static.GetHour(T)) $ ":"

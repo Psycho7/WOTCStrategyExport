@@ -66,7 +66,8 @@ War of the Chosen SDK 装好后不能直接命令行编译，需要先改三处�
 | 局部数组报 `local variable used before assigned a value` | 空数组直接传给函数也会警告，先写 `Arr.Length = 0;` |
 | 没用到的局部变量会报警告 | 删掉 |
 | 没有 `Trim()`；字符串里 `"\\"` 是一个反斜杠，`"\n"` 不是换行 | 写代码前查 `Core\Classes\Object.uc` 和 `Globals.uci`。日志用 `` `log(msg,,'Tag') ``，枚举转名字用 `GetEnum(Enum'X', v)` |
-| `SetTimer` 挂在 `WorldInfo` 上被拒（`SetTimer() called on bStatic Actor`） | WorldInfo 是静态 Actor。计时器挂到 `` `HQPRES ``（战略层一直存在）或一个正常的 UIScreen 上 |
+| `SetTimer` 挂在 `WorldInfo` 上被拒（`SetTimer() called on bStatic Actor`） | WorldInfo 是静态 Actor。计时器挂到 `` `HQPRES `` 或一个正常的 UIScreen 上。注意 HQPRES 不是一直存在的：每次换地图（读档、战术层和战略层之间切换）后它都是新对象，不要保存它的引用 |
+| 要跨读档、跨换地图保留的状态（导出序号、load 计数、去重记录） | listener 和其他对象的实例变量能不能跨读档保留，源码里看不出来。状态放在 DLCInfo 类的类默认值上，只在它自己的 static 函数里用 `default.X = ...` 修改。运行时给 `default.X` 赋值只能用于 config 变量（`Engine\Classes\GameInfo.uc` 的注释说非 config 变量会编译报错），所以声明成 `var config`，但绝不调用 `SaveConfig` / `StaticSaveConfig`，也不加 ini 条目。只存 int、string 和它们的数组，不存 Actor、界面或游戏状态的引用。写法还没编译验证，见"还没验证的情况" |
 | Launch.log 里中文变成乱码 | Launch.log 只能写 ASCII。所有显示名都转成 `\uXXXX`，由 `Read-XseExport.ps1` 解码，不要改回直接输出中文 |
 | 散兵、圣殿骑士的左手武器显示名是 `Error! WristBladeLeft_MG has no FriendlyName!` | 外观用的副手物品没有本地化名。`CleanItemName()` 把这种名字置空，只保留模板名 |
 
@@ -121,6 +122,12 @@ War of the Chosen SDK 装好后不能直接命令行编译，需要先改三处�
   - 影子室研究列表。
   - 各科研的天数，只核对过界面上直接显示的两项。
   - 试验场队列 `PG_QUEUE`。
+- **战役和时间线**：
+  - 计时器挂在旧的 HQPRES 上时，读档或切换战术层、战略层会怎样：计时器会不会丢、会不会报错。源码里得不出结论（在 native 里）。
+  - DLCInfo 类默认值上的状态（`seq`、`load` 等）能不能跨读档、跨换地图保留，以及在 static 函数里给 config 变量的 `default.X` 赋值能不能编译通过。
+  - 读战术存档、打完回到战略层时，`load_kind` 是不是 `from_tactical`。
+  - `CAMPAIGN` 的 `campaign`（`StartTime`）的实际格式。
+  - 会话状态是 config 变量，游戏退出时会不会被写回 ini。退出游戏后检查用户目录的 `Documents\my games\XCOM2 War of the Chosen\XComGame\Config\XComGame.ini` 里没有 `[WOTCStrategyExport.X2DownloadableContentInfo_WOTCStrategyExport]` 这一节，并且重启后第一个 `BEGIN` 是 `seq=1`。
 - **其他**：
   - 控制台命令 `XSEExport`。
   - 不在编队里的士兵（疲惫、隐秘行动、羁绊、技能）。

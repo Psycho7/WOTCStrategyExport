@@ -1,15 +1,23 @@
 //---------------------------------------------------------------------------------------
 //  XSE_UIScreenListener
 //  Triggers an export when the player is on the Avenger, the geoscape, a mission
-//  screen or squad select. No class overrides; listens only.
+//  screen or squad select, and writes one PHASE line when a tactical map starts.
+//  No class overrides; listens only.
+//  Never keeps a reference to a screen, HQPRES or any other actor: state that must outlive
+//  a map lives on the DLCInfo class defaults.
 //---------------------------------------------------------------------------------------
 class XSE_UIScreenListener extends UIScreenListener;
 
 var string PendingTrigger;
-var int LastExportedHistoryIndex;
 
 event OnInit(UIScreen Screen)
 {
+	if (UITacticalHUD(Screen) != none)
+	{
+		class'XSE_Exporter'.static.RunPhase("tactical");
+		return;
+	}
+
 	Consider(Screen, "open");
 }
 
@@ -38,8 +46,9 @@ function Consider(UIScreen Screen, string How)
 
 	// Debounce: screens often fire several events in a row; export once, shortly after
 	// they settle (UIMission caches its Shadow Chamber data during setup).
-	// The timer must live on a non-static actor (WorldInfo is bStatic and refuses timers):
-	// the HQ presentation layer persists for the whole strategy session.
+	// The timer must live on a non-static actor (WorldInfo is bStatic and refuses timers).
+	// HQPRES is a new object after every map change (load, tactical <-> strategy); what
+	// happens to a timer still pending on the old one is unverified.
 	TimerHost = `HQPRES;
 	if (TimerHost == none)
 		TimerHost = Screen;
@@ -55,21 +64,24 @@ function Consider(UIScreen Screen, string How)
 function DelayedExport()
 {
 	local int HistoryIndex;
+	local string Line;
 
-	// Skip if nothing in the game state changed since the last automatic export.
+	// Skip if neither the load nor the game state changed since the last automatic export.
 	HistoryIndex = `XCOMHISTORY.GetCurrentHistoryIndex();
-	if (HistoryIndex == LastExportedHistoryIndex)
+	if (class'X2DownloadableContentInfo_WOTCStrategyExport'.static.IsUnchangedSinceAutoExport(HistoryIndex))
 	{
-		`log("XSE|SKIP|trigger=" $ PendingTrigger $ "|reason=unchanged|history=" $ HistoryIndex,, 'XSE');
+		Line = "XSE|SKIP|trigger=" $ PendingTrigger $ "|reason=unchanged|load="
+			$ class'X2DownloadableContentInfo_WOTCStrategyExport'.static.GetLoadNum() $ "|history=" $ HistoryIndex;
+		`log(Line,, 'XSE');
 		return;
 	}
-	LastExportedHistoryIndex = HistoryIndex;
 
-	class'XSE_Exporter'.static.Run(PendingTrigger);
+	// Only a written block counts: SKIP reason=not_in_strategy leaves the dedup state alone.
+	if (class'XSE_Exporter'.static.Run(PendingTrigger))
+		class'X2DownloadableContentInfo_WOTCStrategyExport'.static.RecordAutoExport(HistoryIndex);
 }
 
 defaultproperties
 {
 	ScreenClass = none
-	LastExportedHistoryIndex = -1
 }

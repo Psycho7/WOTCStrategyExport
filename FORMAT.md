@@ -51,8 +51,8 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 | `M_REWARD` | reward、reward_t |
 | `M_SITREP` | sitrep、sitrep_t、negative、desc（任务来源隐藏情境时为 `hidden=1`） |
 | `M_DARKEVENT` | 可反制的黑暗事件。隐藏的：`hidden=1`、`de_t=HIDDEN`，只有界面上的秘密标题 |
-| `M_CHOSEN` | 控制该地区的天选者，只在天选者已遇到过 XCOM 且处于活动状态时输出（和任务界面规则相同） |
-| `M_ENEMIES` | 影子室信息：`no_shadow_chamber` / `not_cached`（先打开那个任务的界面）/ `ok` 加数量和已见过的敌人类型。没见过的敌人类型只计数（`unknown_types`） |
+| `M_CHOSEN` | 控制该地区的天选者：id、chosen（名字）、class（兵种称号）、chosen_t。只在天选者已遇到过 XCOM 且处于活动状态时输出（和任务界面规则相同） |
+| `M_ENEMIES` | 影子室信息：id、status（`no_shadow_chamber` / `not_cached` = 游戏还没生成这个任务的影子室数据，先打开那个任务的界面 / `ok`）。`ok` 时另有：shadow_count、shadow_crew（影子室面板上显示的两段文字：敌人数量、敌人类型列表，没见过的类型显示为"未知"）、count（敌人数量，通常和 shadow_count 相同，可能和面板不同）、types / types_t（导出时 XCOM 已见过的类型，界面不显示：可能比面板上显示了名字的多）、unknown_types（导出时还没见过的类型数）、cached_fl（界面不显示：写缓存时的原力等级，即外星人的整体强度）、cached_al（界面不显示：生成敌人阵容用的内部难度。它不等于 `MISSION` 的 `difficulty`：多了战役难度修正，有上限，"武力展示"生效时再加 1）。cached_fl、cached_al 都是写缓存那一刻的值，和同一行的类型、数量出自同一份缓存。见下文"影子室数据" |
 | `RESEARCH` | science（含实验室加成的科研值）、shadow_chamber 0/1；如果下次打开研究列表时游戏会随机抽突破科研，标 `tree_exhausted=1` |
 | `R_PROJECT` | 进行中或暂停的研究：list（`labs`/`shadow`）、tech、tech_t、paused、hours/days/time、pct、flags |
 | `R_AVAIL` | 研究列表中的一项（UIChooseResearch；影子室为 `list=shadow`）：tech、tech_t、time、费用字段、can_start、meets_req、req、paused、priority、tier、flags、summary |
@@ -90,6 +90,16 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 - 科研标记：`instant`、`breakthrough`、`inspired`、`repeatable`、`autopsy`（只在为 1 时出现）。
 - 研究和制造时间按原版公式只读计算。游戏自带的 `GetResearchHours` / `GetItemBuildTime` 会建临时游戏状态，所以不调用。请用 `time` 和界面对照。
 
+## 影子室数据
+
+`M_ENEMIES` 只读游戏已经写好的影子室缓存，自己从不生成。
+
+- `shadow_count`、`shadow_crew` 是面板上显示的原文，由游戏在写缓存时生成。打开任务界面时，只有原力等级或任务难度变了（或者缓存被清空）游戏才重新生成，否则沿用旧的文字。
+- `types`、`types_t`、`unknown_types` 按导出时 XCOM 已经见过哪些敌人来判断（界面不显示）。写缓存之后才见过的类型，面板上还是"未知"，这里却会给出名字。要知道面板上显示的是什么，看 `shadow_crew`。
+- `count` 在导出时按缓存里的遭遇数据现算，通常和 `shadow_count` 相同（可能和面板不同）。游戏改了遭遇数据、却没有重新生成那两段文字时，两者会不一样。例如出击时任务还没有缓存，游戏进入战术层时直接写缓存（`XComTacticalMissionManager.InitMission`），不生成文字；这样的任务回到战略层后如果仍在地图上，`shadow_count` 为空，`count` 却有数字。
+- 类型列表（`types` 和 `shadow_crew`）不含平民和不在影子室显示的单位（如外星统治者）。`count` 不含平民，但含后者。
+- 装了 DLC_2 或某些 mod 时，影子室建成之前打开外星设施的任务界面，游戏也会写缓存，只是面板隐藏。影子室建成后，这些任务导出的是那次缓存的内容，可能早于影子室建成。
+
 ## 读取导出
 
 ```
@@ -105,3 +115,13 @@ pwsh -File tools\Read-XseExport.ps1 -All
 - 隐秘行动和抵抗命令：不调用 `XComGameState_CovertAction.CanActionBeDisplayed()`，因为它可能调用的工程师、科学家奖励检查会掷随机数。导出器自己重写了这个判断，只调用 7 个已确认只读的原版奖励检查（势力影响力、揭示 / 解锁要塞、取消天选者行动、减少化身进度、寻找势力 ×2）。也不调用 `StrategyCard.CanBeRemoved()`（会建临时游戏状态）。隐秘行动风险只导出界面上显示的等级文字，从不导出预先掷好的结果或具体概率。
 - 设施：不调用 `Room.GetLootString`、`Room.GetEstimatedClearHours` 和 `XComHQ.GetFacilityBuildEstimateString`（都会建临时游戏状态）；战利品和时间根据房间里存的数值重新计算。
 - 从不调用 `XComHQ.GetAvailableTechsForResearch()`：科研树耗尽时它会随机抽一个突破科研并提交游戏状态。导出器复刻了它的筛选逻辑，但去掉了这个分支。
+
+## v6 → v7 变更
+
+v7 的改动按主题分小节。
+
+### 导出器修正
+
+- `BEGIN`：`v=7`。
+- `M_ENEMIES`（`status=ok`）：新增 `shadow_count`、`shadow_crew`（面板原文）。其他字段不变；`types`、`types_t`、`unknown_types` 仍按导出时是否见过来判断，可能比面板多（见"影子室数据"）。
+- `M_CHOSEN`：`chosen_class` 改名为 `class`，和 `CHOSEN`、`SOLDIER` 一致。

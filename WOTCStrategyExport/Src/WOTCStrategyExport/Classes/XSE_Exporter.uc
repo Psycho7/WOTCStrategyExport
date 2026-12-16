@@ -13,7 +13,7 @@
 //---------------------------------------------------------------------------------------
 class XSE_Exporter extends Object;
 
-const XSE_FORMAT_VERSION = 6;
+const XSE_FORMAT_VERSION = 7;
 
 var int LineCount;
 var int ExportId;
@@ -2087,7 +2087,7 @@ function ExportMissionChosen(XComGameState_MissionSite Mission, XComGameState_Wo
 	{
 		Emit("M_CHOSEN|id=" $ Mission.ObjectID
 			$ "|chosen=" $ Esc(Chosen.GetChosenName())
-			$ "|chosen_class=" $ Esc(Chosen.GetChosenClassName())
+			$ "|class=" $ Esc(Chosen.GetChosenClassName())
 			$ "|chosen_t=" $ Chosen.GetMyTemplateName());
 	}
 }
@@ -2133,8 +2133,12 @@ function ExportMissionEnemies(XComGameState_HeadquartersXCom XComHQ, XComGameSta
 		}
 	}
 
+	// shadow_count / shadow_crew: the two texts the Shadow Chamber panel shows (UIMission.UpdateShadowChamber),
+	// fixed when the game wrote its cache. types is judged now, so it may name types the panel shows as unknown.
 	Emit("M_ENEMIES|id=" $ Mission.ObjectID $ "|status=ok"
 		$ "|count=" $ NumUnits
+		$ "|shadow_count=" $ Esc(Mission.m_strShadowCount)
+		$ "|shadow_crew=" $ Esc(Mission.m_strShadowCrew)
 		$ "|types=" $ Names
 		$ "|types_t=" $ TemplateNames
 		$ "|unknown_types=" $ Unknown

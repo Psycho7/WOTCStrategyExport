@@ -1,0 +1,17 @@
+# v7 M_ENEMIES and M_CHOSEN: unknown and renamed fields, fields that depend on status.
+[0002.00] XSE: XSE|BEGIN|v=7|seq=1|trigger=console|date=2035-03-01T08:00|history=11|realtime=100|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
+[0002.00] XSE: XSE|CAMPAIGN|campaign=|status=missing
+[0002.00] XSE: XSE|MISSION|id=401|source=Test|source_t=MissionSource_Test|mission=Test|mission_t=Test|op=Test|region=Test|region_t=WorldRegion_Test|difficulty=Easy|reward=|can_launch=1
+[0002.00] XSE: XSE|M_CHOSEN|id=401|chosen=Test Chosen|chosen_class=Assassin|chosen_t=Chosen_Assassin
+[0002.00] XSE: XSE|M_ENEMIES|id=401|status=ok|count=1|types=|types_t=|unknown_types=1|shadow_count=1|shadow_crew=Unknown|cached_fl=2|cached_al=1|enemy_tier=3
+[0002.00] XSE: XSE|M_ENEMIES|id=401|status=ok|count=1|types=|types_t=|unknown_types=1|shadow_count=1|cached_fl=2|cached_al=1
+[0002.00] XSE: XSE|M_ENEMIES|id=401|status=not_cached|count=1
+[0002.00] XSE: XSE|M_ENEMIES|id=401|status=stale
+[0002.00] XSE: XSE|END|seq=1|lines=9
+# expect-exit 1
+# expect-error 5 M_CHOSEN: unknown field 'chosen_class'
+# expect-error 5 M_CHOSEN: missing required field(s): class
+# expect-error 6 M_ENEMIES: unknown field 'enemy_tier'
+# expect-error 7 M_ENEMIES: missing required field(s): shadow_crew
+# expect-error 8 M_ENEMIES: unknown field 'count'
+# expect-error 9 M_ENEMIES: unknown status 'stale'

@@ -1,0 +1,56 @@
+# v7 references: BEGIN selected_mission must match a MISSION id; PHASE mission_id is not checked;
+# ids must match a record of the given type in the same export, before or after it.
+# S_BOND / S_BOND_AVAIL mate_id is not checked: the mate may be dead or captured.
+[0001.00] XSE: XSE|PHASE|phase=tactical|seq=1|campaign=|date=2035-03-01T09:00|mission=Operation Test|mission_id=999
+[0002.00] XSE: XSE|BEGIN|v=7|seq=2|trigger=console|date=2035-03-01T08:00|history=12|realtime=100|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid|selected_mission=402
+[0002.00] XSE: XSE|CAMPAIGN|campaign=|status=missing
+[0002.00] XSE: XSE|MISSION|id=401|source=Test|source_t=MissionSource_Test|mission=Test|mission_t=Test|op=Test|region=Test|region_t=WorldRegion_Test|difficulty=Easy|reward=|can_launch=1
+[0002.00] XSE: XSE|END|seq=2|lines=4
+[0002.00] XSE: XSE|BEGIN|v=7|seq=3|trigger=console|date=2035-03-01T08:00|history=13|realtime=100|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid|selected_mission=401
+[0002.00] XSE: XSE|CAMPAIGN|campaign=|status=missing
+[0002.00] XSE: XSE|MISSION|id=401|source=Test|source_t=MissionSource_Test|mission=Test|mission_t=Test|op=Test|region=Test|region_t=WorldRegion_Test|difficulty=Easy|reward=|can_launch=1
+[0002.00] XSE: XSE|END|seq=3|lines=4
+[0001.00] XSE: XSE|BEGIN|v=7|seq=1|trigger=console|date=2035-03-01T08:00|history=1|realtime=1|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
+[0001.00] XSE: XSE|SOLDIER|id=101|name=Test Soldier|nick=|rank=Rookie|rank_n=0|class=Rookie|class_t=Rookie|char_t=Soldier|status=Available|status_n=|status_unit=|hq_status=eStatus_Active|mental=Ready|mental_t=eMentalState_Ready|will=40/40|hp=4/4|aim=65|mob=12|def=0|dodge=0|hack=0|psi=0|in_squad=0
+[0001.00] XSE: XSE|S_ITEM|id=102|slot=eInvSlot_Armor|item=Test Armor|item_t=TestArmor
+[0001.00] XSE: XSE|S_BOND|id=101|mate_id=103|mate=Dead Soldier|level=1
+[0001.00] XSE: XSE|S_BOND_AVAIL|id=104|mate_id=105|mate=Captured Soldier|next_level=1
+[0001.00] XSE: XSE|STAFF|id=201|name=Test Engineer|type=engineer|char_t=Engineer|skill=5|status=busy|status_text=Busy|room_id=301
+[0001.00] XSE: XSE|ROOM|room_id=301|map=0|row=0|state=empty
+[0001.00] XSE: XSE|R_STAFF|room_id=301|kind=facility|slot=0|type=engineer|slot_t=TestSlot|unit=Test Engineer|unit_id=201
+[0001.00] XSE: XSE|R_STAFF|room_id=301|kind=facility|slot=1|type=soldier|slot_t=TestSlot|unit=Test Soldier|unit_id=101
+[0001.00] XSE: XSE|R_STAFF|room_id=301|kind=facility|slot=2|type=engineer|slot_t=TestSlot|unit=Nobody|unit_id=999
+[0001.00] XSE: XSE|R_UPGRADE|room_id=300|status=installed|upgrade=Test Upgrade|upgrade_t=TestUpgrade
+[0001.00] XSE: XSE|CONTINENT|continent_id=501|continent=Test Continent|continent_t=Continent_Test|hidden=1
+[0001.00] XSE: XSE|REGION|region_id=511|region=Region A|region_t=WorldRegion_A|continent_id=501|level=locked|linked=512,513
+[0001.00] XSE: XSE|REGION|region_id=512|region=Region B|region_t=WorldRegion_B|continent_id=502|level=locked|linked=511
+[0001.00] XSE: XSE|FACTION|faction_id=521|known=1|faction=Test Faction|faction_t=Faction_A|faction_name=Test|influence=Low|influence_level=0|order_slots=1
+[0001.00] XSE: XSE|FACTION|faction_id=522|known=0
+[0001.00] XSE: XSE|R_ORDER|column=wild|slot=0|empty=1
+[0001.00] XSE: XSE|R_ORDER|column=Faction_A|slot=0|empty=1
+[0001.00] XSE: XSE|R_ORDER|column=Faction_B|slot=0|empty=1
+[0001.00] XSE: XSE|MISSION|id=401|source=Test|source_t=MissionSource_Test|mission=Test|mission_t=Test|op=Test|region=Region A|region_t=WorldRegion_A|difficulty=Easy|reward=|can_launch=1
+[0001.00] XSE: XSE|M_REWARD|id=401|reward=Test|reward_t=Reward_Test
+[0001.00] XSE: XSE|M_ENEMIES|id=402|status=no_shadow_chamber
+[0001.00] XSE: XSE|DOOM_SOURCE|mission_id=403|source_t=MissionSource_Test|region=Region A|doom=1
+[0001.00] XSE: XSE|COVERT|action_id=601|status=in_progress|faction=Test Faction|faction_t=Faction_A|objective=Test|action=Test|action_t=CovertAction_Test|hours=24|days=1|location=Region A|cost=|cost_t=|afford=1
+[0001.00] XSE: XSE|CA_STAFF|action_id=601|slot=0|required=1|type=soldier|slot_t=TestSlot|unit=Test Soldier|unit_id=101
+[0001.00] XSE: XSE|CA_STAFF|action_id=601|slot=1|optional=1|type=engineer|slot_t=TestSlot|unit=Test|unit_id=0
+[0001.00] XSE: XSE|CA_COST|action_id=602|slot=0|cost=|cost_t=|afford=1
+[0001.00] XSE: XSE|CHOSEN|chosen_id=801|known=0
+[0001.00] XSE: XSE|CHOSEN_TRAIT|chosen_id=802|kind=strength|slot=0|hidden=1
+[0001.00] XSE: XSE|END|seq=1|lines=30
+# expect-exit 1
+# expect-error 5 BEGIN.selected_mission=402 matches no MISSION.id
+# expect-error 15 S_ITEM.id=102 matches no SOLDIER.id
+# expect-error 17 S_BOND_AVAIL.id=104 matches no SOLDIER.id
+# expect-error 22 R_STAFF.unit_id=999 matches no SOLDIER.id or STAFF.id
+# expect-error 23 R_UPGRADE.room_id=300 matches no ROOM.room_id
+# expect-error 25 REGION.linked=513 matches no REGION.region_id
+# expect-error 26 REGION.continent_id=502 matches no CONTINENT.continent_id
+# expect-error 31 R_ORDER.column=Faction_B matches no FACTION.faction_t
+# expect-error 34 M_ENEMIES.id=402 matches no MISSION.id
+# expect-error 35 DOOM_SOURCE.mission_id=403 matches no MISSION.id
+# expect-error 38 CA_STAFF.unit_id=0 matches no SOLDIER.id or STAFF.id
+# expect-error 39 CA_COST.action_id=602 matches no COVERT.action_id
+# expect-error 41 CHOSEN_TRAIT.chosen_id=802 matches no CHOSEN.chosen_id

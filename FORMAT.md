@@ -250,9 +250,19 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 ## 读取导出
 
 ```
-pwsh -File tools\Read-XseExport.ps1          # 最新一次导出，已解码
-pwsh -File tools\Read-XseExport.ps1 -All
+pwsh -File tools\Read-XseExport.ps1                   # 最新一次导出，已解码
+pwsh -File tools\Read-XseExport.ps1 -All              # 这个日志里的全部导出
+pwsh -File tools\Read-XseExport.ps1 -LogPath <文件>   # 读别的日志，如某个 Launch-backup-*.log
+pwsh -File tools\Read-XseExport.ps1 -Raw              # 不解码 \uXXXX
 ```
+
+游戏启动时会把上一次的 `Launch.log` 改名成 `Launch-backup-<时间>.log`，所以重启游戏后、触发第一次导出之前，`Launch.log` 里没有导出。读的是 `Launch.log`（默认如此）而其中没有完整的导出时，脚本改读同一目录下文件名最新、且有完整导出的 `Launch-backup-*.log`，并在导出前先输出一行：
+
+```
+# Launch.log has no complete export. Reading an earlier game process's log: <文件名> (last written <修改时间>)
+```
+
+这一行说明读到的是上一次游戏进程的导出，不一定是玩家现在的状态。`-LogPath` 指向备份日志时只读那一个文件。都没有导出时输出一行错误，退出码为 1。
 
 ## 只读保证
 

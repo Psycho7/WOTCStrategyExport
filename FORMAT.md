@@ -54,7 +54,7 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 | `S_ABIL` | 已获得的技能：id（士兵）、abil、abil_t |
 | `S_ITEM` | 已装备物品：id（士兵）、slot、item、item_t（外观用的副手物品 `item` 为空）；装了配件的另有 upgrades、upgrades_t |
 | `STAFF` | 工程师或科学家：id、name、type、char_t、skill、status（`available` / `busy`，和员工槽下拉列表的判断相同）+ status_text（界面上的文字）、location 和 slot_t（分配了员工槽时才有）、room_id（对应 `ROOM`，能找到房间时才有），沈和泰根标 `head=1`（他们不在人员列表里，也不能指派，忽略其 status），`injured=1` |
-| `MISSION` | 只导出地球仪上可见的任务（`Available`）：id、source、source_t、mission、mission_t、op、region、region_t、difficulty（文字）、reward、can_launch；会过期的另有 expires_h，有不能出击的原因时另有 launch_block，有军衔限制时另有 rank_limit，限定人数时另有 max_soldiers |
+| `MISSION` | 只导出地球仪上可见的任务（`Available`）：id、source、source_t、mission、mission_t、op、region、region_t、difficulty（文字）、reward、can_launch（任务界面上能点"执行任务"：没有被锁定，也满足任务来源和情境的出击条件）；任务界面显示"任务已锁定"时另有 `locked=1`；会过期的另有 expires_h，有不能出击的原因时另有 launch_block，有军衔限制时另有 rank_limit，限定人数时另有 max_soldiers |
 | `M_REWARD` | id（任务）、reward、reward_t |
 | `M_SITREP` | id（任务）、sitrep、sitrep_t、negative、desc。任务来源隐藏情境时，任务有情境就只输出一行 id + `hidden=1` |
 | `M_DARKEVENT` | 可反制的黑暗事件：id（任务）、hidden（0/1）、de、de_t、pre（游击任务界面上的黑暗事件文字）；不隐藏的另有 summary。隐藏的：`hidden=1`、`de_t=HIDDEN`，de 为界面上的秘密标题 |
@@ -156,4 +156,5 @@ v7 的改动按主题分小节。
 - `M_ENEMIES`（`status=ok`）：新增 `shadow_count`、`shadow_crew`（面板原文）。其他字段不变；`types`、`types_t`、`unknown_types` 仍按导出时是否见过来判断，可能比面板多（见"影子室数据"）。
 - `M_CHOSEN`：`chosen_class` 改名为 `class`，和 `CHOSEN`、`SOLDIER` 一致。
 - `SECTION` 的 `count`：research、proving_ground、threats 改为按实际输出的行数算。v6 按引用个数算，个别条目取不到游戏状态或模板而没有输出时，count 会偏大。
+- `MISSION`：`can_launch` 改为和任务界面一致。v6 只看 `CanLaunchMission`（任务来源和情境的条件），界面上"任务已锁定"的任务也是 1：外星设施所在地区还没联系、主线任务和天选者要塞还没满足条件（`bNotAtThreshold`）。锁定时新增 `locked=1`。
 - 文档补全：v6 已经输出、但这里之前没写的字段和规则（`BEGIN` 的 `realtime`、`END` 的 `export`、两种 `SKIP`、各条子记录的 `id`、`ENCTEST` 的 `raw` 不转义等）。这些不是格式变化。

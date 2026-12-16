@@ -1989,6 +1989,7 @@ function ExportMission(XComGameState_HeadquartersXCom XComHQ, XComGameState_Miss
 	local XComGameState_WorldRegion Region;
 	local string S, FailReason;
 	local int MinRank, MaxRank;
+	local bool bLocked, bCanLaunch;
 
 	Source = Mission.GetMissionSource();
 	Region = Mission.GetWorldRegion();
@@ -2005,7 +2006,11 @@ function ExportMission(XComGameState_HeadquartersXCom XComHQ, XComGameState_Miss
 	S $= "|reward=" $ Esc(Mission.GetRewardAmountString());
 	if (Mission.Expiring)
 		S $= "|expires_h=" $ Mission.GetHoursRemaining();
-	S $= "|can_launch=" $ (Mission.CanLaunchMission(FailReason) ? "1" : "0");
+	bLocked = IsMissionLocked(Mission, Source, Region);
+	bCanLaunch = Mission.CanLaunchMission(FailReason) && !bLocked;
+	S $= "|can_launch=" $ (bCanLaunch ? "1" : "0");
+	if (bLocked)
+		S $= "|locked=1";
 	if (FailReason != "")
 		S $= "|launch_block=" $ Esc(FailReason);
 	if (Mission.HasRankLimits(MinRank, MaxRank))
@@ -2019,6 +2024,27 @@ function ExportMission(XComGameState_HeadquartersXCom XComHQ, XComGameState_Miss
 	ExportMissionDarkEvent(Mission);
 	ExportMissionChosen(Mission, Region);
 	ExportMissionEnemies(XComHQ, Mission);
+}
+
+// "Mission locked" as the mission screen shows it. CanLaunchMission does not cover this:
+// each UIMission subclass has its own CanTakeMission, and XComHQPresentationLayer
+// .OnMissionSelected picks the screen by mission source. Only fields are read here.
+static function bool IsMissionLocked(XComGameState_MissionSite Mission, X2MissionSourceTemplate Source, XComGameState_WorldRegion Region)
+{
+	if (!Mission.bNotAtThreshold)
+		return false;
+
+	// UIMission_AlienFacility: unlocked once its region is contacted
+	if (Mission.Source == 'MissionSource_AlienNetwork')
+		return Region == none || !Region.HaveMadeContact();
+
+	// UIMission_GPIntelOptions (Broadcast), UIMission_GoldenPath, UIMission_ChosenStronghold
+	if (Mission.Source == 'MissionSource_Broadcast' || Mission.Source == 'MissionSource_ChosenStronghold'
+		|| (Source != none && Source.bGoldenPath))
+		return true;
+
+	// Every other mission screen always lets the player take the mission
+	return false;
 }
 
 function ExportMissionRewards(XComGameState_MissionSite Mission)

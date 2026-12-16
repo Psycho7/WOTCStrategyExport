@@ -13,7 +13,7 @@
 //---------------------------------------------------------------------------------------
 class XSE_Exporter extends Object;
 
-const XSE_FORMAT_VERSION = 6;
+const XSE_FORMAT_VERSION = 7;
 
 var int LineCount;
 var int ExportId;
@@ -79,8 +79,8 @@ function ExportResearch(XComGameState_HeadquartersXCom XComHQ)
 {
 	local XComGameStateHistory History;
 	local XComGameState_Tech Tech, CurTech;
-	local array<XComGameState_Tech> Normal, Shadow;
-	local array<StateObjectReference> Done;
+	local array<XComGameState_Tech> Normal, Shadow, Done;
+	local array<StateObjectReference> DoneRefs;
 	local StateObjectReference Ref;
 	local XComGameState_HeadquartersProjectResearch Proj;
 	local bool bHasShadowChamber, bExhausted;
@@ -126,7 +126,13 @@ function ExportResearch(XComGameState_HeadquartersXCom XComHQ)
 		}
 	}
 
-	Done = XComHQ.GetCompletedResearchTechs();
+	DoneRefs = XComHQ.GetCompletedResearchTechs();
+	foreach DoneRefs(Ref)
+	{
+		Tech = XComGameState_Tech(History.GetGameStateForObjectID(Ref.ObjectID));
+		if (Tech != none && Tech.GetMyTemplate() != none)
+			Done.AddItem(Tech);
+	}
 
 	Emit("SECTION|name=research|count=" $ (Normal.Length + Shadow.Length + Done.Length));
 
@@ -165,11 +171,8 @@ function ExportResearch(XComGameState_HeadquartersXCom XComHQ)
 		ExportTechChoice(XComHQ, Tech, "shadow", XComHQ.ResearchCostScalars, 0, Normal.Length > 0);
 
 	// Completed research (the Research Archives list)
-	foreach Done(Ref)
+	foreach Done(Tech)
 	{
-		Tech = XComGameState_Tech(History.GetGameStateForObjectID(Ref.ObjectID));
-		if (Tech == none || Tech.GetMyTemplate() == none)
-			continue;
 		Emit("R_DONE|tech=" $ Esc(Tech.GetDisplayName()) $ "|tech_t=" $ Tech.GetMyTemplateName()
 			$ (Tech.TimesResearched > 1 ? "|times=" $ Tech.TimesResearched : ""));
 	}
@@ -344,9 +347,10 @@ function ExportProvingGround(XComGameState_HeadquartersXCom XComHQ)
 	local XComGameState_FacilityXCom Facility;
 	local XComGameState_HeadquartersProjectProvingGround Proj;
 	local XComGameState_Tech Tech;
-	local array<StateObjectReference> Avail;
+	local array<XComGameState_Tech> Avail;
+	local array<StateObjectReference> AvailRefs;
 	local StateObjectReference Ref;
-	local int i, Hours;
+	local int i, Hours, QueueLines;
 	local string S;
 
 	History = `XCOMHISTORY;
@@ -357,8 +361,21 @@ function ExportProvingGround(XComGameState_HeadquartersXCom XComHQ)
 		return;
 	}
 
-	Avail = XComHQ.GetAvailableProvingGroundProjects();   // read-only (no state changes)
-	Emit("SECTION|name=proving_ground|count=" $ (Facility.BuildQueue.Length + Avail.Length));
+	// The count must match the PG_QUEUE / PG_AVAIL lines below, which skip missing states.
+	for (i = 0; i < Facility.BuildQueue.Length; i++)
+	{
+		if (XComGameState_HeadquartersProjectProvingGround(History.GetGameStateForObjectID(Facility.BuildQueue[i].ObjectID)) != none)
+			QueueLines++;
+	}
+	AvailRefs = XComHQ.GetAvailableProvingGroundProjects();   // read-only (no state changes)
+	foreach AvailRefs(Ref)
+	{
+		Tech = XComGameState_Tech(History.GetGameStateForObjectID(Ref.ObjectID));
+		if (Tech != none && Tech.GetMyTemplate() != none)
+			Avail.AddItem(Tech);
+	}
+
+	Emit("SECTION|name=proving_ground|count=" $ (QueueLines + Avail.Length));
 	Emit("PG|rate=" $ XComHQ.ProvingGroundRate $ "|discount_pct=" $ XComHQ.ProvingGroundPercentDiscount);
 
 	// Queue: the first entry shows its exact remaining time, later ones add their projection
@@ -384,11 +401,8 @@ function ExportProvingGround(XComGameState_HeadquartersXCom XComHQ)
 		Emit(S);
 	}
 
-	foreach Avail(Ref)
+	foreach Avail(Tech)
 	{
-		Tech = XComGameState_Tech(History.GetGameStateForObjectID(Ref.ObjectID));
-		if (Tech == none || Tech.GetMyTemplate() == none)
-			continue;
 		ExportTechChoice(XComHQ, Tech, "proving_ground", XComHQ.ProvingGroundCostScalars, XComHQ.ProvingGroundPercentDiscount, true);
 	}
 }
@@ -1476,6 +1490,8 @@ function ExportThreats(XComGameState_HeadquartersXCom XComHQ)
 	local XComGameState_HeadquartersAlien AlienHQ;
 	local XComGameState_AdventChosen Chosen;
 	local array<XComGameState_AdventChosen> AllChosen;
+	local XComGameState_DarkEvent DE;
+	local array<XComGameState_DarkEvent> PendingDEs, ActiveDEs;
 	local int i;
 
 	History = `XCOMHISTORY;
@@ -1486,17 +1502,29 @@ function ExportThreats(XComGameState_HeadquartersXCom XComHQ)
 		return;
 	}
 
+	for (i = 0; i < AlienHQ.ChosenDarkEvents.Length; i++)
+	{
+		DE = XComGameState_DarkEvent(History.GetGameStateForObjectID(AlienHQ.ChosenDarkEvents[i].ObjectID));
+		if (DE != none)
+			PendingDEs.AddItem(DE);
+	}
+	for (i = 0; i < AlienHQ.ActiveDarkEvents.Length; i++)
+	{
+		DE = XComGameState_DarkEvent(History.GetGameStateForObjectID(AlienHQ.ActiveDarkEvents[i].ObjectID));
+		if (DE != none)
+			ActiveDEs.AddItem(DE);
+	}
 	foreach History.IterateByClassType(class'XComGameState_AdventChosen', Chosen)
 		AllChosen.AddItem(Chosen);
 
-	Emit("SECTION|name=threats|count=" $ (AlienHQ.ChosenDarkEvents.Length + AlienHQ.ActiveDarkEvents.Length + AllChosen.Length));
+	Emit("SECTION|name=threats|count=" $ (PendingDEs.Length + ActiveDEs.Length + AllChosen.Length));
 
 	ExportAvatar(AlienHQ);
 
-	for (i = 0; i < AlienHQ.ChosenDarkEvents.Length; i++)
-		ExportDarkEvent(XComHQ, AlienHQ.ChosenDarkEvents[i], "pending");
-	for (i = 0; i < AlienHQ.ActiveDarkEvents.Length; i++)
-		ExportDarkEvent(XComHQ, AlienHQ.ActiveDarkEvents[i], "active");
+	foreach PendingDEs(DE)
+		ExportDarkEvent(XComHQ, DE, "pending");
+	foreach ActiveDEs(DE)
+		ExportDarkEvent(XComHQ, DE, "active");
 
 	foreach AllChosen(Chosen)
 		ExportChosen(Chosen);
@@ -1550,16 +1578,11 @@ function ExportAvatar(XComGameState_HeadquartersAlien AlienHQ)
 	}
 }
 
-function ExportDarkEvent(XComGameState_HeadquartersXCom XComHQ, StateObjectReference Ref, string ListName)
+function ExportDarkEvent(XComGameState_HeadquartersXCom XComHQ, XComGameState_DarkEvent DE, string ListName)
 {
-	local XComGameState_DarkEvent DE;
 	local array<StrategyCostScalar> NoScalars;
 	local StateObjectReference NoneRef;
 	local string S;
-
-	DE = XComGameState_DarkEvent(`XCOMHISTORY.GetGameStateForObjectID(Ref.ObjectID));
-	if (DE == none)
-		return;
 
 	S = "DARK_EVENT|de_id=" $ DE.ObjectID $ "|list=" $ ListName;
 	S $= "|de=" $ Esc(DE.GetDisplayName());   // secret events: the secret title only
@@ -1966,6 +1989,7 @@ function ExportMission(XComGameState_HeadquartersXCom XComHQ, XComGameState_Miss
 	local XComGameState_WorldRegion Region;
 	local string S, FailReason;
 	local int MinRank, MaxRank;
+	local bool bLocked, bCanLaunch;
 
 	Source = Mission.GetMissionSource();
 	Region = Mission.GetWorldRegion();
@@ -1982,7 +2006,11 @@ function ExportMission(XComGameState_HeadquartersXCom XComHQ, XComGameState_Miss
 	S $= "|reward=" $ Esc(Mission.GetRewardAmountString());
 	if (Mission.Expiring)
 		S $= "|expires_h=" $ Mission.GetHoursRemaining();
-	S $= "|can_launch=" $ (Mission.CanLaunchMission(FailReason) ? "1" : "0");
+	bLocked = IsMissionLocked(Mission, Source, Region);
+	bCanLaunch = Mission.CanLaunchMission(FailReason) && !bLocked;
+	S $= "|can_launch=" $ (bCanLaunch ? "1" : "0");
+	if (bLocked)
+		S $= "|locked=1";
 	if (FailReason != "")
 		S $= "|launch_block=" $ Esc(FailReason);
 	if (Mission.HasRankLimits(MinRank, MaxRank))
@@ -1996,6 +2024,27 @@ function ExportMission(XComGameState_HeadquartersXCom XComHQ, XComGameState_Miss
 	ExportMissionDarkEvent(Mission);
 	ExportMissionChosen(Mission, Region);
 	ExportMissionEnemies(XComHQ, Mission);
+}
+
+// "Mission locked" as the mission screen shows it. CanLaunchMission does not cover this:
+// each UIMission subclass has its own CanTakeMission, and XComHQPresentationLayer
+// .OnMissionSelected picks the screen by mission source. Only fields are read here.
+static function bool IsMissionLocked(XComGameState_MissionSite Mission, X2MissionSourceTemplate Source, XComGameState_WorldRegion Region)
+{
+	if (!Mission.bNotAtThreshold)
+		return false;
+
+	// UIMission_AlienFacility: unlocked once its region is contacted
+	if (Mission.Source == 'MissionSource_AlienNetwork')
+		return Region == none || !Region.HaveMadeContact();
+
+	// UIMission_GPIntelOptions (Broadcast), UIMission_GoldenPath, UIMission_ChosenStronghold
+	if (Mission.Source == 'MissionSource_Broadcast' || Mission.Source == 'MissionSource_ChosenStronghold'
+		|| (Source != none && Source.bGoldenPath))
+		return true;
+
+	// Every other mission screen always lets the player take the mission
+	return false;
 }
 
 function ExportMissionRewards(XComGameState_MissionSite Mission)
@@ -2087,7 +2136,7 @@ function ExportMissionChosen(XComGameState_MissionSite Mission, XComGameState_Wo
 	{
 		Emit("M_CHOSEN|id=" $ Mission.ObjectID
 			$ "|chosen=" $ Esc(Chosen.GetChosenName())
-			$ "|chosen_class=" $ Esc(Chosen.GetChosenClassName())
+			$ "|class=" $ Esc(Chosen.GetChosenClassName())
 			$ "|chosen_t=" $ Chosen.GetMyTemplateName());
 	}
 }
@@ -2133,8 +2182,12 @@ function ExportMissionEnemies(XComGameState_HeadquartersXCom XComHQ, XComGameSta
 		}
 	}
 
+	// shadow_count / shadow_crew: the two texts the Shadow Chamber panel shows (UIMission.UpdateShadowChamber),
+	// fixed when the game wrote its cache. types is judged now, so it may name types the panel shows as unknown.
 	Emit("M_ENEMIES|id=" $ Mission.ObjectID $ "|status=ok"
 		$ "|count=" $ NumUnits
+		$ "|shadow_count=" $ Esc(Mission.m_strShadowCount)
+		$ "|shadow_crew=" $ Esc(Mission.m_strShadowCrew)
 		$ "|types=" $ Names
 		$ "|types_t=" $ TemplateNames
 		$ "|unknown_types=" $ Unknown

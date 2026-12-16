@@ -7,7 +7,8 @@
     pwsh -File Read-XseExport.ps1 -Raw            # do not decode \uXXXX escapes
 #>
 param(
-    [string] $LogPath = "$env:USERPROFILE\Documents\my games\XCOM2 War of the Chosen\XComGame\Logs\Launch.log",
+    # The game writes under the user's Documents folder, wherever it is redirected (OneDrive).
+    [string] $LogPath = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'my games\XCOM2 War of the Chosen\XComGame\Logs\Launch.log'),
     [switch] $All,
     [switch] $Raw
 )

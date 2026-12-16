@@ -14,7 +14,8 @@ param([switch] $NoLaunch)
 $ModName  = 'WOTCStrategyExport'
 $GameRoot = 'D:\SteamLibrary\steamapps\common\XCOM 2\XCom2-WarOfTheChosen'
 $ModOptionsIni = Join-Path $GameRoot 'XComGame\Config\DefaultModOptions.ini'
-$UserEngineIni = Join-Path $env:USERPROFILE 'Documents\my games\XCOM2 War of the Chosen\XComGame\Config\XComEngine.ini'
+# The game keeps its user config under the Documents folder, wherever it is redirected (OneDrive).
+$UserEngineIni = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'my games\XCOM2 War of the Chosen\XComGame\Config\XComEngine.ini'
 $LocalModsDir  = Join-Path $GameRoot 'XComGame\Mods\'
 $Exe      = Join-Path $GameRoot 'Binaries\Win64\XCom2.exe'
 $BackupDir = Join-Path 'D:\XCOM2Mods\_backup\launch' (Get-Date -Format 'yyyyMMdd-HHmmss')

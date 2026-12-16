@@ -47,6 +47,12 @@ static event OnPostMission()
 
 static event InstallNewCampaign(XComGameState StartState)
 {
+	// Only a strategy start state is a new campaign. The profile defaults set up at every
+	// game start (XComOnlineProfileSettings.ExtendedLaunch_InitToDefaults) and TLE ladders
+	// call this hook with a tactical start state.
+	if (StartState == none || XComGameStateContext_StrategyGameRule(StartState.GetContext()) == none)
+		return;
+
 	BeginLoad("new_campaign");
 }
 

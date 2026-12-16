@@ -19,8 +19,9 @@
     .watch/seen.txt                       blocks and PHASE lines already handled, so a rerun adds nothing
 #>
 param(
-    [string] $LogDir = (Join-Path $HOME 'Documents' 'my games' 'XCOM2 War of the Chosen' 'XComGame' 'Logs'),
-    [string] $ArchiveDir = (Join-Path $HOME 'XseArchive'),
+    # The game writes under the user's Documents folder, wherever it is redirected (OneDrive).
+    [string] $LogDir = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'my games' 'XCOM2 War of the Chosen' 'XComGame' 'Logs'),
+    [string] $ArchiveDir = (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'XseArchive'),
     [switch] $Once
 )
 

@@ -46,8 +46,8 @@ XCOM 2: War of the Chosen 的只读 mod：把战略层信息整理成结构化�
 
 | 参数 | 默认值 | 说明 |
 |---|---|---|
-| `-LogDir` | `%USERPROFILE%\Documents\my games\XCOM2 War of the Chosen\XComGame\Logs` | 日志目录 |
-| `-ArchiveDir` | `%USERPROFILE%\XseArchive` | 归档目录，放在仓库外 |
+| `-LogDir` | 当前用户"文档"文件夹下的 `my games\XCOM2 War of the Chosen\XComGame\Logs` | 日志目录，"文档"被 OneDrive 重定向时也能找到 |
+| `-ArchiveDir` | `%LOCALAPPDATA%\XseArchive` | 归档目录，放在仓库外 |
 | `-Once` | | 只处理一遍现有日志就退出 |
 
 归档目录的内容（导出文件都已解码，一次导出一个文件）：

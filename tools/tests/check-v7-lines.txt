@@ -1,0 +1,12 @@
+# END lines: the number of XSE lines from BEGIN to END; lines of other mods in between do not count.
+[0001.00] XSE: XSE|BEGIN|v=7|seq=1|trigger=console|date=2035-03-01T08:00|history=1|realtime=1|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
+[0001.00] Log: another mod writes a line in the middle of the export
+[0001.00] XSE: XSE|ENCTEST|raw=Ranger|esc=Ranger
+[0001.00] XSE: XSE|END|seq=1|lines=3
+[0002.00] XSE: XSE|BEGIN|v=7|seq=2|trigger=console|date=2035-03-01T08:00|history=2|realtime=2|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
+[0002.00] XSE: XSE|END|seq=2|lines=5
+[0003.00] XSE: XSE|BEGIN|v=7|seq=3|trigger=console|date=2035-03-01T08:00|history=3|realtime=3|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
+[0003.00] XSE: XSE|END|seq=3|lines=two
+# expect-exit 1
+# expect-error 7 END lines=5 but the block has 2 XSE lines
+# expect-error 9 END lines 'two' is not a number

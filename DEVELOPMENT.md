@@ -17,7 +17,7 @@
    - 有成对的 `XSE|BEGIN` / `XSE|END`；
    - 没有与 XSE 相关的 `Error:` 或 `Accessed None`。
 5. **验证**：用 `tools\Read-XseExport.ps1` 读出导出，和游戏界面截图逐项对照（见下文"验证方法"）。
-6. **更新文档**：改了输出就升 `XSE_Exporter.uc` 里的 `XSE_FORMAT_VERSION`，并更新 FORMAT.md。
+6. **更新文档**：改了输出就升 `XSE_Exporter.uc` 里的 `XSE_FORMAT_VERSION`，并更新 FORMAT.md。改 FORMAT.md 时必须同步改 `tools/XseExportSpec.json`，这是 `tools/Test-XseExport.ps1` 检查导出用的字段规范。
 
 ## 分支和提交
 

@@ -4,7 +4,7 @@
 //
 //  Rules:
 //   - Never creates/submits game states, never calls functions that cache or roll data.
-//   - Only exports what the strategy UI already shows the player.
+//   - May also export data the UI does not show; FORMAT.md marks such fields.
 //
 //  Line format (after the "XSE: " log tag):
 //     <RECORD>|key=value|key=value...

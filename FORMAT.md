@@ -100,7 +100,7 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 | `CAMPAIGN` | 战役的开局设置，每次导出都有，紧跟 `BEGIN`。字段见下文"战役和时间线"。取不到战役设置时只有 `campaign=`（空）和 `status=missing` |
 | `ENCTEST` | 编码自检：`raw` 是原文，故意不转义，用来检查 Launch.log 的编码，读取方看到乱码是正常的；`esc` 是同一个字符串转义后的结果。字符串取第一个士兵的兵种名；没有士兵、或第一个士兵没有兵种时，两个都为空 |
 | `SECTION` | `name`、`count`（这一段实际输出的计入行数，见下文"段和计数"）。试验场没建、或取不到外星总部时另有 `status`，`count=0`；其他段没有内容时只有 `count=0` |
-| `RESOURCES` | supplies、monthly_supplies（顶部栏显示的月收入）、intel、alloys、elerium、elerium_cores、ability_points、scientists、engineers、contacts 当前/上限（研究抵抗通讯后才有）、power 已用/产出、power_state |
+| `RESOURCES` | supplies、monthly_supplies（顶部栏显示的月收入，取得到抵抗总部时才有）、intel、alloys、elerium、elerium_cores、ability_points、scientists、engineers、contacts 当前/上限（研究抵抗通讯后才有）、power 已用/产出、power_state |
 | `INV` | 仓库物品：item、item_t、qty（未改装的无限物品为 `inf`）、cat（ItemCat）、weapon_cat（武器才有）、tier、`infinite=1`、`modified=1`，改装过并装了配件的另有 upgrades、upgrades_t。筛选规则和仓库界面一样（HideInInventory、HideIfResearched、HideIfPurchased）；无限物品仓库界面不显示，但这里会导出 |
 | `SOLDIER` | id、name、nick、rank/rank_n、class/class_t、char_t、status/status_n/status_unit（界面上显示的状态）、hq_status、mental/mental_t、will 当前/上限、hp 当前/上限、aim、mob、def、dodge、hack、psi、in_squad（在 XCOM 总部的小队名单里。编队界面之外，它表示"上一次出击的小队里还能出任务的人"，见下文"战役和时间线"） |
 | `S_BOND` | 当前羁绊：id（士兵）、mate、mate_id、level |
@@ -125,9 +125,9 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 | `BUILD_QUEUE` | 进行中的物品制造项目（WOTC 里很少见）：item、item_t、时间字段 |
 | `BUILD` | 工程部制造物品界面中的一项：tab（weapon/armor/misc）、item、item_t、cat、tier、owned（仓库 + 已装备）、时间字段、费用字段、eng_discount_pct（有工程折扣时才有）、can_build、req、`priority=1`、`one_time=1` |
 | `AVENGER` | construction_rate、power 已用/产出；下一次挖掘是瞬间完成时 `instant_excavation=1` |
-| `ROOM` | 复仇者号每个房间一行，按 `map`（MapIndex）排序：room_id、map、row（格子行，0 = 最上面）、state（`core` / `facility` / `under_construction` / `clearing` / `locked` / `feature` / `empty` / `tutorial_locked`，和设施格一致）、facility、facility_t、power（设施产出，负数 = 消耗）、upkeep、queue（设施格上的状态文字）、`power_coil=1`、feature/feature_t（外星残骸等）、建造或挖掘的时间字段（没有进度时 `paused=1`）；`feature` 房间另有：clear（按钮文字）、费用字段、meets_req、req、loot/loot_t（和设施格一样，只在满足条件时显示）、build_slots、clear_hours/clear_days（按当前已分配的建造槽人数估算，至少 1 人） |
+| `ROOM` | 复仇者号每个房间一行，按 `map`（MapIndex）排序：room_id、map、row（格子行，0 = 最上面）、state（`core` / `facility` / `under_construction` / `clearing` / `locked` / `feature` / `empty` / `tutorial_locked`，和设施格一致）、facility、facility_t、power（设施产出，负数 = 消耗；这三项有设施时才有）、upkeep（有维护费时才有）、queue（设施格上的状态文字，state 是 `core` / `facility` 时才有）、`power_coil=1`、feature/feature_t（外星残骸等）、建造或挖掘的时间字段（没有进度时 `paused=1`）；`feature` 房间另有：clear（按钮文字）、费用字段、meets_req、req（meets_req=0 时才有）、loot/loot_t（和设施格一样，只在满足条件时显示）、build_slots、clear_hours/clear_days（按当前已分配的建造槽人数估算，至少 1 人） |
 | `R_STAFF` | 员工槽：room_id、kind（`facility` / `build` = 挖掘或建造槽）、slot、type（engineer/scientist/soldier/other）、slot_t、`locked=1` / `empty=1` / unit、unit_id、`ghost=1`、skill（非士兵）、bonus（界面文字）。设施隐藏员工槽时 `ui_hidden=1`（界面不显示这些槽，这里照样导出） |
-| `R_UPGRADE` | 设施升级：room_id、status（`installed` / `building` / `available`）、upgrade、upgrade_t；建造中的另有时间字段（没有进度时 `paused=1`）；可建的另有费用字段、power、has_power、upkeep、already_installed、can_build、req、时间字段、summary |
+| `R_UPGRADE` | 设施升级：room_id、status（`installed` / `building` / `available`）、upgrade、upgrade_t；建造中的另有时间字段（没有进度时 `paused=1`）；可建的另有费用字段、power、has_power、upkeep、`already_installed=1`、can_build、req、时间字段、summary |
 | `FAC_BUILD` | 建造设施列表中的一项：facility、facility_t、费用字段、power、has_power、upkeep、staff_req + has_staffing、can_build、req、时间字段（按未分配建造人员估算）、priority、unique、summary。电力检查按普通房间算：建在电力线圈房间里的设施不耗电 |
 | `RES_NETWORK` | contacts（已用/上限，和联系容量检查的算法相同：正在联系的地区算已用）、contact_researched、outpost_researched、`instant_contacts=1`、`free_contact=1` |
 | `CONTINENT` | continent_id、continent、continent_t；地图显示大陆信息后（研究了无线电中继且有一个地区已解锁）另有：res_level（x/上限）、relays（x/上限）、bonus / bonus_t / bonus_summary（大陆加成卡，有卡时才有）、bonus_active。否则 `hidden=1` |
@@ -136,12 +136,12 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 | `R_ORDER` | 抵抗命令槽：column（`wild` 或 faction_t）、slot，然后是 card、card_t、card_faction_t、summary，或 `empty=1` |
 | `R_HAND` | 手牌中的抵抗命令（未放入槽位）：card、card_t、card_faction_t、summary；取不到卡时 `empty=1` |
 | `COVERT` | 隐秘行动界面列出的行动：action_id、status（`in_progress` / `available` / `blocked` = 另一个行动正在进行 / `influence_required` + req_influence）、faction、faction_t、objective（列表文字）、action、action_t、`new=1`、hours / days（进行中为剩余时间，否则为总时长）、`bond_bonus=1`、location、reward、reward_details（有奖励时才有）、费用字段（基础费用，通常为空）、can_begin（未开始的才有）、risks（`名称: 等级`，和界面一致，隐秘行动教程之后才有）+ risks_t（`Template:level`）、`ambush=1`。跳过了 mod 添加的奖励检查时 `availability_unchecked=1`（见下文） |
-| `CA_STAFF` | 隐秘行动的人员槽：action_id、slot、required / optional、famous、type、slot_t、unit + unit_id，或 `empty=1` + label（界面文字，含兵种和军衔要求）+ min_rank + req_class_t，reward / reward_t（该槽位自己的奖励） |
+| `CA_STAFF` | 隐秘行动的人员槽：action_id、slot、`required=1` / `optional=1`（二选一）、`famous=1`、type、slot_t、unit + unit_id，或 `empty=1` + label（界面文字，含兵种和军衔要求）+ min_rank（大于 0 时才有）+ req_class_t（有兵种要求时才有），reward / reward_t（该槽位自己的奖励；槽位有奖励且行动没完成时才有） |
 | `CA_COST` | 可选费用槽：action_id、slot、费用字段、`purchased=1`、reward / reward_t |
 | `AVATAR` | doom（当前/上限，和进度条一致）、进度条出现之前 `meter_hidden=1`、lose_timer（`NdNhNm`，化身计划完成后才有）、new_facility_weeks 和 retaliation_weeks（黑暗事件界面标题栏的倒计时；0 = "即将"；只在界面显示时输出） |
 | `DOOM_SOURCE` | 带化身进度的可见任务图标（外星设施等）：mission_id（对应 `MISSION` 的 `id`）、source_t、region、doom |
 | `DARK_EVENT` | de_id、list（`pending` = 准备中，`active` = 进行中）、de。秘密事件：`secret=1`，de 为秘密标题，另有揭示费用字段，其他一概不输出。其他事件：de_t、summary，天选者打出的标 `chosen=1` |
-| `CHOSEN` | chosen_id；还没遇到的天选者只输出 `known=0`。已知的：`known=1`、chosen（名字）、nickname、class、chosen_t、`defeated=1`、knowledge_pct（情报条，含本月增长）、encounters、extracts、captured、action（本月行动，可能为空）、hunt_stage（0-2 = 敌对势力影响力，3 = 要塞已可进攻）、rival_faction、rival_faction_t |
+| `CHOSEN` | chosen_id；还没遇到的天选者只输出 `known=0`。已知的：`known=1`、chosen（名字）、nickname、class、chosen_t、`defeated=1`、knowledge_pct（情报条，含本月增长）、encounters、extracts、captured、action（本月行动，可能为空）、hunt_stage（0-2 = 敌对势力影响力，3 = 要塞已可进攻）、rival_faction、rival_faction_t（有敌对势力时才有） |
 | `CHOSEN_TRAIT` | chosen_id、kind（`strength` / `weakness`）、slot，然后是 trait、trait_t、desc，未揭示的为 `hidden=1` |
 | `END` | `seq`（和本块 `BEGIN` 相同）、`lines` = 本次导出的行数（含 `BEGIN` 和 `END` 本身） |
 | `SKIP` | 块外，见上文"触发" |

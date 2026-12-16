@@ -38,7 +38,7 @@ XCOM 2: War of the Chosen 的只读 mod：把战略层信息整理成结构化�
 2. **启动**：先开 Steam，再运行 `launch_xcom2.cmd`。它会把 mod 加入启用列表并直接启动游戏，具体改动见下一节。游戏路径和备份目录写在 `tools\Launch-WithExport.ps1` 里。不要用国服启动器启动，它会把 mod 列表冲掉。
 3. **触发**：进入复仇者号主界面、地球仪、任务界面或编队界面时自动导出，选择研究、晋升等决策界面打开时也会导出，详见 [FORMAT.md](FORMAT.md#触发)。也可以在控制台输入 `XSEExport`。进入战术地图时不做完整导出，只在块外输出一行 `PHASE`。
 4. **读取**：`pwsh -File tools\Read-XseExport.ps1`，从 `Launch.log` 取出最新一次导出并解码中文。
-5. **归档**（可选）：游戏开着时另开一个窗口运行 `pwsh -File tools\Watch-XseExport.ps1`，每次导出解码后存成单独的文件，重启游戏也不会丢。
+5. **归档**（可选）：游戏开着时另开一个窗口运行 `pwsh -File tools\Watch-XseExport.ps1`。每次导出解码后按战役存成单独的文件，重启游戏也不会丢；另外记下当前在战略层还是战术层。
 
 ### 归档脚本
 
@@ -50,16 +50,31 @@ XCOM 2: War of the Chosen 的只读 mod：把战略层信息整理成结构化�
 | `-ArchiveDir` | `%USERPROFILE%\XseArchive` | 归档目录，放在仓库外 |
 | `-Once` | | 只处理一遍现有日志就退出 |
 
-归档目录的内容：
+归档目录的内容（导出文件都已解码，一次导出一个文件）：
 
 | 路径 | 内容 |
 |---|---|
-| `legacy/<游戏日期>_h<history>_<哈希>.txt` | 没有 campaign 字段的导出（格式 v1 到 v6），一次导出一个文件，已解码 |
-| `latest.txt` | 最近一次导出的内容 |
-| `timeline.jsonl` | 每次导出一行 JSON：`date`、`history`、`trigger`、`file`、`dup_of`；`campaign`、`load`、`load_kind`、`seq`、`screen`、`rewind`、`campaign_changed` 暂时都是 `null` |
-| `.watch/seen.txt` | 已经处理过的导出，重跑脚本不会重复记录 |
+| `<战役>/<游戏日期>_h<history>_l<load>_<哈希>.txt` | 带 `CAMPAIGN` 行的导出（v7）。战役目录名取 `CAMPAIGN` 行的 `campaign`（战役开始时间，已解码），Windows 文件名里不能用的字符和空格换成 `-`，再接 `-` 和这个值 UTF-8 编码的 SHA1 前 8 位，如 `12-01-2026-10-00-00-39107d3d` |
+| `<战役>/latest.txt` | 这个战役最近一次导出的内容 |
+| `unknown-campaign/` | `CAMPAIGN` 行的 `campaign` 为空（`status=missing`）的 v7 导出，文件名和 `latest.txt` 同上 |
+| `legacy/<游戏日期>_h<history>_<哈希>.txt` | 没有 `CAMPAIGN` 行的导出（v1 到 v6） |
+| `latest.txt` | 所有战役中最近一次导出的内容 |
+| `phase.txt` | 当前在战略层还是战术层，见下文 |
+| `timeline.jsonl` | 每次导出一行 JSON，见下文 |
+| `.watch/seen.txt` | 已经处理过的导出和 `PHASE` 行，重跑脚本不会重复记录 |
 
-哈希算的是除 `BEGIN` 和 `END` 以外的所有行。内容和已有文件相同的导出不另存文件，`timeline.jsonl` 里照样记一行，`file` 为 `null`，`dup_of` 指向已有文件。
+`timeline.jsonl` 的字段：`campaign` 取自 `CAMPAIGN` 行（已解码）；`load`、`load_kind`、`seq`、`date`、`history`、`trigger`、`screen`、`rewind`、`campaign_changed` 取自 `BEGIN`，数字字段是 JSON 数字；`file` 是归档文件相对归档目录的路径。日志里没有的字段写 `null`，比如 v1 到 v6 的导出没有 `campaign`、`load`。
+
+去重：哈希算的是除 `BEGIN` 和 `END` 以外的所有行。内容和已有文件相同的导出（比如回档到同一个状态）不另存文件，`timeline.jsonl` 里照样记一行，`file` 为 `null`，`dup_of` 指向已有文件。
+
+`phase.txt` 有两行：
+
+```
+phase=tactical
+PHASE|phase=tactical|seq=4|campaign=...|date=...|mission=...|mission_id=...
+```
+
+第二行是最近一条 `PHASE` 行，已解码，原样保留。第一行是脚本的判断：处理完一条 `PHASE` 行后，取这一行的 `phase`；之后再处理到任何导出，就改成 `phase=strategy`，因为只有在战略层才会导出。先后顺序按脚本处理的顺序判断：备份日志按文件名（也就是时间）排在前，`Launch.log` 排在后，同一个文件内按行的顺序。`seq` 在游戏重启后会从 1 重新计数，所以不用它判断先后。还没见过 `PHASE` 行时只有第一行。这个文件只反映日志里最后发生的事，游戏退出到主菜单或关掉后不会变。
 
 测试：`pwsh -File tools/tests/Test-WatchXseExport.ps1`，用 `tools/tests/watch-*.txt` 里的合成日志，只在系统临时目录里读写。
 

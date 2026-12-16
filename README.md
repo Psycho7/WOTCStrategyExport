@@ -104,6 +104,7 @@ build.cmd                  命令行编译并部署
 launch_xcom2.cmd           启用 mod 并启动游戏
 tools/                     启动、读取、自检和归档脚本，测试在 tools/tests/
 .scripts/                  构建脚本（含 X2ModBuildCommon，MIT 许可）
+.github/workflows/         CI：在 PR 上跑 tools/tests 的脚本测试，见 DEVELOPMENT.md
 WOTCStrategyExport/        mod 本体：x2proj、Config、Src
 ```
 

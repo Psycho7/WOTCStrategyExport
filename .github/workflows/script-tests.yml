@@ -1,0 +1,33 @@
+# 脚本测试：只跑 tools/ 下不依赖游戏和 SDK 的 PowerShell 测试。
+# mod 本身（UnrealScript）要用 War of the Chosen SDK 编译，CI 里没有 SDK，仍在本机编译、进游戏验证。
+name: script-tests
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        # windows：脚本实际运行的环境，检出时是 CRLF；ubuntu：检出时是 LF。
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 格式自检脚本（Test-XseExport.ps1 + XseExportSpec.json）
+        shell: pwsh
+        run: ./tools/tests/Invoke-CheckSamples.ps1
+
+      - name: 归档脚本（Watch-XseExport.ps1）
+        shell: pwsh
+        run: ./tools/tests/Test-WatchXseExport.ps1

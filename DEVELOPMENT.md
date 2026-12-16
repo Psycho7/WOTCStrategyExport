@@ -31,6 +31,17 @@
   - 范围：`exporter`、`listener`、`scripts`、`docs` 等。
   - 输出格式有不兼容的变化（字段改名、删除或含义改变）时，在类型后加 `!`，如 `feat(exporter)!: ...`，并在正文写明变化。
 
+### CI
+
+GitHub Actions（`.github/workflows/script-tests.yml`）在 PR 和 `main` 上跑 `tools/tests` 里的两个测试，Windows 和 Ubuntu 各跑一遍：
+
+```powershell
+pwsh -File tools/tests/Invoke-CheckSamples.ps1     # 格式自检脚本和 XseExportSpec.json
+pwsh -File tools/tests/Test-WatchXseExport.ps1     # 归档脚本，约 40 秒
+```
+
+CI 不编译 mod，也不碰游戏：编译要用 War of the Chosen SDK，CI 里没有。所以 CI 通过只说明脚本没问题，改了 UnrealScript 仍要在本机编译、进游戏验证。改了 `tools/` 下的脚本，推送前先在本机跑一遍上面两个测试。
+
 ## SDK 修复
 
 War of the Chosen SDK 装好后不能直接命令行编译，需要先改三处配置。改之前先备份原文件。

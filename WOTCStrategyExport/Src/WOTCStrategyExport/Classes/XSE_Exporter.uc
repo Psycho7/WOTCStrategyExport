@@ -1930,7 +1930,9 @@ function ExportSoldier(XComGameState_HeadquartersXCom XComHQ, XComGameState_Unit
 	S $= "|dodge=" $ int(Unit.GetCurrentStat(eStat_Dodge));
 	S $= "|hack=" $ int(Unit.GetCurrentStat(eStat_Hacking));
 	S $= "|psi=" $ int(Unit.GetCurrentStat(eStat_PsiOffense));
-	S $= "|in_squad=" $ (XComHQ.IsUnitInSquad(Unit.GetReference()) ? "1" : "0");
+	// XComHQ.Squad itself, not the native IsUnitInSquad: after the after-action screen that one
+	// still reported a wounded soldier whom RemoveInvalidSoldiersFromSquad had taken out of Squad.
+	S $= "|in_squad=" $ (XComHQ.Squad.Find('ObjectID', Unit.ObjectID) != INDEX_NONE ? "1" : "0");
 	Emit(S);
 
 	ExportSoldierBonds(Unit);

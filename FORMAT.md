@@ -39,6 +39,8 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 
 显示名的转义规则：非 ASCII 字符转成 `\uXXXX`，`\` 转成 `\\`，`|` 转成 `\u007C`，`=` 转成 `\u003D`，换行转成 `\n`，其他控制字符（码位小于 32）和 DEL（127）也转成 `\uXXXX`，CR 直接丢掉。HTML 和颜色标签会被去掉。模板名（`*_t=`）从不转义。显示名都按这个规则转义，只有 `ENCTEST` 的 `raw` 例外。
 
+标"界面不显示"的字段是游戏界面上看不到、或者可能比界面多的信息，旁边写了和界面的差别。要不要用、怎样避免剧透，由读取导出的一方决定。
+
 | 记录 | 含义 |
 |---|---|
 | `BEGIN` | `v` 格式版本，`export` 随机编号，`trigger`，`date` 游戏内日期时间（`YYYY-MM-DDTHH:MM`，取不到时为 `unknown`），`history` history 序号，`realtime` 真实时间秒数（`WorldInfo.RealTimeSeconds` 取整，游戏暂停时也在走） |
@@ -58,7 +60,7 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 | `M_DARKEVENT` | 可反制的黑暗事件：id（任务）、hidden（0/1）、de、de_t、pre（游击任务界面上的黑暗事件文字）；不隐藏的另有 summary。隐藏的：`hidden=1`、`de_t=HIDDEN`，de 为界面上的秘密标题 |
 | `M_CHOSEN` | 控制该地区的天选者：id、chosen（名字）、class（兵种称号）、chosen_t。只在天选者已处于活动状态、遇到过 XCOM 且未被击败时输出（和任务界面规则相同） |
 | `M_ENEMIES` | 影子室信息：id、status（`no_shadow_chamber` / `not_cached` = 游戏还没生成这个任务的影子室数据，先打开那个任务的界面 / `ok`）。`ok` 时另有：shadow_count、shadow_crew（影子室面板上显示的两段文字：敌人数量、敌人类型列表，没见过的类型显示为"未知"）、count（敌人数量，通常和 shadow_count 相同，可能和面板不同）、types / types_t（导出时 XCOM 已见过的类型，界面不显示：可能比面板上显示了名字的多）、unknown_types（导出时还没见过的类型数）、cached_fl（界面不显示：写缓存时的原力等级，即外星人的整体强度）、cached_al（界面不显示：生成敌人阵容用的内部难度。它不等于 `MISSION` 的 `difficulty`：多了战役难度修正，有上限，"武力展示"生效时再加 1）。cached_fl、cached_al 都是写缓存那一刻的值，和同一行的类型、数量出自同一份缓存。见下文"影子室数据" |
-| `RESEARCH` | science（含实验室加成的科研值）、shadow_chamber 0/1；如果下次打开研究列表时游戏会随机抽突破科研，标 `tree_exhausted=1` |
+| `RESEARCH` | science（含实验室加成的科研值）、shadow_chamber 0/1；如果下次打开研究列表时游戏会随机抽突破科研，标 `tree_exhausted=1`（界面不显示，是导出器按游戏的筛选逻辑推算的） |
 | `R_PROJECT` | 进行中或暂停的研究：list（`labs`/`shadow`）、tech、tech_t、paused、hours/days/time、pct、flags |
 | `R_AVAIL` | 研究列表中的一项（UIChooseResearch）：list（`labs` / `shadow`）、tech、tech_t、时间字段、费用字段、can_start、meets_req、req、paused、priority、tier、flags、summary。暂停的项目和已完成的非重复科研没有 meets_req 和 req，费用为空，`can_start=1` |
 | `R_DONE` | 已完成的研究（研究档案）：tech、tech_t、times（可重复研究的次数，大于 1 时才有） |
@@ -70,7 +72,7 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 | `BUILD` | 工程部制造物品界面中的一项：tab（weapon/armor/misc）、item、item_t、cat、tier、owned（仓库 + 已装备）、时间字段、费用字段、eng_discount_pct（有工程折扣时才有）、can_build、req、`priority=1`、`one_time=1` |
 | `AVENGER` | construction_rate、power 已用/产出；下一次挖掘是瞬间完成时 `instant_excavation=1` |
 | `ROOM` | 复仇者号每个房间一行，按 `map`（MapIndex）排序：room_id、map、row（格子行，0 = 最上面）、state（`core` / `facility` / `under_construction` / `clearing` / `locked` / `feature` / `empty` / `tutorial_locked`，和设施格一致）、facility、facility_t、power（设施产出，负数 = 消耗）、upkeep、queue（设施格上的状态文字）、`power_coil=1`、feature/feature_t（外星残骸等）、建造或挖掘的时间字段（没有进度时 `paused=1`）；`feature` 房间另有：clear（按钮文字）、费用字段、meets_req、req、loot/loot_t（和设施格一样，只在满足条件时显示）、build_slots、clear_hours/clear_days（按当前已分配的建造槽人数估算，至少 1 人） |
-| `R_STAFF` | 员工槽：room_id、kind（`facility` / `build` = 挖掘或建造槽）、slot、type（engineer/scientist/soldier/other）、slot_t、`locked=1` / `empty=1` / unit、unit_id、`ghost=1`、skill（非士兵）、bonus（界面文字）。设施隐藏员工槽时 `ui_hidden=1` |
+| `R_STAFF` | 员工槽：room_id、kind（`facility` / `build` = 挖掘或建造槽）、slot、type（engineer/scientist/soldier/other）、slot_t、`locked=1` / `empty=1` / unit、unit_id、`ghost=1`、skill（非士兵）、bonus（界面文字）。设施隐藏员工槽时 `ui_hidden=1`（界面不显示这些槽，这里照样导出） |
 | `R_UPGRADE` | 设施升级：room_id、status（`installed` / `building` / `available`）、upgrade、upgrade_t；建造中的另有时间字段（没有进度时 `paused=1`）；可建的另有费用字段、power、has_power、upkeep、already_installed、can_build、req、时间字段、summary |
 | `FAC_BUILD` | 建造设施列表中的一项：facility、facility_t、费用字段、power、has_power、upkeep、staff_req + has_staffing、can_build、req、时间字段（按未分配建造人员估算）、priority、unique、summary。电力检查按普通房间算：建在电力线圈房间里的设施不耗电 |
 | `RES_NETWORK` | contacts（已用/上限，和联系容量检查的算法相同：正在联系的地区算已用）、contact_researched、outpost_researched、`instant_contacts=1`、`free_contact=1` |

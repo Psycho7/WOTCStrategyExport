@@ -38,7 +38,7 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 |---|---|
 | `BEGIN` | `v` 格式版本，`export` 随机编号，`trigger`，`date` 游戏内日期时间，`history` history 序号 |
 | `ENCTEST` | 编码自检：同一个字符串的原文和转义后的结果 |
-| `SECTION` | `name`、`count`。顺序：resources、inventory、soldiers、staff、missions、research、proving_ground（没建时 `status=no_facility`）、build_items、facilities（count = 房间数）、resistance（count = 大陆 + 地区 + 势力）、covert_actions、threats（count = 黑暗事件 + 天选者） |
+| `SECTION` | `name`、`count`（这一段实际输出的计入行数，见下文"段和计数"）。这一段没有内容时另有 `status`，`count=0` |
 | `RESOURCES` | supplies、monthly_supplies（顶部栏显示的月收入）、intel、alloys、elerium、elerium_cores、ability_points、scientists、engineers、contacts 当前/上限（研究抵抗通讯后才有）、power 已用/产出、power_state |
 | `INV` | 仓库物品：item、item_t、qty（未改装的无限物品为 `inf`）、cat（ItemCat）、weapon_cat、tier、infinite、modified + upgrades。筛选规则和仓库界面一样（HideInInventory、HideIfResearched、HideIfPurchased）；无限物品仓库界面不显示，但这里会导出 |
 | `SOLDIER` | id、name、nick、rank/rank_n、class/class_t、char_t、status/status_n/status_unit（界面上显示的状态）、hq_status、mental/mental_t、will 当前/上限、hp 当前/上限、aim、mob、def、dodge、hack、psi、in_squad |
@@ -84,6 +84,27 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 | `CHOSEN_TRAIT` | chosen_id、kind（`strength` / `weakness`）、slot，然后是 trait、trait_t、desc，未揭示的为 `hidden=1` |
 | `END` | `lines` = 本次导出的行数 |
 
+## 段和计数
+
+每段先输出一行 `SECTION`，再输出这一段的记录。段的顺序固定，如下表。`count` 只数"计入"一列的记录，按实际输出的行数算：取不到游戏状态或模板而跳过的条目不计入。
+
+| 段 | 计入 count | 不计入 | `status` |
+|---|---|---|---|
+| resources | `RESOURCES`（总是 1） | | |
+| inventory | `INV` | | |
+| soldiers | `SOLDIER` | `S_BOND`、`S_BOND_AVAIL`、`S_ABIL`、`S_ITEM` | |
+| staff | `STAFF` | | |
+| missions | `MISSION` | `M_REWARD`、`M_SITREP`、`M_DARKEVENT`、`M_CHOSEN`、`M_ENEMIES` | |
+| research | `R_AVAIL` + `R_DONE` | `RESEARCH`、`R_PROJECT` | |
+| proving_ground | `PG_QUEUE` + `PG_AVAIL` | `PG` | 试验场没建：`no_facility` |
+| build_items | `BUILD` | `ENGINEERING`、`BUILD_QUEUE` | |
+| facilities | `ROOM` | `AVENGER`、`R_STAFF`、`R_UPGRADE`、`FAC_BUILD` | |
+| resistance | `CONTINENT` + `REGION` + `FACTION` | `RES_NETWORK`、`R_ORDER`、`R_HAND` | |
+| covert_actions | `COVERT` | `CA_STAFF`、`CA_COST` | |
+| threats | `DARK_EVENT` + `CHOSEN` | `AVATAR`、`DOOM_SOURCE`、`CHOSEN_TRAIT` | 取不到外星总部：`no_alien_hq` |
+
+## 共用字段
+
 科研、试验场、制造、设施等记录共用的字段：
 - 时间：`hours`（0 = 瞬间完成，并标 `instant=1`；-1 = 无法推进；-2 = 未知），`days`（向上取整，和界面一致），`time`（界面上的文字）。
 - 费用：`cost`（界面上的文字），`cost_t`（`Template:qty,...`，已计入倍率和折扣），`afford` 0/1。暂停的项目和已完成的非重复科研费用为空，和界面一致。
@@ -125,3 +146,4 @@ v7 的改动按主题分小节。
 - `BEGIN`：`v=7`。
 - `M_ENEMIES`（`status=ok`）：新增 `shadow_count`、`shadow_crew`（面板原文）。其他字段不变；`types`、`types_t`、`unknown_types` 仍按导出时是否见过来判断，可能比面板多（见"影子室数据"）。
 - `M_CHOSEN`：`chosen_class` 改名为 `class`，和 `CHOSEN`、`SOLDIER` 一致。
+- `SECTION` 的 `count`：research、proving_ground、threats 改为按实际输出的行数算。v6 按引用个数算，个别条目取不到游戏状态或模板而没有输出时，count 会偏大。

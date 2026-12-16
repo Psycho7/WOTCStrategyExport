@@ -1,0 +1,22 @@
+# WOTCStrategyExport
+
+XCOM 2: War of the Chosen 的只读 mod，把战略层信息写进 Launch.log，供 Claude 读取并辅助决策。
+
+- 项目介绍和使用方法：`README.md`
+- 输出格式：`FORMAT.md`
+- 分支和提交规范、SDK 修复、踩过的坑、不能调用的游戏函数、验证方法、还没验证的情况：`DEVELOPMENT.md`
+
+## 项目规则
+
+- 只读，不修改游戏逻辑和存档；不覆盖原版类（不用 ModClassOverrides），只用 UIScreenListener 或事件监听。不创建、不提交 XComGameState；不调用会掷随机数或写缓存的函数。
+- 只导出界面上已经显示给玩家的信息，不剧透。每个条目同时输出中文显示名和内部模板名（`*_t=`）。
+- 写代码前先查 SDK 源码（`Development\SrcOrig`）确认类名、字段和函数，不凭记忆猜。名字像 `Get...` 的函数也要读到底，确认没有副作用。
+- 编译或运行出错时，先读完整的错误输出再改，不要盲目重试。编译要求 0 错误 0 警告。
+- 改了输出就升 `XSE_FORMAT_VERSION`，并更新 `FORMAT.md`。
+
+## 仓库规则
+
+- 仓库是公开的。不进仓库：交接或临时文档、导出样本（`exports/`）、本机用户名和用户目录路径、个人邮箱。
+- 文档只写中文，暂时不需要英文。
+- 采用 GitHub flow：`main` 有分支保护，不能直接推送。每个改动开 `<类型>/<简短描述>` 分支，推送后开 PR，游戏里验证通过再合并。
+- 提交信息和 PR 标题用 Conventional Commits：`<类型>(<范围>): <中文描述>`。类型、范围和不兼容变化的写法见 `DEVELOPMENT.md` 的"分支和提交"一节。

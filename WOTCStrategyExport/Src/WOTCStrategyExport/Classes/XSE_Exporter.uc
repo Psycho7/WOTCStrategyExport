@@ -2081,16 +2081,21 @@ function ExportStaff(XComGameState_HeadquartersXCom XComHQ)
 // "|upgrades=..|upgrades_t=.." for a weapon with attachments, "" otherwise.
 static function string GetUpgradeFields(XComGameState_Item Item)
 {
-	local array<X2WeaponUpgradeTemplate> Upgrades;
+	local array<name> UpgradeNames;
+	local name UpgradeName;
+	local X2ItemTemplateManager ItemMgr;
 	local X2WeaponUpgradeTemplate Upgrade;
 	local string UpNames, UpTemplates;
 
-	Upgrades = Item.GetMyWeaponUpgradeTemplates();
-	if (Upgrades.Length == 0)
+	// Not GetMyWeaponUpgradeTemplates: it caches the templates on the item state.
+	UpgradeNames = Item.GetMyWeaponUpgradeTemplateNames();
+	if (UpgradeNames.Length == 0)
 		return "";
 
-	foreach Upgrades(Upgrade)
+	ItemMgr = class'X2ItemTemplateManager'.static.GetItemTemplateManager();
+	foreach UpgradeNames(UpgradeName)
 	{
+		Upgrade = X2WeaponUpgradeTemplate(ItemMgr.FindItemTemplate(UpgradeName));
 		if (Upgrade == none)
 			continue;
 		UpNames $= (UpNames == "" ? "" : ",") $ Esc(Upgrade.GetItemFriendlyName());

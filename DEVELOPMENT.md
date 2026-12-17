@@ -94,6 +94,7 @@ War of the Chosen SDK 装好后不能直接命令行编译，需要先改三处�
 | `GetResearchHours`、`GetItemBuildTime` | 用 `CreateChangeState` 建一个临时项目算时间，用完清理但不提交 | 按原版公式自己算。如果其他 mod 改了公式会有偏差，所以验证时要对照界面上的天数 |
 | `Room.GetLootString`、`Room.GetEstimatedClearHours`、`XComHQ.GetFacilityBuildEstimateString` | 建临时游戏状态 | 战利品直接读 `Room.Loot.LootToBeCreated` 计数；时间自己算 |
 | `Room.GetUpgradeProject` | 会访问可能为 none 的项目字段 | 不调用 |
+| `Item.GetMyWeaponUpgradeTemplates()` | 把查到的配件模板缓存在物品对象上（`m_arrWeaponUpgradeTemplates`） | 用 `GetMyWeaponUpgradeTemplateNames()` 取名字，自己用 `FindItemTemplate` 查模板 |
 | `CovertAction.CanActionBeDisplayed()` | 对主线和"需要可用"类行动会调用奖励模板的 `IsRewardAvailableFn`；工程师、科学家奖励的这个函数在人员多时会 `Roll()` | 自己重写这个判断，只调用 7 个已确认只读的原版检查；mod 加的奖励检查跳过并标 `availability_unchecked=1` |
 | `StrategyCard.CanBeRemoved()` | 建临时游戏状态 | 不导出这一项 |
 | `UpdateSelectedMissionData`、`CacheSelectedMissionData` | 影子室的敌人信息在玩家打开任务界面时才生成，会掷随机数并提交游戏状态 | 只读游戏已经缓存的数据，没有缓存时输出 `status=not_cached` |

@@ -103,6 +103,7 @@ War of the Chosen SDK 装好后不能直接命令行编译，需要先改三处�
 | `StrategyCard.CanBeRemoved()` | 建临时游戏状态 | 不导出这一项 |
 | Highlander 的 `Unit.RealizeItemSlotsCount()` | 直接改传进来的单位的属性；军械库传的是 history 里的对象。mod 按原版源码编译，本来调不到，这里记下来，防止以后改用 Highlander 编译时误用 | 读 `GetCurrentStat(eStat_UtilityItems)` |
 | `UpdateSelectedMissionData`、`CacheSelectedMissionData` | 影子室的敌人信息在玩家打开任务界面时才生成，会掷随机数并提交游戏状态 | 只读游戏已经缓存的数据，没有缓存时输出 `status=not_cached` |
+| `Unit.HasSoldierAbility`，以及调用它的 `HasAvailablePerksToAssign`、`HasPurchasedPerkAtRank`、`MeetsAbilityPrerequisites` | native，不是 const，看不到函数体，没法确认没有副作用 | 晋升相关的判断（`perk_available`、`S_PERK`）改为查 `GetEarnedSoldierAbilities()`。注意 v8 的 `grenade_slot`、`ammo_slot`、`heavy_slot` 用的 `HasGrenadePocket` 等内部仍会调用它 |
 | `UIChosenInfo`、`UIAdventOperations` 的初始化 | 打开界面时会提交一个事件状态（触发剧情语音），黑暗事件卡片在 `bChosenActionEvent` 时也会提交 | 只读数据，不调用界面函数。另外 `AlienHQ.bHasSeenDoomMeter` 由界面自己写，mod 不写 |
 
 打开下面这些界面时 history 序号也会增加。这是游戏自己提交的游戏状态，不是本 mod 造成的，导出发生在提交之后（详见 FORMAT.md 的"触发"）：
@@ -127,7 +128,9 @@ War of the Chosen SDK 装好后不能直接命令行编译，需要先改三处�
 | 设施 | "建造设施"模式下的设施格、未挖掘格子的悬停提示、设施列表、员工面板、升级列表 | 每个格子的 state；挖掘奖励 `loot`（自己数的）；剩余天数和建造天数 |
 | 抵抗网络 | 地球仪地区标签、联系和中继弹窗、大陆加成提示、抵抗命令界面、隐秘行动列表和详情 | 联系费用和天数（自己算的）；地区收入；隐秘行动的风险等级、状态，以及哪些行动出现在列表里（列表过滤是自己重写的） |
 | 威胁 | 地图顶部化身进度条和设施图标、黑暗事件界面两页、每个天选者的情报界面 | 化身进度格数；倒计时周数（自己算的）；天选者优缺点哪些显示、哪些是"未知" |
-
+| 晋升和能力点 | 兵营士兵头部（战斗智力、AP）、兵营列表的晋升图标、普通兵种的晋升界面、训练中心里的晋升界面（英雄和普通兵种各一个） | `ap` / `ap_hidden`；`can_rank_up`、`perk_available` 和晋升图标；每格的 `ap_cost`（自己算的）和 `can_buy` 是否和图标颜色一致；`S_PERK` 和 `S_PERK_HIDDEN` 的分界是否和界面上能看到的格子一致 |
+| 设施格位置 | "建造设施"模式下的设施格 | 四个角（map 3、5、12、14）的 `col` |
+| 事件列表 | 地球仪右侧的事件列表 | 条目、顺序、文字和天数 |
 | 装备和特质 | 军械库的装备界面、武器改装界面、神经芯片植入界面、技能列表切换到特质、游击战术学院 | 通用物品格数和已用格数；配件槽"剩余/总数"；特质列表；学院每项的费用和能不能买 |
 
 已知的近似：`FAC_BUILD` 的耗电按普通房间算（电力线圈房间里任何设施都不耗电）；建造天数按"没有指派工程师"算；`clear_hours` 按"当前已派人数，至少 1 人"算。
@@ -169,6 +172,13 @@ War of the Chosen SDK 装好后不能直接命令行编译，需要先改三处�
   - 死神学了战术装具（`TacticalRigging`）后是否显示 1 格。
   - `S_TRAIT_PENDING`：存档里有没有士兵带着还没获得的特质。
   - 原版不会出现、但代码已写的：`ammo_slot=1`、`positive=1`、加了 `bExtraWeaponUpgrade` 的配件槽（只有从原版存档转过来的战役可能有）。
+- **晋升和能力点**（v8）：
+  - "是否已学"按已获得的技能判断，没调用 native 的 `HasSoldierAbility`（它还会查装备等带来的同名技能）：对照英雄晋升界面里已学的格子和晋升图标。
+  - 晋升界面打开前游戏先提交晋升，之后导出的 `can_rank_up` 应为 0。出击回来时 `bRankedUp` 什么时候清掉，源码里没追到，结算界面前后的 `can_rank_up` 要实测。
+  - 训练中心里普通兵种 branch 2 那一行的显示（原版兵种的 `AbilityTreeTitles` 只有 2 个）；本级还没选技能时，branch 0、1 在训练中心里是否显示 0 AP；英雄上校级 branch 3（XCOM 技能）的价格是 15 还是 25。
+  - 在隐秘行动中的士兵训练中心里选不了，`can_buy` 没考虑这一点。
+- **设施格位置**：`col` 的左右方向是从手柄导航代码推出来的（真实位置来自关卡里的摆放），要在建造模式下截图确认。
+- **事件列表**：员工指令（`CurrentOrders`）在 WOTC 里没找到会产生它的地方，可能永远不出现；`prompt=1` 的三种文字。
 - **任务**：买过"额外士兵"情报选项并打完那个任务后，其他任务的 `squad_max` 会不会多 1（取决于 `ExtraSoldier_Intel` 标签什么时候清掉）。
 - **其他**：
   - 不在编队里的士兵（疲惫、隐秘行动、羁绊、技能）。

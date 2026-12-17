@@ -261,7 +261,9 @@
         "SOLDIER": {
           "scope": "block",
           "required": ["id", "name", "nick", "rank", "rank_n", "class", "class_t", "char_t", "status", "status_n", "status_unit", "hq_status", "mental", "mental_t", "will", "hp", "aim", "mob", "def", "dodge", "hack", "psi", "in_squad", "util_slots", "util_used", "pcs_slots"],
-          "optional": ["grenade_slot", "ammo_slot", "heavy_slot"]
+          "optional": ["grenade_slot", "ammo_slot", "heavy_slot", "comint", "comint_t", "ap", "ap_hidden", "can_rank_up", "perk_available"],
+          "uiHidden": ["ap_hidden", "can_rank_up", "perk_available"],
+          "spoiler": ["ap_hidden"]
         },
         "S_BOND": { "scope": "block", "required": ["id", "mate_id", "mate", "level"], "optional": [] },
         "S_BOND_AVAIL": { "scope": "block", "required": ["id", "mate_id", "mate", "next_level"], "optional": [] },
@@ -279,6 +281,19 @@
           "spoilerRecord": true,
           "required": ["id", "trait", "trait_t", "desc"],
           "optional": ["positive"]
+        },
+        "S_PERK": {
+          "scope": "block",
+          "uiHidden": ["ap_cost"],
+          "required": ["id", "rank_n", "branch", "abil", "abil_t", "ap_cost", "can_buy"],
+          "optional": ["prereq", "prereq_t"]
+        },
+        "S_PERK_HIDDEN": {
+          "scope": "block",
+          "uiHidden": ["id", "rank_n", "branch", "abil", "abil_t", "ap_cost", "can_buy", "prereq", "prereq_t"],
+          "spoilerRecord": true,
+          "required": ["id", "rank_n", "branch", "abil", "abil_t", "ap_cost", "can_buy"],
+          "optional": ["prereq", "prereq_t"]
         },
         "S_ITEM": { "scope": "block", "required": ["id", "slot", "item", "item_t"], "optional": ["upgrades", "upgrades_t", "upg_slots", "upg_used"] },
         "STAFF": {
@@ -341,7 +356,7 @@
         "ROOM": {
           "scope": "block",
           "required": ["room_id", "map", "row", "state"],
-          "optional": ["facility", "facility_t", "power", "upkeep", "queue", "power_coil", "feature", "feature_t", "paused", "hours", "days", "time", "instant", "clear", "cost", "cost_t", "afford", "meets_req", "req", "loot", "loot_t", "build_slots", "clear_hours", "clear_days"]
+          "optional": ["col", "facility", "facility_t", "power", "upkeep", "queue", "power_coil", "feature", "feature_t", "paused", "hours", "days", "time", "instant", "clear", "cost", "cost_t", "afford", "meets_req", "req", "loot", "loot_t", "build_slots", "clear_hours", "clear_days"]
         },
         "R_STAFF": {
           "scope": "block",
@@ -406,6 +421,7 @@
           "optional": ["chosen", "nickname", "class", "chosen_t", "defeated", "knowledge_pct", "encounters", "extracts", "captured", "action", "hunt_stage", "rival_faction", "rival_faction_t"]
         },
         "CHOSEN_TRAIT": { "scope": "block", "required": ["chosen_id", "kind", "slot"], "optional": ["hidden", "trait", "trait_t", "desc"] },
+        "EVENT": { "scope": "block", "required": ["pos", "text", "kind", "hours"], "optional": ["days", "paused", "prompt", "action_id", "action_t"] },
         "END": { "scope": "block", "required": ["seq", "lines"], "optional": [] },
         "SKIP": {
           "scope": "outside",
@@ -435,7 +451,8 @@
         "gts": ["GTS_UNLOCK"],
         "resistance": ["CONTINENT", "REGION", "FACTION"],
         "covert_actions": ["COVERT"],
-        "threats": ["DARK_EVENT", "CHOSEN"]
+        "threats": ["DARK_EVENT", "CHOSEN"],
+        "events": ["EVENT"]
       },
       "refs": [
         { "from": "BEGIN.selected_mission", "to": ["MISSION.id"] },
@@ -444,6 +461,8 @@
         { "from": "S_ABIL.id", "to": ["SOLDIER.id"] },
         { "from": "S_TRAIT.id", "to": ["SOLDIER.id"] },
         { "from": "S_TRAIT_PENDING.id", "to": ["SOLDIER.id"] },
+        { "from": "S_PERK.id", "to": ["SOLDIER.id"] },
+        { "from": "S_PERK_HIDDEN.id", "to": ["SOLDIER.id"] },
         { "from": "S_ITEM.id", "to": ["SOLDIER.id"] },
         { "from": "STAFF.room_id", "to": ["ROOM.room_id"] },
         { "from": "M_REWARD.id", "to": ["MISSION.id"] },
@@ -461,7 +480,8 @@
         { "from": "CA_STAFF.unit_id", "to": ["SOLDIER.id", "STAFF.id"] },
         { "from": "CA_COST.action_id", "to": ["COVERT.action_id"] },
         { "from": "DOOM_SOURCE.mission_id", "to": ["MISSION.id"] },
-        { "from": "CHOSEN_TRAIT.chosen_id", "to": ["CHOSEN.chosen_id"] }
+        { "from": "CHOSEN_TRAIT.chosen_id", "to": ["CHOSEN.chosen_id"] },
+        { "from": "EVENT.action_id", "to": ["COVERT.action_id"] }
       ]
     }
   }

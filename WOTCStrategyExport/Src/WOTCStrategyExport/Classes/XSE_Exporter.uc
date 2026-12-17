@@ -91,6 +91,7 @@ function bool DoExport(string Trigger)
 	ExportResistance(XComHQ);
 	ExportCovertActions(XComHQ);
 	ExportThreats(XComHQ);
+	ExportEvents(XComHQ);
 
 	Emit("END|seq=" $ Seq $ "|lines=" $ (LineCount + 1));
 	return true;
@@ -748,7 +749,13 @@ function ExportRoom(XComGameState_HeadquartersXCom XComHQ, XComGameState_Headqua
 		else                                 RoomState = "empty";   // a cleared power coil room is shown as buildable
 	}
 
-	S = "ROOM|room_id=" $ Room.ObjectID $ "|map=" $ Room.MapIndex $ "|row=" $ Room.GridRow $ "|state=" $ RoomState;
+	S = "ROOM|room_id=" $ Room.ObjectID $ "|map=" $ Room.MapIndex $ "|row=" $ Room.GridRow;
+	// Grid rooms run left to right inside a row (UIFacilityGrid.InitializeNavigationGrid);
+	// core facilities have GridRow -1 and no column.
+	if (Room.GridRow >= 0)
+		S $= "|col=" $ ((Room.MapIndex - class'XComGameState_HeadquartersXCom'.default.XComHeadquarters_MinGridIndex)
+			% class'XComGameState_HeadquartersXCom'.default.XComHeadquarters_RoomRowLength);
+	S $= "|state=" $ RoomState;
 
 	if (Facility != none)
 	{
@@ -1869,6 +1876,44 @@ function ExportChosenTraits(XComGameState_AdventChosen Chosen, array<X2AbilityTe
 }
 
 //---------------------------------------------------------------------------------------
+// Event list at the right of the Geoscape (UIEventQueue). XComHQ.GetEvents builds it the way
+// the screen does; it and its helpers only read states and fill the local array.
+//---------------------------------------------------------------------------------------
+function ExportEvents(XComGameState_HeadquartersXCom XComHQ)
+{
+	local array<HQEvent> Events;
+	local XComGameState_CovertAction Action;
+	local string S, Prefix;
+	local int i;
+
+	Events.Length = 0;
+	XComHQ.GetEvents(Events);
+	Prefix = "img:///UILibrary_Common.UIEvent_";
+
+	Emit("SECTION|name=events|count=" $ Events.Length);
+	for (i = 0; i < Events.Length; i++)
+	{
+		S = "EVENT|pos=" $ (i + 1) $ "|text=" $ Esc(Events[i].Data);
+		// The icon: staff, science, engineer, construction, psi, resistance
+		if (Left(Events[i].ImagePath, Len(Prefix)) == Prefix)
+			S $= "|kind=" $ Mid(Events[i].ImagePath, Len(Prefix));
+		else
+			S $= "|kind=other";
+		S $= "|hours=" $ Events[i].Hours;
+		if (Events[i].Hours >= 0)
+			S $= "|days=" $ class'X2StrategyGameRulesetDataStructures'.static.HoursToDays(Events[i].Hours);
+		else if (Events[i].bActionEvent)
+			S $= "|prompt=1";   // no covert action running: a hint where to start one
+		else
+			S $= "|paused=1";
+		Action = XComGameState_CovertAction(`XCOMHISTORY.GetGameStateForObjectID(Events[i].ActionRef.ObjectID));
+		if (Action != none)
+			S $= "|action_id=" $ Action.ObjectID $ "|action_t=" $ Action.GetMyTemplateName();
+		Emit(S);
+	}
+}
+
+//---------------------------------------------------------------------------------------
 // Resources (the Avenger HUD resource bar, plus cores and ability points)
 //---------------------------------------------------------------------------------------
 function ExportResources(XComGameState_HeadquartersXCom XComHQ)
@@ -1959,24 +2004,28 @@ function ExportSoldiers(XComGameState_HeadquartersXCom XComHQ)
 {
 	local array<XComGameState_Unit> Soldiers;
 	local XComGameState_Unit Unit;
+	local bool bTrainingCenter;
 
 	Soldiers = XComHQ.GetSoldiers();
+	bTrainingCenter = XComHQ.HasFacilityByName('RecoveryCenter');
 	Emit("SECTION|name=soldiers|count=" $ Soldiers.Length);
 
 	foreach Soldiers(Unit)
 	{
-		ExportSoldier(XComHQ, Unit);
+		ExportSoldier(XComHQ, Unit, bTrainingCenter);
 	}
 }
 
-function ExportSoldier(XComGameState_HeadquartersXCom XComHQ, XComGameState_Unit Unit)
+function ExportSoldier(XComGameState_HeadquartersXCom XComHQ, XComGameState_Unit Unit, bool bTrainingCenter)
 {
 	local X2SoldierClassTemplate ClassTemplate;
 	local array<XComGameState_Item> UtilityItems;
+	local array<SoldierClassAbilityType> Earned;
 	local string S, Status, TimeLabel, TimeValue, ClassName;
 	local name ClassTemplateName;
 	local int Rank;
 
+	Earned = Unit.GetEarnedSoldierAbilities();
 	ClassTemplate = Unit.GetSoldierClassTemplate();
 	ClassTemplateName = Unit.GetSoldierClassTemplateName();
 	ClassName = (ClassTemplate != none) ? ClassTemplate.DisplayName : "";
@@ -2021,12 +2070,132 @@ function ExportSoldier(XComGameState_HeadquartersXCom XComHQ, XComGameState_Unit
 	if (Unit.HasHeavyWeapon())
 		S $= "|heavy_slot=1";
 	S $= "|pcs_slots=" $ int(Unit.GetCurrentStat(eStat_CombatSims));
+	// Soldier header (UISoldierHeader.ShowExtendedData): no combat intelligence or AP for units
+	// without the will system; base-class AP shows as "??" until the Training Center is built.
+	if (Unit.UsesWillSystem())
+	{
+		S $= "|comint=" $ Esc(Unit.GetCombatIntelligenceLabel());
+		S $= "|comint_t=" $ GetEnum(Enum'ECombatIntelligence', Unit.ComInt);
+		S $= ((Unit.IsResistanceHero() || bTrainingCenter) ? "|ap=" : "|ap_hidden=") $ Unit.AbilityPoints;
+	}
+	// The promotion icon (ShowPromoteIcon) shows when either of these is set
+	if (ClassTemplate != none && Unit.CanRankUpSoldier())
+		S $= "|can_rank_up=1";
+	if (HasPerksToAssign(Unit, Earned))
+		S $= "|perk_available=1";
 	Emit(S);
 
 	ExportSoldierBonds(Unit);
-	ExportSoldierAbilities(Unit);
+	ExportSoldierAbilities(Unit, Earned);
+	ExportSoldierPerks(XComHQ, Unit, Earned, bTrainingCenter);
 	ExportSoldierTraits(Unit);
 	ExportSoldierItems(XComHQ, Unit);
+}
+
+// XComGameState_Unit.HasAvailablePerksToAssign with its native HasSoldierAbility replaced by a
+// lookup in the earned soldier abilities.
+static function bool HasPerksToAssign(XComGameState_Unit Unit, array<SoldierClassAbilityType> Earned)
+{
+	local array<SoldierClassAbilityType> RankAbilities;
+	local name ClassName;
+	local int Rank, i;
+
+	Rank = Unit.GetRank();
+	ClassName = Unit.GetSoldierClassTemplateName();
+	if (Rank == 0 || Rank > Unit.AbilityTree.Length || ClassName == '' || ClassName == 'PsiOperative')
+		return false;
+	// Heroes may skip a rank's pick; then it depends on whether they can still pay for one
+	if (Unit.IsResistanceHero() && Rank > 1
+		&& class'X2StrategyGameRulesetDataStructures'.default.AbilityPointCosts[Rank - 1] > Unit.AbilityPoints)
+		return false;
+
+	RankAbilities = Unit.AbilityTree[Rank - 1].Abilities;
+	for (i = 0; i < RankAbilities.Length; i++)
+	{
+		if (Earned.Find('AbilityName', RankAbilities[i].AbilityName) != INDEX_NONE)
+			return false;
+	}
+	return true;
+}
+
+// Promotion tree cells not learned yet, with the AP price and purchase check of
+// UIArmory_PromotionHero (GetAbilityPointCost, CanPurchaseAbility). The tree was rolled when
+// the soldier became a squaddie and is only read here. "Learned" is a lookup in the earned
+// abilities instead of the native HasSoldierAbility. Cells no promotion screen shows go to
+// S_PERK_HIDDEN. Psi Operatives learn in the Psi Lab without AP and are skipped.
+function ExportSoldierPerks(XComGameState_HeadquartersXCom XComHQ, XComGameState_Unit Unit, array<SoldierClassAbilityType> Earned, bool bTrainingCenter)
+{
+	local X2AbilityTemplateManager AbilityMgr;
+	local X2AbilityTemplate Template, PrereqTemplate;
+	local array<SoldierClassAbilityType> RankAbilities;
+	local name AbilityName, Prereq;
+	local string S, Prereqs, PrereqsT;
+	local int Rank, NumRanks, Branch, Cost, AP;
+	local bool bHero, bCanUseAP, bFreePick, bPowerful, bReached, bVisible, bCanBuy;
+
+	if (Unit.GetSoldierClassTemplateName() == 'PsiOperative' || Unit.GetSoldierClassTemplate() == none)
+		return;
+
+	AbilityMgr = class'X2AbilityTemplateManager'.static.GetAbilityTemplateManager();
+	bHero = Unit.IsResistanceHero();
+	// Base-class soldiers spend AP in the Training Center, which lists only classes with AWC abilities
+	bCanUseAP = bHero || (bTrainingCenter && Unit.GetSoldierClassTemplate().bAllowAWCAbilities);
+	AP = Unit.AbilityPoints + XComHQ.GetAbilityPoints();
+	NumRanks = Min(Unit.AbilityTree.Length, `GET_MAX_RANK - 1);
+
+	for (Rank = 0; Rank < NumRanks; Rank++)
+	{
+		RankAbilities = Unit.AbilityTree[Rank].Abilities;
+		bReached = Rank < Unit.GetRank();
+		// HasPurchasedPerkAtRank(Rank, 2): nothing taken from the first two branches yet
+		bFreePick = !bHero;
+		for (Branch = 0; Branch < Min(2, RankAbilities.Length); Branch++)
+		{
+			if (Earned.Find('AbilityName', RankAbilities[Branch].AbilityName) != INDEX_NONE)
+				bFreePick = false;
+		}
+
+		for (Branch = 0; Branch < RankAbilities.Length; Branch++)
+		{
+			AbilityName = RankAbilities[Branch].AbilityName;
+			Template = AbilityMgr.FindAbilityTemplate(AbilityName);
+			// Empty cells are not drawn at all
+			if (Template == none || Earned.Find('AbilityName', AbilityName) != INDEX_NONE)
+				continue;
+
+			bPowerful = class'X2StrategyGameRulesetDataStructures'.default.PowerfulAbilities.Find(AbilityName) != INDEX_NONE;
+			if (bFreePick && Branch < 2)
+				Cost = 0;
+			else if ((bPowerful && (bHero || Branch >= 2)) || (bHero && Rank >= 6 && Branch < 3))
+				Cost = class'X2StrategyGameRulesetDataStructures'.default.PowerfulAbilityPointCost;
+			else
+				Cost = class'X2StrategyGameRulesetDataStructures'.default.AbilityPointCosts[Rank];
+
+			Prereqs = "";
+			PrereqsT = "";
+			foreach Template.PrerequisiteAbilities(Prereq)
+			{
+				if (Earned.Find('AbilityName', Prereq) != INDEX_NONE)
+					continue;
+				PrereqTemplate = AbilityMgr.FindAbilityTemplate(Prereq);
+				Prereqs $= (PrereqsT == "" ? "" : ",") $ Esc(PrereqTemplate != none ? PrereqTemplate.LocFriendlyName : "");
+				PrereqsT $= (PrereqsT == "" ? "" : ",") $ Prereq;
+			}
+
+			// The barracks screen shows branches 0-1 of reached ranks, the hero / Training Center
+			// screen up to 4 branches
+			bVisible = bReached && Branch < 4 && (Branch < 2 || bCanUseAP);
+			bCanBuy = bReached && Cost <= AP && PrereqsT == "" && (bCanUseAP || (Branch < 2 && Cost == 0));
+
+			S = (bVisible ? "S_PERK" : "S_PERK_HIDDEN") $ "|id=" $ Unit.ObjectID;
+			S $= "|rank_n=" $ (Rank + 1) $ "|branch=" $ Branch;
+			S $= "|abil=" $ Esc(Template.LocFriendlyName) $ "|abil_t=" $ AbilityName;
+			S $= "|ap_cost=" $ Cost $ "|can_buy=" $ (bCanBuy ? "1" : "0");
+			if (PrereqsT != "")
+				S $= "|prereq=" $ Prereqs $ "|prereq_t=" $ PrereqsT;
+			Emit(S);
+		}
+	}
 }
 
 function ExportSoldierBonds(XComGameState_Unit Unit)
@@ -2053,17 +2222,15 @@ function ExportSoldierBonds(XComGameState_Unit Unit)
 	}
 }
 
-function ExportSoldierAbilities(XComGameState_Unit Unit)
+function ExportSoldierAbilities(XComGameState_Unit Unit, array<SoldierClassAbilityType> Earned)
 {
-	local array<SoldierClassAbilityType> Abilities;
 	local SoldierClassAbilityType Ability;
 	local X2AbilityTemplateManager AbilityMgr;
 	local X2AbilityTemplate AbilityTemplate;
 
 	AbilityMgr = class'X2AbilityTemplateManager'.static.GetAbilityTemplateManager();
-	Abilities = Unit.GetEarnedSoldierAbilities();
 
-	foreach Abilities(Ability)
+	foreach Earned(Ability)
 	{
 		AbilityTemplate = AbilityMgr.FindAbilityTemplate(Ability.AbilityName);
 		Emit("S_ABIL|id=" $ Unit.ObjectID

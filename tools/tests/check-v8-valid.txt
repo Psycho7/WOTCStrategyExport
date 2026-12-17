@@ -11,13 +11,15 @@
 [0002.00] XSE: XSE|SECTION|name=inventory|count=1
 [0002.00] XSE: XSE|INV|item=Rifle|item_t=AssaultRifle_CV|qty=inf|cat=weapon|weapon_cat=rifle|tier=0|infinite=1|upg_slots=1|upg_used=0
 [0002.00] XSE: XSE|SECTION|name=soldiers|count=2
-[0002.00] XSE: XSE|SOLDIER|id=101|name=Test Soldier A|nick=|rank=Squaddie|rank_n=1|class=Ranger|class_t=Ranger|char_t=Soldier|status=Available|status_n=|status_unit=|hq_status=eStatus_Active|mental=Ready|mental_t=eMentalState_Ready|will=50/50|hp=6/6|aim=68|mob=12|def=0|dodge=0|hack=0|psi=0|in_squad=1|util_slots=2|util_used=1|grenade_slot=1|heavy_slot=1|pcs_slots=1
+[0002.00] XSE: XSE|SOLDIER|id=101|name=Test Soldier A|nick=|rank=Squaddie|rank_n=1|class=Ranger|class_t=Ranger|char_t=Soldier|status=Available|status_n=|status_unit=|hq_status=eStatus_Active|mental=Ready|mental_t=eMentalState_Ready|will=50/50|hp=6/6|aim=68|mob=12|def=0|dodge=0|hack=0|psi=0|in_squad=1|util_slots=2|util_used=1|grenade_slot=1|heavy_slot=1|pcs_slots=1|comint=Gifted|comint_t=eComInt_Gifted|ap=12|can_rank_up=1|perk_available=1
 [0002.00] XSE: XSE|S_BOND|id=101|mate_id=102|mate=Test Soldier B|level=1
 [0002.00] XSE: XSE|S_ABIL|id=101|abil=Phantom|abil_t=Phantom
+[0002.00] XSE: XSE|S_PERK|id=101|rank_n=1|branch=1|abil=Slash|abil_t=SwordSlice|ap_cost=0|can_buy=1
+[0002.00] XSE: XSE|S_PERK_HIDDEN|id=101|rank_n=2|branch=0|abil=Shadowstrike|abil_t=Shadowstrike|ap_cost=11|can_buy=0|prereq=Phantom 2|prereq_t=Phantom2
 [0002.00] XSE: XSE|S_TRAIT|id=101|trait=Fear of Fire|trait_t=FearOfFire|perfect_missions=2|desc=Panics near fire
 [0002.00] XSE: XSE|S_TRAIT_PENDING|id=101|trait=Cautious|trait_t=Trait_Cautious|desc=Hides
 [0002.00] XSE: XSE|S_ITEM|id=101|slot=eInvSlot_PrimaryWeapon|item=Rifle|item_t=AssaultRifle_CV|upg_slots=2|upg_used=1|upgrades=Scope|upgrades_t=AimUpgrade_Bsc
-[0002.00] XSE: XSE|SOLDIER|id=102|name=Test Soldier B|nick=Tester|rank=Rookie|rank_n=0|class=Rookie|class_t=Rookie|char_t=Soldier|status=Available|status_n=|status_unit=|hq_status=eStatus_Active|mental=Ready|mental_t=eMentalState_Ready|will=40/40|hp=4/4|aim=65|mob=12|def=0|dodge=0|hack=0|psi=0|in_squad=0|util_slots=1|util_used=0|ammo_slot=1|pcs_slots=0
+[0002.00] XSE: XSE|SOLDIER|id=102|name=Test Soldier B|nick=Tester|rank=Rookie|rank_n=0|class=Rookie|class_t=Rookie|char_t=Soldier|status=Available|status_n=|status_unit=|hq_status=eStatus_Active|mental=Ready|mental_t=eMentalState_Ready|will=40/40|hp=4/4|aim=65|mob=12|def=0|dodge=0|hack=0|psi=0|in_squad=0|util_slots=1|util_used=0|ammo_slot=1|pcs_slots=0|comint=Standard|comint_t=eComInt_Standard|ap_hidden=0
 [0002.00] XSE: XSE|S_BOND_AVAIL|id=102|mate_id=101|mate=Test Soldier A|next_level=2
 [0002.00] XSE: XSE|SECTION|name=staff|count=2
 [0002.00] XSE: XSE|STAFF|id=201|name=Test Engineer|type=engineer|char_t=Engineer|skill=5|status=busy|status_text=Busy|location=Power Relay|slot_t=PowerRelayStaffSlot|room_id=301
@@ -49,7 +51,7 @@
 [0002.00] XSE: XSE|ROOM|room_id=301|map=1|row=0|state=core|facility=Power Relay|facility_t=PowerCore|power=12|queue=
 [0002.00] XSE: XSE|R_STAFF|room_id=301|kind=facility|slot=0|type=engineer|slot_t=PowerRelayStaffSlot|unit=Test Engineer|unit_id=201|skill=5|bonus=+2 Power
 [0002.00] XSE: XSE|R_UPGRADE|room_id=301|status=installed|upgrade=Test Upgrade|upgrade_t=TestUpgrade
-[0002.00] XSE: XSE|ROOM|room_id=302|map=4|row=1|state=feature|feature=Debris|feature_t=SpecialRoomFeature_Debris|clear=Excavate|cost=10 Supplies|cost_t=Supplies:10|afford=1|meets_req=1|loot=Supplies x2|loot_t=Supplies:2|build_slots=2|clear_hours=96|clear_days=4
+[0002.00] XSE: XSE|ROOM|room_id=302|map=4|row=1|col=1|state=feature|feature=Debris|feature_t=SpecialRoomFeature_Debris|clear=Excavate|cost=10 Supplies|cost_t=Supplies:10|afford=1|meets_req=1|loot=Supplies x2|loot_t=Supplies:2|build_slots=2|clear_hours=96|clear_days=4
 [0002.00] XSE: XSE|R_STAFF|room_id=302|kind=build|slot=0|type=engineer|slot_t=BuildStaffSlot|empty=1
 [0002.00] XSE: XSE|FAC_BUILD|facility=Test Facility|facility_t=TestFacility|cost=100 Supplies|cost_t=Supplies:100|afford=1|power=-3|has_power=1|upkeep=25|staff_req=sci:0,eng:1|has_staffing=1|can_build=1|req=|hours=336|days=14|time=14 Days|unique=1|summary=A test facility
 [0002.00] XSE: XSE|SECTION|name=gts|count=2
@@ -74,7 +76,11 @@
 [0002.00] XSE: XSE|DARK_EVENT|de_id=701|list=pending|de=Secret Event|secret=1|cost=20 Intel|cost_t=Intel:20|afford=1
 [0002.00] XSE: XSE|CHOSEN|chosen_id=801|known=1|chosen=Test Chosen|nickname=The Tester|class=Assassin|chosen_t=Chosen_Assassin|knowledge_pct=10|encounters=1|extracts=0|captured=0|action=|hunt_stage=0
 [0002.00] XSE: XSE|CHOSEN_TRAIT|chosen_id=801|kind=weakness|slot=0|hidden=1
-[0002.00] XSE: XSE|END|seq=1|lines=72
+[0002.00] XSE: XSE|SECTION|name=events|count=3
+[0002.00] XSE: XSE|EVENT|pos=1|text=Paused: Research: Test Tech A|kind=science|hours=-1|paused=1
+[0002.00] XSE: XSE|EVENT|pos=2|text=Test Action|kind=resistance|hours=168|days=7|action_id=601|action_t=CovertAction_Test
+[0002.00] XSE: XSE|EVENT|pos=3|text=Select an op|kind=resistance|hours=-1|prompt=1
+[0002.00] XSE: XSE|END|seq=1|lines=78
 [0003.00] XSE: XSE|PHASE|phase=tactical|seq=2|campaign=03/01/2035 08:00:00|date=2035-03-01T09:00|mission=Operation Test|mission_id=401
 [0004.00] XSE: XSE|PHASE|phase=tactical|seq=3|campaign=|date=2035-03-01T09:00
 [0002.00] XSE: XSE|BEGIN|v=8|seq=4|trigger=console|date=2035-03-01T12:00|history=14|realtime=100|load=2|load_kind=from_tactical|rewind=0|campaign_changed=0|screen=

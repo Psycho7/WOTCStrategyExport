@@ -97,23 +97,22 @@ $CampaignDirB = '2026-12-5-' + [char]0x4E0B + [char]0x5348 + '-3-04-05-feb34fbd'
 
 $watch = $null
 try {
-    # Format v1 to v6 -------------------------------------------------------------------------
-    Use-Scenario 'legacy'
+    # Backups, live log, rotation ----------------------------------------------------------------
+    Use-Scenario 'logs'
 
-    # 1. Backups present at start, v1 and v6 (CRLF), go to legacy/; the v6 log repeats one export.
-    [System.IO.File]::WriteAllText((Join-Path $LogDir 'Launch-backup-2026.12.16-08.00.00.log'), (Get-Sample 'watch-v1.txt'))
-    [System.IO.File]::WriteAllText((Join-Path $LogDir 'Launch-backup-2026.12.16-08.30.00.log'), (Get-Sample 'watch-v6.txt').Replace("`n", "`r`n"))
+    # 1. Backups present at start (the second with CRLF): one export without END, one repeated.
+    [System.IO.File]::WriteAllText((Join-Path $LogDir 'Launch-backup-2026.12.16-08.00.00.log'), (Get-Sample 'watch-backup-1.txt'))
+    [System.IO.File]::WriteAllText((Join-Path $LogDir 'Launch-backup-2026.12.16-08.30.00.log'), (Get-Sample 'watch-backup-2.txt').Replace("`n", "`r`n"))
     Invoke-WatcherOnce
 
     $timeline = Get-Timeline
     $files = Get-ArchivedFiles
-    Assert ($timeline.Count -eq 4) 'backups: 4 complete exports in timeline (v1 export without END dropped)'
+    Assert ($timeline.Count -eq 4) 'backups: 4 complete exports in timeline (export without END dropped)'
     Assert ($files.Count -eq 3) 'backups: 3 distinct exports archived'
-    Assert (((Get-ArchiveDirNames) -join ',') -eq 'legacy') 'backups: only legacy/ created'
+    Assert (((Get-ArchiveDirNames) -join ',') -eq $CampaignDirA) 'backups: only the campaign folder created'
     Assert ($timeline[2].dup_of -eq $timeline[1].file -and $null -eq $timeline[2].file) 'backups: repeated export recorded with dup_of'
     Assert ($timeline[2].history -eq 2003 -and $timeline[2].trigger -eq 'geoscape_open') 'backups: duplicate keeps its own history and trigger'
-    Assert ($files.Name -contains ('2035-04-02T09-15_h2000_' + $timeline[1].file.Split('_')[-1])) 'backups: file name has date without colons and history'
-    Assert ($null -eq $timeline[0].campaign -and $null -eq $timeline[0].load -and $null -eq $timeline[0].screen) 'backups: v7 fields are null'
+    Assert ($files.Name -contains ('2035-04-02T09-15_h2000_l1_' + $timeline[1].file.Split('_')[-1])) 'backups: file name has date without colons, history and load'
 
     $latest = Get-Archived 'latest.txt'
     Assert ($latest -eq (Get-Archived $timeline[3].file)) 'backups: latest.txt is the newest export'
@@ -153,66 +152,66 @@ try {
     $named = @($timeline | Where-Object file | ForEach-Object file)
     Assert ($named.Count -eq 8 -and ($named | Sort-Object -Unique).Count -eq 8) 'restart: every archived file appears once in timeline'
 
-    # Format v7 -------------------------------------------------------------------------------
-    Use-Scenario 'v7'
+    # Campaigns and PHASE ------------------------------------------------------------------------
+    Use-Scenario 'campaigns'
 
     # 6. One finished session of campaign A: empty campaign, SKIP, PHASE, back from tactical,
     #    then an older save loaded (rewind=1) whose content repeats an earlier export.
-    [System.IO.File]::WriteAllText((Join-Path $LogDir 'Launch-backup-2026.12.17-10.00.00.log'), (Get-Sample 'watch-v7-session1.txt'))
+    [System.IO.File]::WriteAllText((Join-Path $LogDir 'Launch-backup-2026.12.17-10.00.00.log'), (Get-Sample 'watch-campaign-backup.txt'))
     Invoke-WatcherOnce
 
     $timeline = Get-Timeline
     $dirs = Get-ArchiveDirNames
-    Assert ($timeline.Count -eq 5 -and (Get-ArchivedFiles).Count -eq 4) 'v7: 5 exports, 4 distinct'
-    Assert (($dirs -join ',') -eq "$CampaignDirA,unknown-campaign") 'v7: campaign folder from start time; empty campaign in unknown-campaign/'
-    Assert ($timeline[0].file -like 'unknown-campaign/2035-06-01T08-00_h4000_l0_*.txt' -and $timeline[0].campaign -eq '') 'v7: empty campaign export'
-    Assert ($timeline[1].file -like "$CampaignDirA/2035-06-01T10-00_h5000_l1_*.txt") 'v7: file name has date, history and load'
+    Assert ($timeline.Count -eq 5 -and (Get-ArchivedFiles).Count -eq 4) 'campaigns: 5 exports, 4 distinct'
+    Assert (($dirs -join ',') -eq "$CampaignDirA,unknown-campaign") 'campaigns: campaign folder from start time; empty campaign in unknown-campaign/'
+    Assert ($timeline[0].file -like 'unknown-campaign/2035-06-01T08-00_h4000_l0_*.txt' -and $timeline[0].campaign -eq '') 'campaigns: empty campaign export'
+    Assert ($timeline[1].file -like "$CampaignDirA/2035-06-01T10-00_h5000_l1_*.txt") 'campaigns: file name has date, history and load'
     $r = $timeline[1]
-    Assert ($r.campaign -eq $CampaignA -and $r.load -eq 1 -and $r.load_kind -eq 'save' -and $r.seq -eq 2 -and $r.screen -eq 'UIFacilityGrid' -and $r.rewind -eq 0 -and $r.campaign_changed -eq 1) 'v7: timeline fields from BEGIN and CAMPAIGN'
-    Assert ($timeline[3].load_kind -eq 'from_tactical' -and $timeline[3].load -eq 2) 'v7: back from tactical'
-    Assert ($timeline[4].rewind -eq 1 -and $timeline[4].dup_of -eq $timeline[2].file -and $null -eq $timeline[4].file) 'v7: rewind to an earlier state recorded as a duplicate'
-    Assert ((Get-Archived 'latest.txt') -eq (Get-Archived "$CampaignDirA/latest.txt") -and (Get-Archived 'latest.txt').StartsWith('BEGIN|v=7|seq=6|')) 'v7: global and campaign latest.txt are the newest export'
-    Assert ((Get-Archived 'unknown-campaign/latest.txt').StartsWith('BEGIN|v=7|seq=1|')) 'v7: unknown-campaign/latest.txt'
+    Assert ($r.campaign -eq $CampaignA -and $r.load -eq 1 -and $r.load_kind -eq 'save' -and $r.seq -eq 2 -and $r.screen -eq 'UIFacilityGrid' -and $r.rewind -eq 0 -and $r.campaign_changed -eq 1) 'campaigns: timeline fields from BEGIN and CAMPAIGN'
+    Assert ($timeline[3].load_kind -eq 'from_tactical' -and $timeline[3].load -eq 2) 'campaigns: back from tactical'
+    Assert ($timeline[4].rewind -eq 1 -and $timeline[4].dup_of -eq $timeline[2].file -and $null -eq $timeline[4].file) 'campaigns: rewind to an earlier state recorded as a duplicate'
+    Assert ((Get-Archived 'latest.txt') -eq (Get-Archived "$CampaignDirA/latest.txt") -and (Get-Archived 'latest.txt').StartsWith('BEGIN|v=10|seq=6|')) 'campaigns: global and campaign latest.txt are the newest export'
+    Assert ((Get-Archived 'unknown-campaign/latest.txt').StartsWith('BEGIN|v=10|seq=1|')) 'campaigns: unknown-campaign/latest.txt'
     $phase = Get-PhaseLines
-    Assert ($phase[0] -eq 'phase=strategy' -and $phase[1].StartsWith("PHASE|phase=tactical|seq=4|campaign=$CampaignA|")) 'v7: export after PHASE means strategy, PHASE line kept'
+    Assert ($phase[0] -eq 'phase=strategy' -and $phase[1].StartsWith("PHASE|phase=tactical|seq=4|campaign=$CampaignA|")) 'campaigns: export after PHASE means strategy, PHASE line kept'
 
     Invoke-WatcherOnce
-    Assert ((Get-Timeline).Count -eq 5 -and (Get-ArchivedFiles).Count -eq 4) 'v7 rerun: no new files or timeline lines'
+    Assert ((Get-Timeline).Count -eq 5 -and (Get-ArchivedFiles).Count -eq 4) 'campaigns rerun: no new files or timeline lines'
 
     # 7. Second session, live: new campaign B goes tactical.
-    [System.IO.File]::WriteAllText($LivePath, (Get-Sample 'watch-v7-live-1.txt'))
+    [System.IO.File]::WriteAllText($LivePath, (Get-Sample 'watch-campaign-live-1.txt'))
     $watch = Start-Watcher
     Wait-TimelineCount 6
     $timeline = Get-Timeline
     $phase = Get-PhaseLines
-    Assert ($timeline.Count -eq 6 -and $timeline[5].file -like "$CampaignDirB/*_l1_*.txt" -and $timeline[5].campaign -eq $CampaignB) 'v7 live: second campaign gets its own folder'
-    Assert ($phase[0] -eq 'phase=tactical' -and $phase[1] -eq "PHASE|phase=tactical|seq=2|campaign=$CampaignB|date=2035-03-01T07:30|mission=Operation $Test|mission_id=12") 'v7 live: PHASE makes phase.txt tactical, line decoded'
+    Assert ($timeline.Count -eq 6 -and $timeline[5].file -like "$CampaignDirB/*_l1_*.txt" -and $timeline[5].campaign -eq $CampaignB) 'campaigns live: second campaign gets its own folder'
+    Assert ($phase[0] -eq 'phase=tactical' -and $phase[1] -eq "PHASE|phase=tactical|seq=2|campaign=$CampaignB|date=2035-03-01T07:30|mission=Operation $Test|mission_id=12") 'campaigns live: PHASE makes phase.txt tactical, line decoded'
 
     # 8. Back to strategy, then a save of campaign A is loaded.
-    [System.IO.File]::AppendAllText($LivePath, (Get-Sample 'watch-v7-live-2.txt'))
+    [System.IO.File]::AppendAllText($LivePath, (Get-Sample 'watch-campaign-live-2.txt'))
     Wait-TimelineCount 8
     $timeline = Get-Timeline
     $phase = Get-PhaseLines
-    Assert ($timeline.Count -eq 8 -and $timeline[7].campaign_changed -eq 1 -and $timeline[7].file -like "$CampaignDirA/*") 'v7 live: switch back to campaign A'
-    Assert ($phase[0] -eq 'phase=strategy' -and $phase[1].Contains('seq=2')) 'v7 live: export after PHASE means strategy again'
-    Assert ((Get-Archived "$CampaignDirB/latest.txt").StartsWith('BEGIN|v=7|seq=3|')) 'v7 live: campaign B latest.txt kept when A exports'
+    Assert ($timeline.Count -eq 8 -and $timeline[7].campaign_changed -eq 1 -and $timeline[7].file -like "$CampaignDirA/*") 'campaigns live: switch back to campaign A'
+    Assert ($phase[0] -eq 'phase=strategy' -and $phase[1].Contains('seq=2')) 'campaigns live: export after PHASE means strategy again'
+    Assert ((Get-Archived "$CampaignDirB/latest.txt").StartsWith('BEGIN|v=10|seq=3|')) 'campaigns live: campaign B latest.txt kept when A exports'
 
     # 9. Rotation with a PHASE as the old log's last line. The new process restarts seq at 1,
     #    and its first export repeats the content of the previous one.
-    Invoke-Rotation 'watch-v7-live-tail.txt' 'Launch-backup-2026.12.17-11.00.00.log' 'watch-v7-live-3.txt'
+    Invoke-Rotation 'watch-campaign-live-tail.txt' 'Launch-backup-2026.12.17-11.00.00.log' 'watch-campaign-live-3.txt'
     Wait-TimelineCount 9
     $timeline = Get-Timeline
     $phase = Get-PhaseLines
-    Assert ($timeline.Count -eq 9 -and $timeline[8].seq -eq 1 -and $timeline[8].dup_of -eq $timeline[7].file) 'v7 rotation: new log export archived as duplicate'
-    Assert ($phase[0] -eq 'phase=strategy' -and $phase[1].StartsWith('PHASE|phase=tactical|seq=5|')) 'v7 rotation: old log PHASE seen, then strategy despite the lower seq'
+    Assert ($timeline.Count -eq 9 -and $timeline[8].seq -eq 1 -and $timeline[8].dup_of -eq $timeline[7].file) 'campaigns rotation: new log export archived as duplicate'
+    Assert ($phase[0] -eq 'phase=strategy' -and $phase[1].StartsWith('PHASE|phase=tactical|seq=5|')) 'campaigns rotation: old log PHASE seen, then strategy despite the lower seq'
     Stop-Watcher $watch
     $watch = $null
 
     # 10. Restart over everything: still nothing new, phase.txt unchanged.
     $phaseBefore = Get-Archived 'phase.txt'
     Invoke-WatcherOnce
-    Assert ((Get-Timeline).Count -eq 9 -and (Get-ArchivedFiles).Count -eq 7) 'v7 restart: no new files or timeline lines'
-    Assert ((Get-Archived 'phase.txt') -eq $phaseBefore) 'v7 restart: phase.txt unchanged'
+    Assert ((Get-Timeline).Count -eq 9 -and (Get-ArchivedFiles).Count -eq 7) 'campaigns restart: no new files or timeline lines'
+    Assert ((Get-Archived 'phase.txt') -eq $phaseBefore) 'campaigns restart: phase.txt unchanged'
 }
 finally {
     if ($null -ne $watch -and -not $watch.HasExited) { $watch.Kill() }

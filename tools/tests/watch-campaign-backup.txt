@@ -1,18 +1,18 @@
 Log: Log file open, 12/17/26 10:00:00
-Init: Synthetic Launch.log for Watch-XseExport tests, format v7, first game session
-[0005.00] XSE: XSE|BEGIN|v=7|seq=1|trigger=avenger_open|date=2035-06-01T08:00|history=4000|realtime=2|load=0|load_kind=unknown|rewind=0|campaign_changed=0|screen=UIFacilityGrid
+Init: Synthetic Launch.log for Watch-XseExport tests, first game session
+[0005.00] XSE: XSE|BEGIN|v=10|seq=1|trigger=avenger_open|date=2035-06-01T08:00|history=4000|realtime=2|load=0|load_kind=unknown|rewind=0|campaign_changed=0|screen=UIFacilityGrid
 [0005.00] XSE: XSE|CAMPAIGN|campaign=|status=missing
 [0005.00] XSE: XSE|ENCTEST|raw=?|esc=\u6D4B\u8BD5
 [0005.00] XSE: XSE|RESOURCES|supplies=50|intel=5
 [0005.01] XSE: XSE|END|seq=1|lines=5
-[0010.00] XSE: XSE|BEGIN|v=7|seq=2|trigger=avenger_open|date=2035-06-01T10:00|history=5000|realtime=7|load=1|load_kind=save|rewind=0|campaign_changed=1|screen=UIFacilityGrid
+[0010.00] XSE: XSE|BEGIN|v=10|seq=2|trigger=avenger_open|date=2035-06-01T10:00|history=5000|realtime=7|load=1|load_kind=save|rewind=0|campaign_changed=1|screen=UIFacilityGrid
 [0010.00] XSE: XSE|CAMPAIGN|campaign=12/01/2026 10:00:00|difficulty=\u8001\u5175|difficulty_n=1|tactical_difficulty_n=1|strategy_difficulty_n=1|game_length_n=3|ironman=0|tutorial=0|xpack_narrative=1|integrated_dlc=1|second_wave=|second_wave_t=|narrative_dlc_t=|required_dlc_t=
 [0010.00] XSE: XSE|ENCTEST|raw=?|esc=\u6D4B\u8BD5
 [0010.00] XSE: XSE|RESOURCES|supplies=300|intel=60
 [0010.00] XSE: XSE|SOLDIER|id=41|name=Test Delta|rank=Squaddie
 [0010.01] XSE: XSE|END|seq=2|lines=6
 [0011.00] XSE: XSE|SKIP|trigger=avenger_focus|reason=unchanged|load=1|history=5000
-[0015.00] XSE: XSE|BEGIN|v=7|seq=3|trigger=geoscape_open|date=2035-06-01T10:05|history=5004|realtime=12|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIStrategyMap
+[0015.00] XSE: XSE|BEGIN|v=10|seq=3|trigger=geoscape_open|date=2035-06-01T10:05|history=5004|realtime=12|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIStrategyMap
 [0015.00] XSE: XSE|CAMPAIGN|campaign=12/01/2026 10:00:00|difficulty=\u8001\u5175|difficulty_n=1|tactical_difficulty_n=1|strategy_difficulty_n=1|game_length_n=3|ironman=0|tutorial=0|xpack_narrative=1|integrated_dlc=1|second_wave=|second_wave_t=|narrative_dlc_t=|required_dlc_t=
 [0015.00] XSE: XSE|ENCTEST|raw=?|esc=\u6D4B\u8BD5
 [0015.00] XSE: XSE|RESOURCES|supplies=280|intel=60
@@ -20,13 +20,13 @@ Init: Synthetic Launch.log for Watch-XseExport tests, format v7, first game sess
 [0015.01] XSE: XSE|END|seq=3|lines=6
 [0020.00] XSE: XSE|PHASE|phase=tactical|seq=4|campaign=12/01/2026 10:00:00|date=2035-06-01T10:20|mission=Operation Test Lantern|mission_id=777
 Log: Tactical map loaded
-[0090.00] XSE: XSE|BEGIN|v=7|seq=5|trigger=avenger_open|date=2035-06-02T03:00|history=5100|realtime=87|load=2|load_kind=from_tactical|rewind=0|campaign_changed=0|screen=UIFacilityGrid
+[0090.00] XSE: XSE|BEGIN|v=10|seq=5|trigger=avenger_open|date=2035-06-02T03:00|history=5100|realtime=87|load=2|load_kind=from_tactical|rewind=0|campaign_changed=0|screen=UIFacilityGrid
 [0090.00] XSE: XSE|CAMPAIGN|campaign=12/01/2026 10:00:00|difficulty=\u8001\u5175|difficulty_n=1|tactical_difficulty_n=1|strategy_difficulty_n=1|game_length_n=3|ironman=0|tutorial=0|xpack_narrative=1|integrated_dlc=1|second_wave=|second_wave_t=|narrative_dlc_t=|required_dlc_t=
 [0090.00] XSE: XSE|ENCTEST|raw=?|esc=\u6D4B\u8BD5
 [0090.00] XSE: XSE|RESOURCES|supplies=260|intel=70
 [0090.00] XSE: XSE|SOLDIER|id=41|name=Test Delta|rank=Corporal
 [0090.01] XSE: XSE|END|seq=5|lines=6
-[0100.00] XSE: XSE|BEGIN|v=7|seq=6|trigger=avenger_open|date=2035-06-01T10:05|history=5004|realtime=97|load=3|load_kind=save|rewind=1|campaign_changed=0|screen=UIFacilityGrid
+[0100.00] XSE: XSE|BEGIN|v=10|seq=6|trigger=avenger_open|date=2035-06-01T10:05|history=5004|realtime=97|load=3|load_kind=save|rewind=1|campaign_changed=0|screen=UIFacilityGrid
 [0100.00] XSE: XSE|CAMPAIGN|campaign=12/01/2026 10:00:00|difficulty=\u8001\u5175|difficulty_n=1|tactical_difficulty_n=1|strategy_difficulty_n=1|game_length_n=3|ironman=0|tutorial=0|xpack_narrative=1|integrated_dlc=1|second_wave=|second_wave_t=|narrative_dlc_t=|required_dlc_t=
 [0100.00] XSE: XSE|ENCTEST|raw=?|esc=\u6D4B\u8BD5
 [0100.00] XSE: XSE|RESOURCES|supplies=280|intel=60

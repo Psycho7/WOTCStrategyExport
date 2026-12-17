@@ -10,7 +10,7 @@ import sys
 import unittest
 from unittest import mock
 
-from test_xse_query import TempLogs, body, export  # also puts tools/ on sys.path
+from test_xse_query import V, TempLogs, body, export  # also puts tools/ on sys.path
 
 HAVE_MCP = sys.version_info >= (3, 11) and importlib.util.find_spec("mcp") is not None
 
@@ -47,7 +47,7 @@ class McpTest(TempLogs):
         for r in (status, get, missing, soldier, one, explain):
             self.assertFalse(r.is_error)
             self.assertIsNone(r.structured_content)
-        self.assertIn("export: v=7 seq=9", status.content[0].text)
+        self.assertIn(f"export: v={V} seq=9", status.content[0].text)
         self.assertIn("# omitted: summary×1, R_DONE×1 (full=true to include)", get.content[0].text)
         self.assertIn("R_DONE|tech=D|tech_t=D1", missing.content[0].text)
         self.assertIn("S_ABILS|id=1|", soldier.content[0].text)

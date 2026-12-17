@@ -2,13 +2,13 @@
 <#
   Check the WOTCStrategyExport lines of a Launch.log against the field spec in
   XseExportSpec.json:
-    - BEGIN / END pairing (by the version's pairing field), END lines;
+    - BEGIN / END pairing (by the spec's pairing field), END lines;
     - record types, field names, required fields;
     - escaping (\uXXXX, \n, \\ only; no raw non-ASCII or '=' outside ENCTEST raw);
     - SECTION counts;
     - references between records (ids, room ids, ...).
-  Lines of other mods are ignored. Exports of a version the spec does not define
-  (v1 to v6, or no v at all) are skipped with a note and are not errors.
+  Lines of other mods are ignored. The spec is for one format version ("version"): an export
+  of another version (or with no v) is an error, and its lines are not checked.
 
   Usage:
     pwsh -File Test-XseExport.ps1                    # the game's Launch.log (Windows)
@@ -67,8 +67,8 @@ function ConvertTo-Variants($Raw, [string[]] $BaseRequired, [object[]] $BaseFiel
     return [pscustomobject]@{ Field = $Raw['field']; Cases = $cases; Allowed = (New-StringSet $allFields) }
 }
 
-# One version of the spec, with case-sensitive lookups.
-function ConvertTo-VersionSpec($Raw) {
+# The spec, with case-sensitive lookups.
+function ConvertTo-Spec($Raw) {
     $records = New-Dictionary
     foreach ($name in $Raw['records'].Keys) {
         $r = $Raw['records'][$name]
@@ -101,6 +101,7 @@ function ConvertTo-VersionSpec($Raw) {
     })
 
     return [pscustomobject]@{
+        Version   = [string]$Raw['version']
         PairField = $Raw['pairField']
         Records   = $records
         Sections  = $sections
@@ -351,22 +352,21 @@ function New-Block($BeginRec, [int] $Line) {
         Line      = $Line
         Version   = $version
         Trigger   = Get-Field $BeginRec 'trigger'
-        PairField = $null
-        PairValue = $null
+        PairField = $Spec.PairField
+        PairValue = Get-Field $BeginRec $Spec.PairField
         Status    = 'checked'
-        Spec      = $null
+        Spec      = $Spec
         XseLines  = 1
         Records   = [System.Collections.Generic.List[object]]::new()
         Errors    = [System.Collections.Generic.List[object]]::new()
     }
 
-    if ($null -eq $version -or -not $Versions.ContainsKey($version)) {
-        $block.Status = 'unsupported'
-        return $block
+    if ($version -cne $Spec.Version) {
+        $block.Status = 'other_version'
+        $label = ($null -eq $version) ? 'export without v' : "v$version export"
+        Add-Error $block.Errors $Line ("${label}: this checker reads only format v$($Spec.Version) " +
+            '(the mod in the game and the tools do not match); the export is not checked')
     }
-    $block.Spec = $Versions[$version]
-    $block.PairField = $block.Spec.PairField
-    $block.PairValue = Get-Field $BeginRec $block.PairField
     return $block
 }
 
@@ -381,28 +381,6 @@ function Format-BlockReport($Block) {
     }
 }
 
-# Version that applies to an XSE line outside any block: the previous export's,
-# else the next one's, else the newest in the spec.
-function Get-ContextVersion([int] $Line) {
-    $next = $null
-    $prev = $null
-    foreach ($b in $Begins) {
-        if ($b.Line -lt $Line) {
-            $prev = $b
-        }
-        elseif ($null -eq $next) {
-            $next = $b
-        }
-    }
-    if ($null -ne $prev) {
-        return $prev.Version
-    }
-    if ($null -ne $next) {
-        return $next.Version
-    }
-    return $LatestVersion
-}
-
 if (-not $LogPath) {
     # The game writes under the user's Documents folder, wherever it is redirected (OneDrive).
     $docs = [Environment]::GetFolderPath('MyDocuments')
@@ -414,12 +392,7 @@ if (-not $LogPath) {
 # .NET resolves relative paths against the process directory, not the current location.
 $LogPath = Convert-Path -LiteralPath $LogPath
 
-$specJson = Get-Content -LiteralPath $SpecPath -Raw | ConvertFrom-Json -AsHashtable
-$Versions = New-Dictionary
-foreach ($v in $specJson['versions'].Keys) {
-    $Versions[$v] = ConvertTo-VersionSpec $specJson['versions'][$v]
-}
-$LatestVersion = [string](@($Versions.Keys | ForEach-Object { [int]$_ }) | Measure-Object -Maximum).Maximum
+$Spec = ConvertTo-Spec (Get-Content -LiteralPath $SpecPath -Raw | ConvertFrom-Json -AsHashtable)
 
 # The game keeps Launch.log open: read with shared access. Latin-1 maps each byte to one
 # char, so any byte above 0x7E shows up as non-ASCII whatever the log's real encoding.
@@ -434,7 +407,6 @@ finally {
 $lines = $text -split "`r?`n"
 
 $xseLines = [System.Collections.Generic.List[object]]::new()
-$Begins = [System.Collections.Generic.List[object]]::new()
 for ($i = 0; $i -lt $lines.Length; $i++) {
     $m = [regex]::Match($lines[$i], $XseLinePattern)
     if (-not $m.Success) {
@@ -442,18 +414,15 @@ for ($i = 0; $i -lt $lines.Length; $i++) {
     }
     $rec = Read-XseRecord $m.Groups[1].Value
     $xseLines.Add([pscustomobject]@{ Line = $i + 1; Rec = $rec })
-    if ($rec.Record -ceq 'BEGIN') {
-        $Begins.Add([pscustomobject]@{ Line = $i + 1; Version = (Get-Field $rec 'v') })
-    }
 }
 
 "Checking $LogPath"
-"Spec: $SpecPath"
+"Spec: $SpecPath (format v$($Spec.Version))"
 
 $outsideErrors = [System.Collections.Generic.List[object]]::new()
 $totalErrors = 0
 $checkedCount = 0
-$skippedCount = 0
+$otherCount = 0
 $cur = $null
 
 foreach ($x in $xseLines) {
@@ -461,17 +430,17 @@ foreach ($x in $xseLines) {
     $line = $x.Line
 
     if ($rec.Record -ceq 'BEGIN') {
-        if ($null -ne $cur -and $cur.Status -ne 'unsupported') {
+        if ($null -ne $cur -and $cur.Status -ne 'other_version') {
             Add-Error $cur.Errors $cur.Line "BEGIN without END (next BEGIN at line $line)"
             Format-BlockReport $cur
             $totalErrors += $cur.Errors.Count
         }
 
         $cur = New-Block $rec $line
-        if ($cur.Status -eq 'unsupported') {
-            $label = ($null -eq $cur.Version) ? 'export without v' : "v$($cur.Version) export"
-            "NOTE line ${line}: ${label}: unsupported version, skipped"
-            $skippedCount++
+        if ($cur.Status -eq 'other_version') {
+            Format-BlockReport $cur
+            $totalErrors += $cur.Errors.Count
+            $otherCount++
             continue
         }
         $checkedCount++
@@ -485,14 +454,11 @@ foreach ($x in $xseLines) {
             Add-Error $outsideErrors $line 'END without BEGIN'
             continue
         }
-        $version = Get-ContextVersion $line
-        if ($null -ne $version -and $Versions.ContainsKey($version)) {
-            Test-XseRecord $Versions[$version] $rec 'outside' $line $outsideErrors
-        }
+        Test-XseRecord $Spec $rec 'outside' $line $outsideErrors
         continue
     }
 
-    if ($cur.Status -eq 'unsupported') {
+    if ($cur.Status -eq 'other_version') {
         if ($rec.Record -ceq 'END') {
             $cur = $null
         }
@@ -510,7 +476,7 @@ foreach ($x in $xseLines) {
     }
 }
 
-if ($null -ne $cur -and $cur.Status -ne 'unsupported') {
+if ($null -ne $cur -and $cur.Status -ne 'other_version') {
     Add-Error $cur.Errors $cur.Line 'BEGIN without END (end of file)'
     Format-BlockReport $cur
     $totalErrors += $cur.Errors.Count
@@ -524,8 +490,8 @@ if ($outsideErrors.Count -gt 0) {
     $totalErrors += $outsideErrors.Count
 }
 
-if ($checkedCount -eq 0 -and $skippedCount -eq 0) {
+if ($checkedCount -eq 0 -and $otherCount -eq 0) {
     'No XSE export found.'
 }
-"Summary: $checkedCount export(s) checked, $skippedCount skipped (unsupported version), $totalErrors error(s)"
+"Summary: $checkedCount export(s) checked, $otherCount of another format version (not checked), $totalErrors error(s)"
 exit (($totalErrors -gt 0) ? 1 : 0)

@@ -7,16 +7,17 @@
     pwsh -File Watch-XseExport.ps1 -Once                          # one pass, then exit
     pwsh -File Watch-XseExport.ps1 -LogDir <dir> -ArchiveDir <dir>
   Layout under ArchiveDir:
-    <campaign>-<sha1>/<date>_h<history>_l<load>_<hash>.txt   exports with a CAMPAIGN line (v7)
+    <campaign>-<sha1>/<date>_h<history>_l<load>_<hash>.txt   one export
     <campaign>-<sha1>/latest.txt          copy of the campaign's most recent export
-    unknown-campaign/                     v7+ exports whose CAMPAIGN line has an empty campaign
-    legacy/<date>_h<history>_<hash>.txt   exports without a CAMPAIGN line (format v1 to v6)
+    unknown-campaign/                     exports whose campaign is empty (or without a CAMPAIGN line)
     latest.txt                            copy of the most recent export
     phase.txt                             "phase=<p>" from the newest PHASE line, or
                                           "phase=strategy" once an export follows it;
                                           then the newest PHASE line itself
     timeline.jsonl                        one JSON line per export, duplicates included
     .watch/seen.txt                       blocks and PHASE lines already handled, so a rerun adds nothing
+  It reads only BEGIN, CAMPAIGN and PHASE fields and archives exports of any format version;
+  the reading tools (xse_query.py, Read-XseExport.ps1) accept only the current one.
 #>
 param(
     # The game writes under the user's Documents folder, wherever it is redirected (OneDrive).
@@ -35,7 +36,6 @@ $ArchiveDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromP
 $PollSeconds = 2
 $LiveLogName = 'Launch.log'
 $BackupLogFilter = 'Launch-backup-*.log'
-$LegacyDirName = 'legacy'
 $UnknownCampaignDirName = 'unknown-campaign'
 $LatestName = 'latest.txt'
 $PhaseName = 'phase.txt'
@@ -199,14 +199,11 @@ function Save-Block($Block) {
         }
     }
 
-    # Exports without a CAMPAIGN line (format v1 to v6) all go to one folder.
-    $campaign = $null
-    $dirName = $LegacyDirName
+    $campaign = ''
     if ($null -ne $campaignBody) {
-        $fields = ConvertFrom-XseRecord $campaignBody
-        $campaign = Decode-Xse $fields['campaign']
-        $dirName = Get-CampaignDirName $campaign
+        $campaign = [string](Decode-Xse (ConvertFrom-XseRecord $campaignBody)['campaign'])
     }
+    $dirName = Get-CampaignDirName $campaign
 
     $hash = (Get-Sha1Hex ($bodies.GetRange(1, $bodies.Count - 2) -join "`n")).Substring(0, $HashLength)
     $decoded = [System.Text.StringBuilder]::new()
@@ -231,8 +228,7 @@ function Save-Block($Block) {
         $record.dup_of = $ByHash[$hash]
     }
     else {
-        $load = if ($begin.ContainsKey('load')) { "_l$($begin['load'])" } else { '' }
-        $name = '{0}_h{1}{2}_{3}.txt' -f ($begin['date'] -replace ':', '-'), $begin['history'], $load, $hash
+        $name = '{0}_h{1}_l{2}_{3}.txt' -f ($begin['date'] -replace ':', '-'), $begin['history'], $begin['load'], $hash
         $dir = Join-Path $ArchiveDir $dirName
         New-Item -ItemType Directory -Force $dir | Out-Null
         Write-FileAtomic (Join-Path $dir $name) $text
@@ -247,8 +243,7 @@ function Save-Block($Block) {
     if ($record.file) { Write-Host "saved  $($record.file)" } else { Write-Host "dup of $($record.dup_of)" }
 
     # A reader holding latest.txt open can make the replace fail; the next export rewrites it.
-    $latestPaths = @(Join-Path $ArchiveDir $LatestName)
-    if ($null -ne $campaign) { $latestPaths += Join-Path $ArchiveDir $dirName $LatestName }
+    $latestPaths = @((Join-Path $ArchiveDir $LatestName), (Join-Path $ArchiveDir $dirName $LatestName))
     foreach ($path in $latestPaths) {
         try { Write-FileAtomic $path $text }
         catch { Write-Warning "$path not updated: $_" }

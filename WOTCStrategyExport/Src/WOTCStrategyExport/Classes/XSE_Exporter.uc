@@ -719,6 +719,14 @@ function ExportRoom(XComGameState_HeadquartersXCom XComHQ, XComGameState_Headqua
 	local bool bMeetsReq;
 
 	Facility = Room.GetFacility();
+	// While a facility is being built it is not on the room yet: it is the focus of the room's
+	// BuildFacility project, as in UIFacilityGrid_FacilityOverlay.GetFacility.
+	if (Facility == none && Room.UnderConstruction)
+	{
+		Proj = FindRoomProject(XComHQ, Room, class'XComGameState_HeadquartersProjectBuildFacility');
+		if (Proj != none)
+			Facility = XComGameState_FacilityXCom(`XCOMHISTORY.GetGameStateForObjectID(Proj.ProjectFocus.ObjectID));
+	}
 	FT = (Facility != none) ? Facility.GetMyTemplate() : none;
 	Feature = Room.GetSpecialFeature();
 
@@ -746,7 +754,7 @@ function ExportRoom(XComGameState_HeadquartersXCom XComHQ, XComGameState_Headqua
 		S $= "|facility=" $ Esc(FT != none ? FT.DisplayName : "");
 		S $= "|facility_t=" $ Facility.GetMyTemplateName();
 		S $= "|power=" $ Facility.GetPowerOutput();
-		if (Facility.UpkeepCost > 0)
+		if (Facility.UpkeepCost > 0 && !Room.UnderConstruction)   // the facility list shows no upkeep while building
 			S $= "|upkeep=" $ Facility.UpkeepCost;
 		if (RoomState == "core" || RoomState == "facility")
 			S $= "|queue=" $ Esc(Facility.GetQueueMessage());
@@ -797,7 +805,7 @@ function ExportRoom(XComGameState_HeadquartersXCom XComHQ, XComGameState_Headqua
 	if (Facility != none && !Room.UnderConstruction)
 		ExportStaffSlots(Room, Facility.StaffSlots, "facility", FT != none && FT.bHideStaffSlots);
 	else if (Room.BuildSlots.Length > 0 && (Room.UnderConstruction || Room.ClearingRoom || RoomState == "feature"))
-		ExportStaffSlots(Room, Room.BuildSlots, "build", false);
+		ExportStaffSlots(Room, Room.BuildSlots, "build", false, Room.UnderConstruction ? 1 : 0);   // construction uses only the first slot (UIRoomStaffContainer)
 
 	if (Facility != none && (RoomState == "core" || RoomState == "facility"))
 		ExportFacilityUpgrades(XComHQ, Room, Facility);
@@ -897,14 +905,14 @@ static function int EstimateClearHours(XComGameState_HeadquartersXCom XComHQ, XC
 	return (Work > 0) ? (Points / Work) : -1;
 }
 
-function ExportStaffSlots(XComGameState_HeadquartersRoom Room, array<StateObjectReference> SlotRefs, string Kind, bool bFacilityHidesSlots)
+function ExportStaffSlots(XComGameState_HeadquartersRoom Room, array<StateObjectReference> SlotRefs, string Kind, bool bFacilityHidesSlots, optional int MaxSlots)
 {
 	local XComGameState_StaffSlot Slot;
 	local XComGameState_Unit Unit;
 	local string S, SlotType;
 	local int i;
 
-	for (i = 0; i < SlotRefs.Length; i++)
+	for (i = 0; i < SlotRefs.Length && (MaxSlots == 0 || i < MaxSlots); i++)
 	{
 		Slot = XComGameState_StaffSlot(`XCOMHISTORY.GetGameStateForObjectID(SlotRefs[i].ObjectID));
 		if (Slot == none || Slot.GetMyTemplate() == none || Slot.IsHidden())
@@ -2073,16 +2081,21 @@ function ExportStaff(XComGameState_HeadquartersXCom XComHQ)
 // "|upgrades=..|upgrades_t=.." for a weapon with attachments, "" otherwise.
 static function string GetUpgradeFields(XComGameState_Item Item)
 {
-	local array<X2WeaponUpgradeTemplate> Upgrades;
+	local array<name> UpgradeNames;
+	local name UpgradeName;
+	local X2ItemTemplateManager ItemMgr;
 	local X2WeaponUpgradeTemplate Upgrade;
 	local string UpNames, UpTemplates;
 
-	Upgrades = Item.GetMyWeaponUpgradeTemplates();
-	if (Upgrades.Length == 0)
+	// Not GetMyWeaponUpgradeTemplates: it caches the templates on the item state.
+	UpgradeNames = Item.GetMyWeaponUpgradeTemplateNames();
+	if (UpgradeNames.Length == 0)
 		return "";
 
-	foreach Upgrades(Upgrade)
+	ItemMgr = class'X2ItemTemplateManager'.static.GetItemTemplateManager();
+	foreach UpgradeNames(UpgradeName)
 	{
+		Upgrade = X2WeaponUpgradeTemplate(ItemMgr.FindItemTemplate(UpgradeName));
 		if (Upgrade == none)
 			continue;
 		UpNames $= (UpNames == "" ? "" : ",") $ Esc(Upgrade.GetItemFriendlyName());

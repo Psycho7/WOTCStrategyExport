@@ -30,6 +30,7 @@
   - 类型：`feat`（新的导出内容）、`fix`（修正导出错误）、`docs`（只改文档）、`refactor`（不改输出的代码调整）、`build`（构建和启动脚本）、`chore`（其他杂项）。
   - 范围：`exporter`、`listener`、`scripts`、`docs` 等。
   - 输出格式有不兼容的变化（字段改名、删除或含义改变）时，在类型后加 `!`，如 `feat(exporter)!: ...`，并在正文写明变化。
+- 什么时候升 `XSE_FORMAT_VERSION`：版本号说明一份导出按哪套规则写，读取方据此选规则：`Test-XseExport.ps1` 和查询工具按它选 `XseExportSpec.json` 里的那一版，归档里不同版本的导出也靠它区分。它还能暴露游戏里装的 mod 和仓库里的脚本对不上（比如改了格式却忘了重新编译）。所以只要 `XseExportSpec.json` 要跟着改，也就是增删了记录或字段、或字段含义变了，就升版本。只把输出改成符合 FORMAT.md 的修复（比如在建设施原来错导成空房）不升，在 PR 里写明即可。
 
 ### CI
 
@@ -85,6 +86,7 @@ War of the Chosen SDK 装好后不能直接命令行编译，需要先改三处�
 | 要跨读档、跨换地图保留的状态（导出序号、load 计数、去重记录） | listener 和其他对象的实例变量能不能跨读档保留，源码里看不出来。状态放在 DLCInfo 类的类默认值上，只在它自己的 static 函数里用 `default.X = ...` 修改。运行时给 `default.X` 赋值只能用于 config 变量（`Engine\Classes\GameInfo.uc` 的注释说非 config 变量会编译报错），所以声明成 `var config`，但绝不调用 `SaveConfig` / `StaticSaveConfig`，也不加 ini 条目。只存 int、string 和它们的数组，不存 Actor、界面或游戏状态的引用。写法还没编译验证，见"还没验证的情况" |
 | Launch.log 里中文变成乱码 | Launch.log 只能写 ASCII。所有显示名都转成 `\uXXXX`，由 `Read-XseExport.ps1` 解码，不要改回直接输出中文 |
 | 散兵、圣殿骑士的左手武器显示名是 `Error! WristBladeLeft_MG has no FriendlyName!` | 外观用的副手物品没有本地化名。`CleanItemName()` 把这种名字置空，只保留模板名 |
+| 正在建造的房间导成了 `state=empty` | 设施建好之前没有挂到房间上（`Room.GetFacility()` 为空），而是房间的建造项目（`XComGameState_HeadquartersProjectBuildFacility`）的 `ProjectFocus`。照原版 `UIFacilityGrid_FacilityOverlay.GetFacility` 从项目取 |
 
 ## 不能调用的游戏函数
 
@@ -96,6 +98,7 @@ War of the Chosen SDK 装好后不能直接命令行编译，需要先改三处�
 | `GetResearchHours`、`GetItemBuildTime` | 用 `CreateChangeState` 建一个临时项目算时间，用完清理但不提交 | 按原版公式自己算。如果其他 mod 改了公式会有偏差，所以验证时要对照界面上的天数 |
 | `Room.GetLootString`、`Room.GetEstimatedClearHours`、`XComHQ.GetFacilityBuildEstimateString` | 建临时游戏状态 | 战利品直接读 `Room.Loot.LootToBeCreated` 计数；时间自己算 |
 | `Room.GetUpgradeProject` | 会访问可能为 none 的项目字段 | 不调用 |
+| `Item.GetMyWeaponUpgradeTemplates()` | 把查到的配件模板缓存在物品对象上（`m_arrWeaponUpgradeTemplates`） | 用 `GetMyWeaponUpgradeTemplateNames()` 取名字，自己用 `FindItemTemplate` 查模板 |
 | `CovertAction.CanActionBeDisplayed()` | 对主线和"需要可用"类行动会调用奖励模板的 `IsRewardAvailableFn`；工程师、科学家奖励的这个函数在人员多时会 `Roll()` | 自己重写这个判断，只调用 7 个已确认只读的原版检查；mod 加的奖励检查跳过并标 `availability_unchecked=1` |
 | `StrategyCard.CanBeRemoved()` | 建临时游戏状态 | 不导出这一项 |
 | `UpdateSelectedMissionData`、`CacheSelectedMissionData` | 影子室的敌人信息在玩家打开任务界面时才生成，会掷随机数并提交游戏状态 | 只读游戏已经缓存的数据，没有缓存时输出 `status=not_cached` |

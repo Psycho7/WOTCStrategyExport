@@ -100,15 +100,17 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 | `CAMPAIGN` | 战役的开局设置，每次导出都有，紧跟 `BEGIN`。字段见下文"战役和时间线"。取不到战役设置时只有 `campaign=`（空）和 `status=missing` |
 | `ENCTEST` | 编码自检：`raw` 是原文，故意不转义，用来检查 Launch.log 的编码，读取方看到乱码是正常的；`esc` 是同一个字符串转义后的结果。字符串取第一个士兵的兵种名；没有士兵、或第一个士兵没有兵种时，两个都为空 |
 | `SECTION` | `name`、`count`（这一段实际输出的计入行数，见下文"段和计数"）。试验场没建、或取不到外星总部时另有 `status`，`count=0`；其他段没有内容时只有 `count=0` |
-| `RESOURCES` | supplies、monthly_supplies（顶部栏显示的月收入，取得到抵抗总部时才有）、intel、alloys、elerium、elerium_cores、ability_points、scientists、engineers、contacts 当前/上限（研究抵抗通讯后才有）、power 已用/产出、power_state |
-| `INV` | 仓库物品：item、item_t、qty（未改装的无限物品为 `inf`）、cat（ItemCat）、weapon_cat（武器才有）、tier、`infinite=1`、`modified=1`，改装过并装了配件的另有 upgrades、upgrades_t。筛选规则和仓库界面一样（HideInInventory、HideIfResearched、HideIfPurchased）；无限物品仓库界面不显示，但这里会导出 |
-| `SOLDIER` | id、name、nick、rank/rank_n、class/class_t、char_t、status/status_n/status_unit（界面上显示的状态）、hq_status、mental/mental_t、will 当前/上限、hp 当前/上限、aim、mob、def、dodge、hack、psi、in_squad（在 XCOM 总部的小队名单里。编队界面之外，它表示"上一次出击的小队里还能出任务的人"，见下文"战役和时间线"） |
+| `RESOURCES` | supplies、monthly_supplies（顶部栏显示的月收入，取得到抵抗总部时才有）、intel、alloys、elerium、elerium_cores、ability_points、scientists、engineers、contacts 当前/上限（研究抵抗通讯后才有）、power 已用/产出、power_state；以下 4 个是 0/1：modular_weapons（研究了模块化武器，军械库的"武器改装"能用）、reuse_upgrades（替换下的武器配件回到仓库，不再销毁）、reuse_pcs（拆下的芯片回到仓库，不再销毁；芯片槽已满也能进芯片界面替换）、can_cure_traits（建了高级作战中心，负面特质可以靠完美任务自然痊愈）。后三个界面不直接显示：前两个由突破科研决定（`R_DONE` 里能看到），只在替换时不再弹"会被销毁"的确认框 |
+| `INV` | 仓库物品：item、item_t、qty（未改装的无限物品为 `inf`）、cat（ItemCat）、weapon_cat（武器才有）、tier、`infinite=1`、`modified=1`，改装过并装了配件的另有 upgrades、upgrades_t。能装配件的武器另有 upg_slots（配件槽总数）和 upg_used（已装配件数），界面不显示：仓库里的武器要装到士兵身上才看得到，数值就是装上后改装界面显示的。筛选规则和仓库界面一样（HideInInventory、HideIfResearched、HideIfPurchased）；无限物品仓库界面不显示，但这里会导出 |
+| `SOLDIER` | id、name、nick、rank/rank_n、class/class_t、char_t、status/status_n/status_unit（界面上显示的状态）、hq_status、mental/mental_t、will 当前/上限、hp 当前/上限、aim、mob、def、dodge、hack、psi、in_squad（在 XCOM 总部的小队名单里。编队界面之外，它表示"上一次出击的小队里还能出任务的人"，见下文"战役和时间线"）、util_slots（通用物品格数，0 时军械库不显示这一栏，如死神）、util_used（已占的通用物品格，不算不占格的物品，如骇客手环）、`grenade_slot=1`、`ammo_slot=1`、`heavy_slot=1`（有手雷、弹药、重武器槽）、pcs_slots（芯片格数，在"神经芯片植入"界面里；已装的芯片是 `slot=eInvSlot_CombatSim` 的 `S_ITEM`） |
 | `S_BOND` | 当前羁绊：id（士兵）、mate、mate_id、level |
 | `S_BOND_AVAIL` | 可以建立的羁绊：id（士兵）、mate、mate_id、next_level。游戏只在一对士兵中的一方记"可以结羁绊"，所以通常只有其中一人有这一行，另一人身上没有反向的记录；要知道某个士兵能和谁结羁绊，两个方向都要找（`id` 或 `mate_id` 是他） |
 | `S_ABIL` | 已获得的技能：id（士兵）、abil、abil_t |
-| `S_ITEM` | 已装备物品：id（士兵）、slot、item、item_t（外观用的副手物品 `item` 为空）；装了配件的另有 upgrades、upgrades_t |
+| `S_TRAIT` | 性格特质：id（士兵）、trait、trait_t、desc、`positive=1`（正面特质；原版不会给）。军械库特质列表里的全部条目。新兵（rank_n=0）的特质列表界面不显示。负面特质另有 perfect_missions（带着这个特质完成的完美任务数，用于自然痊愈，界面不显示） |
+| `S_TRAIT_PENDING` | 整条界面不显示：任务中满足了条件、还没获得的特质，任务后获得负面特质时先从这些里抽。id（士兵）、trait、trait_t、desc、`positive=1` |
+| `S_ITEM` | 已装备物品：id（士兵）、slot、item、item_t（外观用的副手物品 `item` 为空）；能装配件的武器另有 upg_slots（配件槽总数）、upg_used（已装配件数，可能大于 upg_slots，多出的在界面上是锁住的）；装了配件的另有 upgrades、upgrades_t |
 | `STAFF` | 工程师或科学家：id、name、type、char_t、skill、status（`available` / `busy`，和员工槽下拉列表的判断相同）+ status_text（界面上的文字）、location 和 slot_t（分配了员工槽时才有）、room_id（对应 `ROOM`，能找到房间时才有），沈和泰根标 `head=1`（他们不在人员列表里，也不能指派，忽略其 status），`injured=1` |
-| `MISSION` | 只导出地球仪上可见的任务（`Available`）：id、source、source_t、mission、mission_t、op、region、region_t、difficulty（文字）、reward、can_launch（任务界面上能点"执行任务"：没有被锁定，也满足任务来源和情境的出击条件）；任务界面显示"任务已锁定"时另有 `locked=1`；会过期的另有 expires_h，有不能出击的原因时另有 launch_block，有军衔限制时另有 rank_limit，限定人数时另有 max_soldiers |
+| `MISSION` | 只导出地球仪上可见的任务（`Available`）：id、source、source_t、mission、mission_t、op、region、region_t、difficulty（文字）、reward、can_launch（任务界面上能点"执行任务"：没有被锁定，也满足任务来源和情境的出击条件）；任务界面显示"任务已锁定"时另有 `locked=1`；会过期的另有 expires_h，有不能出击的原因时另有 launch_block，有军衔限制时另有 rank_limit，限定人数时另有 max_soldiers；squad_max（出击人数上限。界面不显示：进编队界面才看得到，编队界面最多画 6 个格子；任务来源隐藏情境时，减员情境也会反映在这里） |
 | `M_REWARD` | id（任务）、reward、reward_t |
 | `M_SITREP` | id（任务）、sitrep、sitrep_t、negative、desc。任务来源隐藏情境时，任务有情境就只输出一行 id + `hidden=1` |
 | `M_DARKEVENT` | 可反制的黑暗事件：id（任务）、hidden（0/1）、de、de_t、pre（游击任务界面上的黑暗事件文字）；不隐藏的另有 summary。隐藏的：`hidden=1`、`de_t=HIDDEN`，de 为界面上的秘密标题 |
@@ -129,6 +131,7 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 | `R_STAFF` | 员工槽：room_id、kind（`facility` / `build` = 挖掘或建造槽；建造中只用第一个，只输出它）、slot、type（engineer/scientist/soldier/other）、slot_t、`locked=1` / `empty=1` / unit、unit_id、`ghost=1`、skill（非士兵）、bonus（界面文字）。设施隐藏员工槽时 `ui_hidden=1`（界面不显示这些槽，这里照样导出） |
 | `R_UPGRADE` | 设施升级：room_id、status（`installed` / `building` / `available`）、upgrade、upgrade_t；建造中的另有时间字段（没有进度时 `paused=1`）；可建的另有费用字段、power、has_power、upkeep、`already_installed=1`、can_build、req、时间字段、summary |
 | `FAC_BUILD` | 建造设施列表中的一项：facility、facility_t、费用字段、power、has_power、upkeep、staff_req + has_staffing、can_build、req、时间字段（按未分配建造人员估算）、priority、unique、summary。电力检查按普通房间算：建在电力线圈房间里的设施不耗电 |
+| `GTS_UNLOCK` | 游击战术学院界面里的一项，按模板顺序，不按界面的排序：unlock、unlock_t、`purchased=1`；没买的另有费用字段、can_buy（满足要求且买得起）、req；只适用于某些兵种的另有 classes_t（兵种模板名，逗号分隔）；summary。抵抗命令卡给的同类解锁不在这里 |
 | `RES_NETWORK` | contacts（已用/上限，和联系容量检查的算法相同：正在联系的地区算已用）、contact_researched、outpost_researched、`instant_contacts=1`、`free_contact=1` |
 | `CONTINENT` | continent_id、continent、continent_t；地图显示大陆信息后（研究了无线电中继且有一个地区已解锁）另有：res_level（x/上限）、relays（x/上限）、bonus / bonus_t / bonus_summary（大陆加成卡，有卡时才有）、bonus_active。否则 `hidden=1` |
 | `REGION` | region_id、region、region_t、continent_id、level（`locked` / `unlocked` / `contact` / `outpost`）、`res_hq=1`、linked（相邻地区的 region_id）。`unlocked` 及以上另有：supply（地图上显示的月收入）、chosen / chosen_t（控制该地区的天选者，只在地图显示时输出）、scan（正在进行的 `contact` / `outpost`）+ scan_hours / scan_days，以及地图上提供的下一步：`next=contact` 或 `next=outpost`，带费用字段、next_days（`最少-最多`，0 = 瞬间）、supply_after；联系另有 has_capacity（抵抗通讯容量是否足够） |
@@ -155,13 +158,14 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 |---|---|---|---|
 | resources | `RESOURCES`（总是 1） | | |
 | inventory | `INV` | | |
-| soldiers | `SOLDIER` | `S_BOND`、`S_BOND_AVAIL`、`S_ABIL`、`S_ITEM` | |
+| soldiers | `SOLDIER` | `S_BOND`、`S_BOND_AVAIL`、`S_ABIL`、`S_TRAIT`、`S_TRAIT_PENDING`、`S_ITEM` | |
 | staff | `STAFF` | | |
 | missions | `MISSION` | `M_REWARD`、`M_SITREP`、`M_DARKEVENT`、`M_CHOSEN`、`M_ENEMIES` | |
 | research | `R_AVAIL` + `R_DONE` | `RESEARCH`、`R_PROJECT` | |
 | proving_ground | `PG_QUEUE` + `PG_AVAIL` | `PG` | 试验场没建：`no_facility` |
 | build_items | `BUILD` | `ENGINEERING`、`BUILD_QUEUE` | |
 | facilities | `ROOM` | `AVENGER`、`R_STAFF`、`R_UPGRADE`、`FAC_BUILD` | |
+| gts | `GTS_UNLOCK` | | 游击战术学院没建：`no_facility` |
 | resistance | `CONTINENT` + `REGION` + `FACTION` | `RES_NETWORK`、`R_ORDER`、`R_HAND` | |
 | covert_actions | `COVERT` | `CA_STAFF`、`CA_COST` | |
 | threats | `DARK_EVENT` + `CHOSEN` | `AVATAR`、`DOOM_SOURCE`、`CHOSEN_TRAIT` | 取不到外星总部：`no_alien_hq` |
@@ -336,6 +340,16 @@ Claude 桌面应用：在 `claude_desktop_config.json` 的 `mcpServers` 里加�
 - 隐秘行动和抵抗命令：不调用 `XComGameState_CovertAction.CanActionBeDisplayed()`，因为它可能调用的工程师、科学家奖励检查会掷随机数。导出器自己重写了这个判断，只调用 7 个已确认只读的原版奖励检查（势力影响力、揭示 / 解锁要塞、取消天选者行动、减少化身进度、寻找势力 ×2）。也不调用 `StrategyCard.CanBeRemoved()`（会建临时游戏状态）。隐秘行动风险只导出界面上显示的等级文字，从不导出预先掷好的结果或具体概率。
 - 设施：不调用 `Room.GetLootString`、`Room.GetEstimatedClearHours` 和 `XComHQ.GetFacilityBuildEstimateString`（都会建临时游戏状态）；战利品和时间根据房间里存的数值重新计算。
 - 从不调用 `XComHQ.GetAvailableTechsForResearch()`：科研树耗尽时它会随机抽一个突破科研并提交游戏状态。导出器复刻了它的筛选逻辑，但去掉了这个分支。
+
+## v7 → v8 变更
+
+- `BEGIN`：`v=8`。
+- `RESOURCES`：新增 modular_weapons、reuse_upgrades、reuse_pcs、can_cure_traits。
+- `SOLDIER`：新增 util_slots、util_used、pcs_slots，以及 `grenade_slot=1`、`ammo_slot=1`、`heavy_slot=1`。
+- 新记录 `S_TRAIT`、`S_TRAIT_PENDING`：士兵的性格特质和待定特质，在 soldiers 段，不计入 count。
+- `S_ITEM`、`INV`：能装配件的武器新增 upg_slots、upg_used。`INV` 改为对所有武器输出这两项，不只是改装过的。
+- `MISSION`：新增 squad_max。
+- 新段 gts（在 facilities 之后）和新记录 `GTS_UNLOCK`。
 
 ## v6 → v7 变更
 

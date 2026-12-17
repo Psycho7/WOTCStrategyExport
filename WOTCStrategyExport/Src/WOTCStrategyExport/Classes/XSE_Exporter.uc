@@ -13,7 +13,7 @@
 //---------------------------------------------------------------------------------------
 class XSE_Exporter extends Object;
 
-const XSE_FORMAT_VERSION = 7;
+const XSE_FORMAT_VERSION = 8;
 
 var int LineCount;
 var int Seq;
@@ -87,6 +87,7 @@ function bool DoExport(string Trigger)
 	ExportProvingGround(XComHQ);
 	ExportBuildItems(XComHQ);
 	ExportFacilities(XComHQ);
+	ExportGTS(XComHQ);
 	ExportResistance(XComHQ);
 	ExportCovertActions(XComHQ);
 	ExportThreats(XComHQ);
@@ -1111,6 +1112,58 @@ static function int EstimateFacilityBuildHours(XComGameState_HeadquartersXCom XC
 }
 
 //---------------------------------------------------------------------------------------
+// Guerrilla Tactics School: the unlocks UIOfficerTrainingSchool lists (the GTS facility
+// template's SoldierUnlockTemplates), in template order rather than the screen's sort.
+//---------------------------------------------------------------------------------------
+function ExportGTS(XComGameState_HeadquartersXCom XComHQ)
+{
+	local X2StrategyElementTemplateManager StratMgr;
+	local X2FacilityTemplate GTS;
+	local X2SoldierUnlockTemplate Unlock;
+	local array<X2SoldierUnlockTemplate> Unlocks;
+	local name UnlockName;
+	local string S;
+
+	StratMgr = class'X2StrategyElementTemplateManager'.static.GetStrategyElementTemplateManager();
+	GTS = X2FacilityTemplate(StratMgr.FindStrategyElementTemplate('OfficerTrainingSchool'));
+	if (GTS == none || !XComHQ.HasFacilityByName('OfficerTrainingSchool'))
+	{
+		Emit("SECTION|name=gts|count=0|status=no_facility");
+		return;
+	}
+
+	foreach GTS.SoldierUnlockTemplates(UnlockName)
+	{
+		Unlock = X2SoldierUnlockTemplate(StratMgr.FindStrategyElementTemplate(UnlockName));
+		if (Unlock != none)
+			Unlocks.AddItem(Unlock);
+	}
+
+	Emit("SECTION|name=gts|count=" $ Unlocks.Length);
+
+	foreach Unlocks(Unlock)
+	{
+		S = "GTS_UNLOCK|unlock=" $ Esc(Unlock.GetDisplayName());
+		S $= "|unlock_t=" $ Unlock.DataName;
+		// Purchased rows show no cost or requirements on the screen
+		if (XComHQ.HasSoldierUnlockTemplate(Unlock.DataName))
+		{
+			S $= "|purchased=1";
+		}
+		else
+		{
+			S $= CostFields(XComHQ, Unlock.Cost, XComHQ.OTSUnlockScalars, XComHQ.GTSPercentDiscount);
+			S $= "|can_buy=" $ (XComHQ.MeetsRequirmentsAndCanAffordCost(Unlock.Requirements, Unlock.Cost, XComHQ.OTSUnlockScalars, XComHQ.GTSPercentDiscount) ? "1" : "0");
+			S $= "|req=" $ Esc(class'UIUtilities_Strategy'.static.GetStrategyReqString(Unlock.Requirements));
+		}
+		if (!Unlock.bAllClasses && Unlock.AllowedClasses.Length > 0)
+			S $= "|classes_t=" $ JoinNames(Unlock.AllowedClasses);
+		S $= "|summary=" $ Esc(Unlock.GetSummary());
+		Emit(S);
+	}
+}
+
+//---------------------------------------------------------------------------------------
 // Shared field builders
 //---------------------------------------------------------------------------------------
 
@@ -1842,6 +1895,11 @@ function ExportResources(XComGameState_HeadquartersXCom XComHQ)
 		S $= "|contacts=" $ XComHQ.GetCurrentResContacts() $ "/" $ XComHQ.GetPossibleResContacts();
 	S $= "|power=" $ XComHQ.GetPowerConsumed() $ "/" $ XComHQ.GetPowerProduced();
 	S $= "|power_state=" $ GetEnum(Enum'EPowerState', XComHQ.PowerState);
+	// HQ-wide flags set by research and facilities, read as plain fields
+	S $= "|modular_weapons=" $ (XComHQ.bModularWeapons ? "1" : "0");
+	S $= "|reuse_upgrades=" $ (XComHQ.bReuseUpgrades ? "1" : "0");
+	S $= "|reuse_pcs=" $ (XComHQ.bReusePCS ? "1" : "0");
+	S $= "|can_cure_traits=" $ (XComHQ.bCanCureNegativeTraits ? "1" : "0");
 	Emit(S);
 }
 
@@ -1888,7 +1946,8 @@ function ExportInventory(XComGameState_HeadquartersXCom XComHQ)
 		if (bInfinite)
 			S $= "|infinite=1";
 		if (Item.HasBeenModified())
-			S $= "|modified=1" $ GetUpgradeFields(Item);
+			S $= "|modified=1";
+		S $= GetUpgradeFields(XComHQ, Item);
 		Emit(S);
 	}
 }
@@ -1913,6 +1972,7 @@ function ExportSoldiers(XComGameState_HeadquartersXCom XComHQ)
 function ExportSoldier(XComGameState_HeadquartersXCom XComHQ, XComGameState_Unit Unit)
 {
 	local X2SoldierClassTemplate ClassTemplate;
+	local array<XComGameState_Item> UtilityItems;
 	local string S, Status, TimeLabel, TimeValue, ClassName;
 	local name ClassTemplateName;
 	local int Rank;
@@ -1949,11 +2009,24 @@ function ExportSoldier(XComGameState_HeadquartersXCom XComHQ, XComGameState_Unit
 	// XComHQ.Squad itself, not the native IsUnitInSquad: after the after-action screen that one
 	// still reported a wounded soldier whom RemoveInvalidSoldiersFromSquad had taken out of Squad.
 	S $= "|in_squad=" $ (XComHQ.Squad.Find('ObjectID', Unit.ObjectID) != INDEX_NONE ? "1" : "0");
+	// Loadout slots as UIArmory_Loadout draws them. Items of size 0 (the XPad) sit in the
+	// utility slot but take no space, so they are not counted as used.
+	UtilityItems = Unit.GetAllItemsInSlot(eInvSlot_Utility, , , true);
+	S $= "|util_slots=" $ int(Unit.GetCurrentStat(eStat_UtilityItems));
+	S $= "|util_used=" $ UtilityItems.Length;
+	if (Unit.HasGrenadePocket())
+		S $= "|grenade_slot=1";
+	if (Unit.HasAmmoPocket())
+		S $= "|ammo_slot=1";
+	if (Unit.HasHeavyWeapon())
+		S $= "|heavy_slot=1";
+	S $= "|pcs_slots=" $ int(Unit.GetCurrentStat(eStat_CombatSims));
 	Emit(S);
 
 	ExportSoldierBonds(Unit);
 	ExportSoldierAbilities(Unit);
-	ExportSoldierItems(Unit);
+	ExportSoldierTraits(Unit);
+	ExportSoldierItems(XComHQ, Unit);
 }
 
 function ExportSoldierBonds(XComGameState_Unit Unit)
@@ -1999,7 +2072,56 @@ function ExportSoldierAbilities(XComGameState_Unit Unit)
 	}
 }
 
-function ExportSoldierItems(XComGameState_Unit Unit)
+// AcquiredTraits as the armory trait list shows them (UIUtilities_Strategy
+// .PopulateAbilitySummary_Traits), then PendingTraits that are not acquired yet
+// (S_TRAIT_PENDING).
+function ExportSoldierTraits(XComGameState_Unit Unit)
+{
+	local X2EventListenerTemplateManager TraitMgr;
+	local X2TraitTemplate Trait;
+	local array<name> Pending;
+	local name TraitName;
+	local string S;
+	local int i;
+
+	TraitMgr = class'X2EventListenerTemplateManager'.static.GetEventListenerTemplateManager();
+
+	foreach Unit.AcquiredTraits(TraitName)
+	{
+		Trait = X2TraitTemplate(TraitMgr.FindEventListenerTemplate(TraitName));
+		if (Trait == none)
+			continue;
+		S = "S_TRAIT|id=" $ Unit.ObjectID;
+		S $= "|trait=" $ Esc(Trait.TraitFriendlyName);
+		S $= "|trait_t=" $ TraitName;
+		if (Trait.bPositiveTrait)
+			S $= "|positive=1";
+		i = Unit.NegativeTraits.Find('TraitName', TraitName);
+		if (i != INDEX_NONE)
+			S $= "|perfect_missions=" $ Unit.NegativeTraits[i].PerfectMissionsCompleted;
+		S $= "|desc=" $ Esc(Trait.TraitDescription);
+		Emit(S);
+	}
+
+	// RollForNegativeTrait draws from these first. The game never clears the list.
+	foreach Unit.PendingTraits(TraitName)
+	{
+		if (Unit.AcquiredTraits.Find(TraitName) != INDEX_NONE || Pending.Find(TraitName) != INDEX_NONE)
+			continue;
+		Pending.AddItem(TraitName);
+		Trait = X2TraitTemplate(TraitMgr.FindEventListenerTemplate(TraitName));
+		if (Trait == none)
+			continue;
+		// A record of its own, so a reader that drops spoilers drops the whole line
+		Emit("S_TRAIT_PENDING|id=" $ Unit.ObjectID
+			$ "|trait=" $ Esc(Trait.TraitFriendlyName)
+			$ "|trait_t=" $ TraitName
+			$ (Trait.bPositiveTrait ? "|positive=1" : "")
+			$ "|desc=" $ Esc(Trait.TraitDescription));
+	}
+}
+
+function ExportSoldierItems(XComGameState_HeadquartersXCom XComHQ, XComGameState_Unit Unit)
 {
 	local array<XComGameState_Item> Items;
 	local XComGameState_Item Item;
@@ -2018,7 +2140,7 @@ function ExportSoldierItems(XComGameState_Unit Unit)
 		S $= "|slot=" $ GetEnum(Enum'EInventorySlot', Item.InventorySlot);
 		S $= "|item=" $ Esc(CleanItemName(ItemTemplate.GetItemFriendlyName(Item.ObjectID)));
 		S $= "|item_t=" $ ItemTemplate.DataName;
-		S $= GetUpgradeFields(Item);
+		S $= GetUpgradeFields(XComHQ, Item);
 		Emit(S);
 	}
 }
@@ -2078,19 +2200,36 @@ function ExportStaff(XComGameState_HeadquartersXCom XComHQ)
 	}
 }
 
-// "|upgrades=..|upgrades_t=.." for a weapon with attachments, "" otherwise.
-static function string GetUpgradeFields(XComGameState_Item Item)
+// "|upg_slots=..|upg_used=.." for a weapon that can take attachments, then
+// "|upgrades=..|upgrades_t=.." if it has any. "" for other items.
+static function string GetUpgradeFields(XComGameState_HeadquartersXCom XComHQ, XComGameState_Item Item)
 {
 	local array<name> UpgradeNames;
 	local name UpgradeName;
 	local X2ItemTemplateManager ItemMgr;
+	local X2WeaponTemplate WeaponTemplate;
 	local X2WeaponUpgradeTemplate Upgrade;
-	local string UpNames, UpTemplates;
+	local string S, UpNames, UpTemplates;
+	local int Slots;
 
 	// Not GetMyWeaponUpgradeTemplates: it caches the templates on the item state.
 	UpgradeNames = Item.GetMyWeaponUpgradeTemplateNames();
+
+	// UIArmory_WeaponUpgrade.UpdateSlots. The two bonus slots only count for a weapon with
+	// base slots (UIUtilities_Strategy.GetWeaponUpgradeAvailability).
+	WeaponTemplate = X2WeaponTemplate(Item.GetMyTemplate());
+	if (WeaponTemplate != none && WeaponTemplate.NumUpgradeSlots > 0)
+	{
+		Slots = WeaponTemplate.NumUpgradeSlots;
+		if (XComHQ.bExtraWeaponUpgrade)
+			Slots++;
+		if (XComHQ.ExtraUpgradeWeaponCats.Find(WeaponTemplate.WeaponCat) != INDEX_NONE)
+			Slots++;
+		S = "|upg_slots=" $ Slots $ "|upg_used=" $ UpgradeNames.Length;
+	}
+
 	if (UpgradeNames.Length == 0)
-		return "";
+		return S;
 
 	ItemMgr = class'X2ItemTemplateManager'.static.GetItemTemplateManager();
 	foreach UpgradeNames(UpgradeName)
@@ -2101,7 +2240,7 @@ static function string GetUpgradeFields(XComGameState_Item Item)
 		UpNames $= (UpNames == "" ? "" : ",") $ Esc(Upgrade.GetItemFriendlyName());
 		UpTemplates $= (UpTemplates == "" ? "" : ",") $ Upgrade.DataName;
 	}
-	return "|upgrades=" $ UpNames $ "|upgrades_t=" $ UpTemplates;
+	return S $ "|upgrades=" $ UpNames $ "|upgrades_t=" $ UpTemplates;
 }
 
 // Cosmetic off-hand items (e.g. WristBladeLeft_MG) have no localized name.
@@ -2168,6 +2307,8 @@ function ExportMission(XComGameState_HeadquartersXCom XComHQ, XComGameState_Miss
 		S $= "|rank_limit=" $ MinRank $ "-" $ MaxRank;
 	if (Mission.GeneratedMission.Mission.MaxSoldiers > 0)
 		S $= "|max_soldiers=" $ Mission.GeneratedMission.Mission.MaxSoldiers;
+	// The squad size UISquadSelect uses (read-only: HQ fields and the mission's sitreps)
+	S $= "|squad_max=" $ class'X2StrategyGameRulesetDataStructures'.static.GetMaxSoldiersAllowedOnMission(Mission);
 	Emit(S);
 
 	ExportMissionRewards(Mission);

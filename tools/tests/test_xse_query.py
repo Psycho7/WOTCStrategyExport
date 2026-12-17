@@ -461,5 +461,97 @@ class UsabilityTest(TempLogs):
         self.assertEqual([h for h in dict.fromkeys(headings) if headings.count(h) > 1], [])
 
 
+def roster_export(seq=1):
+    """A v9 export on the squad select screen: a selected mission and soldiers for the roster."""
+    body = [
+        BEGIN.format(seq=seq, screen="UISquadSelect").replace("v=7", "v=9") + "|selected_mission=67",
+        "SECTION|name=resources|count=1",
+        "RESOURCES|supplies=100|intel=5",
+        "SECTION|name=soldiers|count=4",
+        "SOLDIER|id=30|name=Cat|nick=|rank=R2|rank_n=2|class=C|class_t=Ranger|status=OK|status_n=|status_unit="
+        "|mental=M|will=40/50|comint=G|ap_hidden=7|pcs_slots=1",
+        "S_ITEM|id=30|slot=eInvSlot_PrimaryWeapon|item=Gun|item_t=AssaultRifle_MG|upg_slots=2|upg_used=1",
+        "S_ITEM|id=30|slot=eInvSlot_CombatSim|item=Chip|item_t=CommonPCSSpeed",
+        "S_ITEM|id=30|slot=eInvSlot_Armor|item=Vest|item_t=KevlarArmor",
+        "SOLDIER|id=4|name=Dan|nick=D|rank=R4|rank_n=4|class=C|class_t=Sharpshooter|status=Hurt|status_n=3"
+        "|status_unit=d|mental=M|will=20/40|comint=S|ap=9|pcs_slots=1",
+        "S_BOND|id=4|mate_id=5|mate=Eve|level=2",
+        "SOLDIER|id=5|name=Eve|nick=|rank=R2|rank_n=2|class=C|class_t=Grenadier|status=OK|status_n=|status_unit="
+        "|mental=M|will=45/45|comint=S|ap=1|pcs_slots=1",
+        "SOLDIER|id=6|name=Fay|nick=|rank=R0|rank_n=0|class=C|class_t=Rookie|status=OK|status_n=|status_unit="
+        "|mental=M|will=33/33|comint=S|ap=0|pcs_slots=0",
+        "SECTION|name=missions|count=2",
+        "MISSION|id=67|source=S|source_t=MissionSource_SupplyRaid|mission=Raid|mission_t=M|op=Op Dust"
+        "|region=East Asia|region_t=R|difficulty=Hard|reward=r|can_launch=1",
+        "MISSION|id=68|source=S|source_t=MissionSource_GuerillaOp|mission=Ops|mission_t=M|op=Op Rain"
+        "|region=West|region_t=R2|difficulty=Easy|reward=r|can_launch=1",
+        "SECTION|name=build_items|count=2",
+        "BUILD|tab=weapon|item=Gauss|item_t=SniperRifle_MG_Schematic|can_build=1",
+        "BUILD|tab=misc|item=Medkit|item_t=Medikit|can_build=1",
+    ]
+    body.append(f"END|seq={seq}|lines={len(body) + 1}")
+    return body
+
+
+class IssuesTest(TempLogs):
+    """xse-issues.md: selected_mission, ids per section, explain S_ABILS, the roster."""
+
+    def setUp(self):
+        super().setUp()
+        self.path = self.launch(*roster_export())
+
+    def test_selected_mission(self):
+        status = xq.status_text(self.path)
+        self.assertIn(" selected_mission=67\n", status)
+        self.assertIn("selected_mission: id=67 mission=Raid op=Op Dust source_t=MissionSource_SupplyRaid "
+                      "region=East Asia difficulty=Hard", status)
+        out = xq.get_text(["missions"], log_path=self.path).splitlines()
+        self.assertTrue(out[0].endswith("trigger=avenger_open selected_mission=67"))
+        self.assertEqual(out[2], "# selected_mission=67: the mission the player is looking at "
+                                 "(BEGIN, FORMAT.md selected_mission)")
+        self.assertNotIn("selected_mission", xq.status_text(self.launch(*export())))
+
+    def test_ids_per_section(self):
+        out = xq.get_text(["resources", "build_items"], log_path=self.path,
+                          ids=["build_items:SniperRifle_MG_Schematic"])
+        self.assertIn("RESOURCES|supplies=100|intel=5", out)   # no id applies: the whole section
+        self.assertIn("SniperRifle_MG_Schematic", out)
+        self.assertNotIn("Medikit", out)
+        self.assertIn("# picked by id: 1 of the 2 records in this section", out)
+        plain = xq.get_text(["resources", "build_items"], log_path=self.path, ids=["SniperRifle_MG_Schematic"])
+        self.assertNotIn("RESOURCES|", plain)   # a plain id still applies to every section
+        none = xq.get_text(["build_items"], log_path=self.path, ids=["build_items:Nope"])
+        self.assertIn("has the id or template name build_items:Nope", none)
+        # a colon in front of a word that is not a section is part of the id
+        self.assertIn("has the id or template name nope:X", xq.get_text(["build_items"], log_path=self.path,
+                                                                         ids=["nope:X"]))
+
+    def test_explain_s_abils(self):
+        out = xq.explain_text(["S_ABILS"])
+        self.assertTrue(out.startswith("# S_ABILS is built by the query tools from S_ABIL"))
+        self.assertIn("| `S_ABIL` |", out)
+        self.assertNotIn("nothing in FORMAT.md", xq.explain_text(["S_ABILS.abil_t"]))
+
+    def test_roster(self):
+        out = xq.roster_text(top=2, log_path=self.path)
+        lines = body(out)
+        self.assertEqual([l.split("|", 2)[:2] for l in lines], [
+            ["ROSTER_MAIN", "id=4"], ["ROSTER_MAIN", "id=5"], ["ROSTER_REST", "id=30"], ["ROSTER_REST", "id=6"]])
+        self.assertIn("|bond_id=5|bond=Eve|bond_level=2", lines[0])
+        self.assertIn("|status=Hurt|status_n=3|status_unit=d|", lines[0])
+        self.assertEqual(lines[2], "ROSTER_REST|id=30|name=Cat|rank=R2|rank_n=2|class=C|class_t=Ranger|comint=G"
+                                   "|will=40/50|status=OK|mental=M")
+        self.assertIn("# roster: 4 soldiers by rank (highest first), then id; the first 2 are ROSTER_MAIN", out)
+        main = body(xq.roster_text(top=3, log_path=self.path, visibility="all"))[2]
+        self.assertEqual(main, "ROSTER_MAIN|id=30|name=Cat|rank=R2|rank_n=2|class=C|class_t=Ranger|status=OK"
+                               "|mental=M|will=40/50|comint=G|ap_hidden=7|pcs_slots=1|pcs=Chip|pcs_t=CommonPCSSpeed"
+                               "|weapon=Gun|weapon_t=AssaultRifle_MG|upg=1/2|armor_item=Vest|armor_item_t=KevlarArmor")
+        player = xq.roster_text(top=3, log_path=self.path)
+        self.assertNotIn("ap_hidden", player)
+        self.assertNotIn("spoiler", player)
+        self.assertIn("# spoilers (the player cannot know these in the game): SOLDIER.ap_hidden",
+                      xq.roster_text(top=3, log_path=self.path, visibility="all"))
+
+
 if __name__ == "__main__":
     unittest.main()

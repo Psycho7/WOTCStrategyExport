@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["mcp>=2,<3"]
 # ///
-"""Local stdio MCP server for WOTCStrategyExport: the status / get / soldier / explain commands of xse_query.py.
+"""Local stdio MCP server for WOTCStrategyExport: the status / get / soldier / roster / explain commands of xse_query.py.
 
 Run with uv, which installs the dependency on first use:
     uv run tools/xse_mcp.py
@@ -75,7 +75,11 @@ def get(
                                                        "sub-record with it as a template name (e.g. "
                                                        "M_CHOSEN chosen_t under a MISSION; sub-record id "
                                                        "fields do not count), each with all its "
-                                                       "sub-records, shown whole")] = None,
+                                                       "sub-records, shown whole. Plain ids apply to "
+                                                       "every section asked for; 'SECTION:ID' (e.g. "
+                                                       "'build_items:SniperRifle_MG_Schematic') only to "
+                                                       "that section. A section no id applies to is "
+                                                       "returned whole")] = None,
 ) -> str:
     """Sections of the latest export. Each record is followed by its sub-records; a soldier's
     abilities are merged into one S_ABILS line. The last lines say what was omitted and which
@@ -95,6 +99,22 @@ def soldier(
     first lines say how the name was matched; when several soldiers match, only a list of them is
     returned, to ask again by id."""
     return _run(xq.soldier_text, who=who, visibility=visibility)
+
+
+@mcp.tool(structured_output=False, annotations=READ_ONLY)
+def roster(
+    top: Annotated[int, Field(description="How many soldiers, in roster order, are the main force "
+                                          "(ROSTER_MAIN); the rest are ROSTER_REST", ge=0)] = 20,
+    visibility: Annotated[Literal["player", "all"],
+                          Field(description="player (default): only what the player can know. all: "
+                                            "also spoilers, named in the last lines")] = "player",
+) -> str:
+    """The soldiers in the barracks, one line each, by rank (highest first), then id. The first
+    `top` get the fields for planning the main force (status and recovery days, will, combat
+    intelligence, AP, chips, primary weapon and its upgrade slots, armor, bond); the rest only
+    rank, class, combat intelligence, will and status. Facts only. explain ROSTER_MAIN for the
+    fields."""
+    return _run(xq.roster_text, top=top, visibility=visibility)
 
 
 @mcp.tool(structured_output=False, annotations=READ_ONLY)

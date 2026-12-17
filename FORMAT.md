@@ -299,13 +299,14 @@ pwsh -File tools\Read-XseExport.ps1 -Raw              # 不解码 \uXXXX
 
 ## 查询工具
 
-`xse_query.py` 还有三个命令，只看最新的一份完整导出，按需要返回其中一部分；`explain` 返回本文的相应部分。`xse_mcp.py` 把这四个命令做成本地 MCP 服务器的四个工具，返回的文本完全相同。找日志和退回备份日志的规则同上一节。
+`xse_query.py` 还有几个命令，只看最新的一份完整导出，按需要返回其中一部分或按规则整理出的结果；`explain` 返回本文的相应部分。`xse_mcp.py` 把 `read` 以外的命令做成本地 MCP 服务器的同名工具，返回的文本完全相同。找日志和退回备份日志的规则同上一节。
 
 ```
 python tools/xse_query.py status                      # 最新导出是哪一份，之后日志里又记了什么
 python tools/xse_query.py get <段名>... [--full] [--id <id>]... # 按段取；段名见"段和计数"，all = 全部
                                                       # read、get、soldier 都可以加 --visibility all|spoiler
 python tools/xse_query.py soldier <id|名字|绰号|squad> # 一个士兵（或小队里的每个士兵）合在一起
+python tools/xse_query.py roster [--top 20]           # 主力名单：一人一行，按军衔排序，见下文"主力名单"
 python tools/xse_query.py explain <名字>...           # 本文对记录（SOLDIER）、字段（M_ENEMIES.cached_fl 或字段名）、小节标题的说明
 uv run tools/xse_mcp.py                               # MCP 服务器（stdio），uv 第一次运行时自动安装依赖
 ```
@@ -324,6 +325,7 @@ after_export: none
 
 - `old_process=1`：读的是备份日志，这时第一行是上一节的 `#` 说明行。
 - `export`：最新导出的 `BEGIN` 字段，`campaign` 取自 `CAMPAIGN`。
+- `selected_mission`：`BEGIN` 有 `selected_mission` 时（停在任务界面或编队界面），下一行给出这个任务的 id、mission、op、source_t、region、difficulty（取自同一份导出的 `MISSION`）。
 - `real_time`：本机时间。`exported` 是导出写进日志的时间，由日志第一行 `Log file open` 的时间加上 `BEGIN` 行开头的秒数算出，可能差一两秒；日志里没有这两样时不输出。`log_written` 是日志文件最后写入的时间。
 - 导出的格式版本比 `XseExportSpec.json` 里最新的旧时，另有一行 `#`，列出新版本多出的记录和字段（按 spec 的版本差异算出），这时要部署新版 mod 再导出一次。`get` 在每段的 `SECTION` 行后、`soldier` 在匹配说明后也有这一行，只列和这一段或士兵有关的；段是新版本才有的，"not in this export" 后面会写明原因。
 - `after_export`：这份导出之后，日志里最后一条 `SKIP` 或 `PHASE`，已解码。读备份日志时，当前 `Launch.log` 里的记录更晚，优先取它的。下一行 `#` 是说明：`PHASE` 表示已经进了战术层，导出已经过时；`not_on_trigger_screen` 表示玩家停在不导出的界面上，可能改了东西；`unchanged` 表示那一刻 history 序号没变。
@@ -332,12 +334,12 @@ after_export: none
 
 ### get 和 soldier 的输出
 
-- 第一行是 `# export v=… seq=… load=… date=… screen=… trigger=…`，说明这份切片出自哪一份导出，没有的字段不写。读备份日志时，前面还有上一节的 `#` 说明行。
+- 第一行是 `# export v=… seq=… load=… date=… screen=… trigger=… selected_mission=…`，说明这份切片出自哪一份导出，没有的字段不写。读备份日志时，前面还有上一节的 `#` 说明行。`get missions` 在有 `selected_mission` 时，`SECTION` 行后另有一行 `# selected_mission=…`。
 - 每段先输出它的 `SECTION` 行，再输出记录。记录保持导出里的顺序，子记录紧跟在所属的主记录后面。哪些是子记录，由 `XseExportSpec.json` 的 `refs` 推出：不计入 count、而且指向本段一种计入 count 的记录（如 `S_ITEM.id` → `SOLDIER.id`，`R_STAFF.room_id` → `ROOM.room_id`）。找不到所属主记录的子记录留在原处。
 - `soldier` 还返回挂在别的士兵下、但另一方是这个士兵的 `S_COHESION`（`mate_id` 是他），放在他的记录最后；`soldier squad` 里两人都在时只返回一次。
-- 士兵的技能合成一行 `S_ABILS|id=<士兵>|abil=<显示名,…>|abil_t=<模板名,…>`，两个列表顺序一致，放在这个士兵的 `SOLDIER` 之后。显示名里的英文逗号写成 `,`。这一行是查询工具生成的，导出里没有。
+- 士兵的技能合成一行 `S_ABILS|id=<士兵>|abil=<显示名,…>|abil_t=<模板名,…>`，两个列表顺序一致，放在这个士兵的 `SOLDIER` 之后。显示名里的英文逗号写成 `,`。这一行是查询工具生成的，导出里没有；`explain S_ABILS` 返回 `S_ABIL` 的说明。
 - 字段值已解码，只有三种字符保留转义，以免一条记录被拆开：`\` 写成 `\\`，`|` 写成 `|`，换行和其他控制字符写成 `\n` 或 `\uXXXX`。`read` 命令不受影响，仍和 `Read-XseExport.ps1` 一样全部解码。
-- `get --id`（MCP 工具 `ids`）：按主记录和它的子记录成组匹配，匹配的组整组返回，不省略任何东西。主记录的 id 字段（`id`、`*_id`）或模板名（`*_t`）是这个值，或者某条子记录的模板名（`*_t`）是这个值，这一组就匹配；例如 `Chosen_Warlock` 只出现在 `MISSION` 下的 `M_CHOSEN` 里，按它能查到这个任务。子记录的 id 字段不参与匹配：它们是所属主记录的 id 或指向别的记录（如 `S_BOND.mate_id`），参与的话，按士兵 1 查会把和 1 结成羁绊的士兵也查出来。`SECTION` 行照常输出，`count` 仍是全段的；紧接着有一行 `# picked by id: 1 of the 10 records in this section`，两个数是筛选后和筛选前的组数。用 `all` 时，没有匹配记录的段不输出；都没找到时有一行说明。
+- `get --id`（MCP 工具 `ids`）：按主记录和它的子记录成组匹配，匹配的组整组返回，不省略任何东西。主记录的 id 字段（`id`、`*_id`）或模板名（`*_t`）是这个值，或者某条子记录的模板名（`*_t`）是这个值，这一组就匹配；例如 `Chosen_Warlock` 只出现在 `MISSION` 下的 `M_CHOSEN` 里，按它能查到这个任务。子记录的 id 字段不参与匹配：它们是所属主记录的 id 或指向别的记录（如 `S_BOND.mate_id`），参与的话，按士兵 1 查会把和 1 结成羁绊的士兵也查出来。`SECTION` 行照常输出，`count` 仍是全段的；紧接着有一行 `# picked by id: 1 of the 10 records in this section`，两个数是筛选后和筛选前的组数。用 `all` 时，没有匹配记录的段不输出；都没找到时有一行说明。写成 `段名:id`（如 `build_items:SniperRifle_MG_Schematic`）时只在这一段里筛选；不加段名的 id 对所有段生效。没有任何 id 作用于的段整段返回，所以 `get resources build_items --id build_items:X` 返回全部 resources 和筛选后的 build_items。
 - `get` 默认省略（`soldier` 全部返回）：`summary`、`desc` 字段，`infinite=1` 的 `INV`，`R_DONE`。省略了东西时，末尾有一行 `# omitted: summary×20, R_DONE×35 (--full to include)`。命令行用 `--full` 取回，MCP 工具用 `full=true`。
 - 返回的记录里出现了界面不显示的字段时，末尾有一行 `# not shown in the game UI …`，列出这些字段（`记录.字段`）。哪些字段算界面不显示，由 `XseExportSpec.json` 里各记录的 `uiHidden` 决定，和本文标"界面不显示"的字段一致；只表示可能和界面不同，具体差别看本文。剧透不列在这一行，见下面的 visibility。
 - 结果为空时有说明，不返回空文本：段名写错时列出全部段名；导出里没有这一段时说明；段里没有记录时说明（`SECTION` 行的 `status` 照常输出）；`soldier` 找不到人时说明。
@@ -356,6 +358,20 @@ after_export: none
 `read` 去掉剧透记录后，`END` 的 `lines` 会比实际输出的行数多。
 
 这只是读取方的选择，不是隔离：日志里什么都有，读取方随时可以改用 `all`。
+
+### 主力名单
+
+`roster`（MCP 工具 `roster`）把兵营里的士兵排成一人一行的精简名单，只给事实，不判断谁值得培养。
+
+- 排序：`rank_n` 从高到低；军衔相同时按 `id` 从小到大（大致是入队先后）。导出里没有经验值；任务数和击杀数界面上有，但对战略规划没有用，没有导出。
+- 前 `top` 名（默认 20，够两三支小队轮换）是主力，输出 `ROSTER_MAIN`；其余输出 `ROSTER_REST`。战略概览里的"主力"用同一条规则。
+- 参数 `visibility` 只有 `player`（默认）和 `all`，含义同上：先按 visibility 去掉剧透，再生成名单，所以 `player` 时连 `ap_hidden` 也不会出现。用到界面不显示或剧透的字段时，末尾照样有说明行。
+- 字段都取自同一份导出的 `SOLDIER`、`S_ITEM`、`S_BOND`，含义和原记录相同；原记录里没有的字段不输出。
+
+| 记录 | 含义 |
+|---|---|
+| `ROSTER_MAIN` | 主力一人一行：id、name、nick、rank、rank_n、class、class_t、status、status_n、status_unit（恢复天数等，同 `SOLDIER`）、mental、will（当前/上限）、comint、ap（或 ap_hidden，剧透）、pcs_slots、pcs / pcs_t（已装的芯片，`S_ITEM` 的 `slot=eInvSlot_CombatSim`，逗号分隔；没装时没有这两项）、weapon / weapon_t（主武器）、upg（主武器配件 已装/槽数，`S_ITEM` 的 upg_used/upg_slots）、armor_item / armor_item_t（护甲，和 `SOLDIER` 的 armor 属性不同）、bond_id / bond / bond_level（当前羁绊，`S_BOND`） |
+| `ROSTER_REST` | 主力以外的士兵：id、name、nick、rank、rank_n、class、class_t、comint、will、status、status_n、status_unit、mental |
 
 ### 注册 MCP 服务器
 

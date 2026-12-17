@@ -42,7 +42,7 @@ class McpTest(TempLogs):
             ("get", {"sections": ["all"], "ids": ["2"]}),
             ("explain", {"names": ["M_ENEMIES.cached_fl"]}),
         ])
-        self.assertEqual(sorted(tools), ["explain", "get", "soldier", "status"])
+        self.assertEqual(sorted(tools), ["explain", "get", "roster", "soldier", "status"])
         self.assertTrue(all(t.annotations.read_only_hint for t in tools.values()))
         for r in (status, get, missing, soldier, one, explain):
             self.assertFalse(r.is_error)

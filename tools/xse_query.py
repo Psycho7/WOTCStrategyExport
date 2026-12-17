@@ -333,7 +333,7 @@ def _footer(marks):
                if hidden else []))
 
 
-def _latest(log_path, keys=("v", "seq", "export", "load", "date", "screen", "trigger")):
+def _latest(log_path, keys=("v", "seq", "export", "load", "date", "screen", "trigger", "selected_mission")):
     """The latest export and the lines that start get / soldier output."""
     log = locate(log_path)
     ex = parse_export(log.blocks[-1])
@@ -381,12 +381,28 @@ def _real_time_line(log):
     return "real_time: " + " ".join(parts) + f" now={now:%Y-%m-%d %H:%M}"
 
 
+def _selected_mission_line(ex):
+    """The MISSION that BEGIN's selected_mission names, as one line (none when there is none)."""
+    mid = ex.begin.value("selected_mission")
+    if not mid:
+        return []
+    m = next((r for r in ex.sections.get("missions", (None, []))[1]
+              if r.type == "MISSION" and r.value("id") == mid), None)
+    if m is None:
+        return [f"selected_mission: id={mid} (no MISSION with this id in the export)"]
+    return ["selected_mission: " + " ".join(f"{k}={query_value(m.get(k))}" for k in
+                                            ("id", "mission", "op", "source_t", "region", "difficulty")
+                                            if m.get(k) is not None)]
+
+
 def status_text(log_path=None) -> str:
     log, ex, _ = _latest(log_path)
     out = [log.note] if log.note else []
     out.append(f"source={log.path.name} old_process={int(bool(log.note))}")
-    keys = ("v", "seq", "export", "load", "load_kind", "date", "screen", "trigger", "rewind", "history")
+    keys = ("v", "seq", "export", "load", "load_kind", "date", "screen", "trigger", "rewind", "history",
+            "selected_mission")
     out.append("export: " + " ".join(f"{k}={ex.begin.value(k)}" for k in keys if ex.begin.get(k) is not None))
+    out += _selected_mission_line(ex)
     out.append(_real_time_line(log))
     out += _gap_note(ex)
     campaign = next((r for r in ex.head if r.type == "CAMPAIGN"), None)
@@ -436,6 +452,19 @@ def _matches(group, ids):
             or any(has(r, lambda k: k.endswith("_t")) for r in kids))
 
 
+def _parse_ids(ids, sections):
+    """ids for every section, and ids for one section ("build_items:X" -> {"build_items": {"X"}})."""
+    every, scoped = set(), {}
+    for raw in ids or []:
+        i = str(raw).strip()
+        sec, sep, rest = i.partition(":")
+        if sep and sec in sections and rest.strip():
+            scoped.setdefault(sec, set()).add(rest.strip())
+        elif i:
+            every.add(i)
+    return every, scoped
+
+
 def get_text(sections, full=False, log_path=None, full_hint="--full", visibility="player", ids=None) -> str:
     _, ex, out = _latest(log_path)
     v, newest, _ = version_gap(ex)
@@ -444,10 +473,12 @@ def get_text(sections, full=False, log_path=None, full_hint="--full", visibility
     wanted = list(dict.fromkeys(n for s in sections for n in (known if s == "all" else [s])))
     if not wanted:
         return "\n".join(out + ["# no section asked for; sections: " + ", ".join(known)]) + "\n"
-    ids = {str(i).strip() for i in ids or [] if str(i).strip()}
-    full = full or visibility == "spoiler" or bool(ids)   # spoilers and picked records are few: show them whole
+    every, scoped = _parse_ids(ids, known)
+    any_ids = bool(every or scoped)
+    full = full or visibility == "spoiler" or any_ids   # spoilers and picked records are few: show them whole
     omitted, marks, no_match, found = Counter(), ({}, {}), [], False
     for name in wanted:
+        ids = every | scoped.get(name, set())   # no id for this section: the whole section
         if name not in known and name not in ex.sections:
             out.append(f"# unknown section '{name}'; sections: " + ", ".join(known))
             continue
@@ -469,6 +500,9 @@ def get_text(sections, full=False, log_path=None, full_hint="--full", visibility
         if ids:   # count= on the SECTION line is still the whole section's
             out.append(f"# picked by id: {len(groups)} of the {total} record{'s' if total != 1 else ''} "
                        "in this section")
+        if name == "missions" and ex.begin.get("selected_mission") is not None:
+            out.append(f"# selected_mission={ex.begin.value('selected_mission')}: the mission the player is "
+                       "looking at (BEGIN, FORMAT.md selected_mission)")
         out += _gap_note(ex, section_types(newest_spec, name), " to this section")
         n = 0
         for main, kids in groups:
@@ -483,9 +517,10 @@ def get_text(sections, full=False, log_path=None, full_hint="--full", visibility
         elif n == 0:
             out.append(f"# no spoilers in section '{name}'" if visibility == "spoiler"
                        else f"# every record of section '{name}' was omitted")
-    if ids and (no_match or not found):
+    if any_ids and (no_match or not found):
         where = f"section {', '.join(no_match)}" if no_match else "any section asked for"
-        out.append(f"# no record in {where} has the id or template name {', '.join(sorted(ids))} "
+        asked = sorted(every | {f"{s}:{i}" for s, v in scoped.items() for i in v})
+        out.append(f"# no record in {where} has the id or template name {', '.join(asked)} "
                    "(a main record matches by an id field, id or *_id, e.g. MISSION id, ROOM room_id, "
                    "or by a template name, *_t; a sub-record only by a template name, e.g. M_CHOSEN "
                    "chosen_t; the whole group is returned)")
@@ -522,6 +557,7 @@ def _find_soldiers(groups, key, out):
 
 
 _LIST_FIELDS = ("id", "name", "nick", "rank", "class", "status")
+QUERY_ALIASES = {"S_ABILS": "S_ABIL"}   # query-tool record -> the exported record it merges
 FORMAT_PATH = SPEC_PATH.parent.parent / "FORMAT.md"
 
 
@@ -603,7 +639,13 @@ def explain_text(names) -> str:
     for name in (n.strip() for n in names):
         if not name:
             continue
-        exact = [i for i, h in enumerate(headings) if h.casefold() == name.casefold()]
+        rec, dot, rest = name.partition(".")
+        if rec.upper() in QUERY_ALIASES:   # a record the query tools build from an exported one
+            real = QUERY_ALIASES[rec.upper()]
+            out.append(f"# {rec.upper()} is built by the query tools from {real} (FORMAT.md, get 和 soldier 的输出); "
+                       f"what FORMAT.md says about {real}:")
+            name = real + dot + rest
+        exact =[i for i, h in enumerate(headings) if h.casefold() == name.casefold()]
         if exact:
             out += [_section_text(sections, i) for i in exact]
             continue
@@ -668,6 +710,144 @@ def soldier_text(who, log_path=None, visibility="player") -> str:
     return "\n".join(out + _footer(marks)) + "\n"
 
 
+class Visible:
+    """Field values of records after the visibility filter, noting the spoiler and uiHidden fields
+    that are actually used (for the footer). Derived tools (roster, briefing) read records only
+    through this, so with visibility=player they cannot see a spoiler at all."""
+
+    def __init__(self, ex, visibility):
+        self.ex, self.visibility, self.marks = ex, visibility, ({}, {})
+
+    def fields(self, r):
+        """{field: decoded value} of r as visibility allows, or None when r is left out."""
+        drop = visible_drop(self.ex.spec, r, "all" if self.visibility == "all" else "player")
+        if drop is None:
+            return None
+        return _VisibleFields(self, r, {k: decode(v) for k, v in r.fields if v is not None and k not in drop})
+
+    def note(self, rtype, key):
+        rule = self.ex.spec["records"].get(rtype, {})
+        if rule.get("spoilerRecord") or key in rule.get("spoiler", ()):
+            self.marks[0][rtype if rule.get("spoilerRecord") else f"{rtype}.{key}"] = None
+        elif key in rule.get("uiHidden", ()):
+            self.marks[1][f"{rtype}.{key}"] = None
+
+
+class _VisibleFields(dict):
+    def __init__(self, vis, r, values):
+        super().__init__(values)
+        self.vis, self.type = vis, r.type
+
+    def use(self, key, default=""):
+        """The value, noting it in the footer marks when it is a spoiler or not shown in the UI."""
+        if key in self:
+            self.vis.note(self.type, key)
+            return self[key]
+        return default
+
+
+def _int(s, default=0):
+    try:
+        return int(str(s).split("/")[0])
+    except ValueError:
+        return default
+
+
+def soldier_groups(ex):
+    """(SOLDIER, sub-records) of the soldiers section; [] when the export has none."""
+    if "soldiers" not in ex.sections:
+        return []
+    return [g for g in group_section(ex.sections["soldiers"][1], ex.spec) if g[0].type == "SOLDIER"]
+
+
+def roster_order(groups):
+    """Soldiers in the barracks (captured soldiers left out) by rank (highest first), then id: the
+    order of the roster, whose first N are the main force. FORMAT.md, 主力名单."""
+    here = [g for g in groups if g[0].get("captured") != "1"]
+    return sorted(here, key=lambda g: (-_int(g[0].value("rank_n")), _int(g[0].value("id"))))
+
+
+def _field(out_fields, key, value):
+    if value is not None and value != "":
+        out_fields.append(f"{key}={value}")
+
+
+def _pv(v):
+    """A value as get prints it, for a value that is already decoded."""
+    return _UNSAFE.sub(lambda m: {"\\": "\\\\", "\n": "\\n"}.get(m[0], "\\u%04X" % ord(m[0])), v)
+
+
+def roster_lines(ex, vis, top):
+    """ROSTER_MAIN for the first top soldiers in roster order, ROSTER_REST for the others."""
+    lines = []
+    for n, (main, kids) in enumerate(roster_order(soldier_groups(ex))):
+        s = vis.fields(main)
+        if s is None:
+            continue
+        f = []
+        for k in ("id", "name", "nick", "rank", "rank_n", "class", "class_t"):
+            _field(f, k, _pv(s.use(k)) if k in s else None)
+        if n < top:
+            _field(f, "status", _pv(s.use("status")))
+            _field(f, "status_n", _pv(s.use("status_n")))
+            _field(f, "status_unit", _pv(s.use("status_unit")))
+            _field(f, "mental", _pv(s.use("mental")))
+            _field(f, "will", s.use("will"))
+            _field(f, "comint", _pv(s.use("comint")))
+            _field(f, "ap", s.use("ap"))
+            _field(f, "ap_hidden", s.use("ap_hidden"))
+            items = [k for k in (vis.fields(r) for r in kids if r.type == "S_ITEM") if k is not None]
+            by_slot = {}
+            for it in items:
+                by_slot.setdefault(it.get("slot"), []).append(it)
+            _field(f, "pcs_slots", s.use("pcs_slots"))
+            pcs = by_slot.get("eInvSlot_CombatSim", [])
+            _field(f, "pcs", ",".join(_pv(p.use("item")) for p in pcs))
+            _field(f, "pcs_t", ",".join(p.use("item_t") for p in pcs))
+            for slot, key in (("eInvSlot_PrimaryWeapon", "weapon"), ("eInvSlot_Armor", "armor_item")):
+                it = (by_slot.get(slot) or [None])[0]
+                if it is None:
+                    continue
+                _field(f, key, _pv(it.use("item")))
+                _field(f, key + "_t", it.use("item_t"))
+                if slot == "eInvSlot_PrimaryWeapon" and "upg_slots" in it:
+                    _field(f, "upg", f"{it.use('upg_used', '0')}/{it.use('upg_slots')}")
+            bond = next((b for b in (vis.fields(r) for r in kids if r.type == "S_BOND") if b is not None), None)
+            if bond:
+                _field(f, "bond_id", bond.use("mate_id"))
+                _field(f, "bond", _pv(bond.use("mate")))
+                _field(f, "bond_level", bond.use("level"))
+            lines.append("|".join(["ROSTER_MAIN"] + f))
+        else:
+            _field(f, "comint", _pv(s.use("comint")))
+            _field(f, "will", s.use("will"))
+            _field(f, "status", _pv(s.use("status")))
+            _field(f, "status_n", _pv(s.use("status_n")))
+            _field(f, "status_unit", _pv(s.use("status_unit")))
+            _field(f, "mental", _pv(s.use("mental")))
+            lines.append("|".join(["ROSTER_REST"] + f))
+    return lines
+
+
+def roster_text(top=20, log_path=None, visibility="player") -> str:
+    _, ex, out = _latest(log_path)
+    if visibility not in ("player", "all"):
+        raise XseError(f"roster: visibility must be player or all, not '{visibility}'")
+    groups = soldier_groups(ex)
+    if "soldiers" not in ex.sections:
+        return "\n".join(out + ["# section 'soldiers' is not in this export"]) + "\n"
+    top = max(0, int(top))
+    here = roster_order(groups)
+    captured = [g[0].value("id") for g in groups if g[0].get("captured") == "1"]
+    out.append(f"# roster: {len(here)} soldiers by rank (highest first), then id; the first "
+               f"{min(top, len(here))} are ROSTER_MAIN (top={top}), the rest ROSTER_REST")
+    if captured:
+        out.append(f"# captured soldiers are not in the roster: {', '.join(captured)} (soldier <id> shows one)")
+    vis = Visible(ex, visibility)
+    out += roster_lines(ex, vis, top)
+    return "\n".join(out + _footer(vis.marks)) + "\n"
+
+
 def main(argv=None) -> int:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--log-path", help="a Launch.log, a Launch-backup-*.log, or the Logs folder")
@@ -686,7 +866,11 @@ def main(argv=None) -> int:
     g.add_argument("--id", action="append", dest="ids", metavar="ID",
                    help="only the main records with this id (id, *_id) or template name (*_t), or with a "
                         "sub-record that has it as a template name (sub-record id fields do not count), "
-                        "each with all its sub-records; repeat for more")
+                        "each with all its sub-records; repeat for more. SECTION:ID picks only in that "
+                        "section; a section no id applies to is returned whole")
+    ro = sub.add_parser("roster", parents=[common], help="soldiers by rank, one line each: main force and the rest")
+    ro.add_argument("--top", type=int, default=20, help="how many soldiers are the main force (default 20)")
+    ro.add_argument("--visibility", choices=("player", "all"), default="player")
     s = sub.add_parser("soldier", parents=[vis], help="one soldier, or 'squad'")
     s.add_argument("who", help="soldier id, name or nickname (or part of one), or 'squad'")
     e = sub.add_parser("explain", help="what FORMAT.md says about records, fields or sections")
@@ -699,6 +883,7 @@ def main(argv=None) -> int:
                 "status": lambda: status_text(a.log_path),
                 "get": lambda: get_text(a.sections, a.full, a.log_path, visibility=a.visibility, ids=a.ids),
                 "soldier": lambda: soldier_text(a.who, a.log_path, a.visibility),
+                "roster": lambda: roster_text(a.top, a.log_path, a.visibility),
                 "explain": lambda: explain_text(a.names)}[a.cmd]()
     except XseError as e:
         print(e)

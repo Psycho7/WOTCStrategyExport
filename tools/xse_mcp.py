@@ -1,0 +1,78 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["mcp>=2,<3"]
+# ///
+"""Local stdio MCP server for WOTCStrategyExport: the status / get / soldier commands of xse_query.py.
+
+Run with uv, which installs the dependency on first use:
+    uv run tools/xse_mcp.py
+The log is found as in xse_query.py: $XSE_LOG_DIR/Launch.log, else the Documents folder.
+stdout carries the protocol: never print to it; logging goes to stderr.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from typing import Annotated
+
+from pydantic import Field
+from mcp.server import MCPServer
+from mcp.types import ToolAnnotations
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import xse_query as xq  # noqa: E402
+
+try:
+    SECTIONS = ", ".join(xq.load_spec(None)[0].get("sections", {}))
+except xq.XseError:  # the tools report the broken spec when called; the server still starts
+    SECTIONS = "see FORMAT.md, 段和计数"
+READ_ONLY = ToolAnnotations(read_only_hint=True)
+
+mcp = MCPServer(
+    "xse",
+    instructions=(
+        "XCOM 2: War of the Chosen strategy-layer state, from the latest export the "
+        "WOTCStrategyExport mod wrote to Launch.log. Every result starts with the export it came "
+        "from (seq, date, screen); FORMAT.md in the mod's repository explains every record and field."
+    ),
+)
+
+
+def _run(fn, *args) -> str:
+    try:
+        return fn(*args)
+    except xq.XseError as e:
+        return f"# error: {e}"
+
+
+@mcp.tool(structured_output=False, annotations=READ_ONLY)
+def status() -> str:
+    """Which export is the latest (seq, load, date, screen, trigger, campaign), whether it comes
+    from an earlier game process, and the last SKIP or PHASE line logged after it, which tells
+    whether the export may be out of date."""
+    return _run(xq.status_text)
+
+
+@mcp.tool(structured_output=False, annotations=READ_ONLY)
+def get(
+    sections: Annotated[list[str], Field(description=f"Section names, or 'all'. Sections: {SECTIONS}")],
+    full: Annotated[bool, Field(description="Also return what is omitted by default: summary and desc "
+                                            "fields, infinite inventory items, completed research")] = False,
+) -> str:
+    """Sections of the latest export. Each record is followed by its sub-records; a soldier's
+    abilities are merged into one S_ABILS line. The last lines say what was omitted and which
+    fields the game UI does not show."""
+    return _run(xq.get_text, sections, full, None, "full=true")
+
+
+@mcp.tool(structured_output=False, annotations=READ_ONLY)
+def soldier(
+    who: Annotated[str, Field(description="Soldier id, name or nickname, or 'squad' for every soldier "
+                                          "with in_squad=1")],
+) -> str:
+    """One soldier (or the squad) with stats, abilities, equipment and bonds together."""
+    return _run(xq.soldier_text, who)
+
+
+if __name__ == "__main__":
+    mcp.run()

@@ -131,7 +131,7 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 | `BUILD` | 工程部制造物品界面中的一项：tab（weapon/armor/misc）、item、item_t、cat、tier、owned（仓库 + 已装备）、时间字段、费用字段、eng_discount_pct（有工程折扣时才有）、can_build、req、`priority=1`、`one_time=1` |
 | `AVENGER` | construction_rate、power 已用/产出；下一次挖掘是瞬间完成时 `instant_excavation=1` |
 | `ROOM` | 复仇者号每个房间一行，按 `map`（MapIndex）排序：room_id、map、row（格子行，0 = 最上面）、col（格子列，0 = 最左；核心设施没有）、state（`core` / `facility` / `under_construction` / `clearing` / `locked` / `feature` / `empty` / `tutorial_locked`，和设施格一致）、facility、facility_t、power（设施产出，负数 = 消耗；这三项有设施时才有）、upkeep（有维护费时才有；建造中的不输出，和设施列表一致）、queue（设施格上的状态文字，state 是 `core` / `facility` 时才有）、`power_coil=1`、feature/feature_t（外星残骸等）、建造或挖掘的时间字段（没有进度时 `paused=1`）；`feature` 房间另有：clear（按钮文字）、费用字段、meets_req、req（meets_req=0 时才有）、loot/loot_t（和设施格一样，只在满足条件时显示）、build_slots、clear_hours/clear_days（按当前已分配的建造槽人数估算，至少 1 人） |
-| `R_STAFF` | 员工槽：room_id、kind（`facility` / `build` = 挖掘或建造槽）、slot、type（engineer/scientist/soldier/other）、slot_t、`locked=1` / `empty=1` / unit、unit_id、`ghost=1`、skill（非士兵）、bonus（界面文字）。设施隐藏员工槽时 `ui_hidden=1`（界面不显示这些槽，这里照样导出） |
+| `R_STAFF` | 员工槽：room_id、kind（`facility` / `build` = 挖掘或建造槽；建造中只用第一个，只输出它）、slot、type（engineer/scientist/soldier/other）、slot_t、`locked=1` / `empty=1` / unit、unit_id、`ghost=1`、skill（非士兵）、bonus（界面文字）。设施隐藏员工槽时 `ui_hidden=1`（界面不显示这些槽，这里照样导出） |
 | `R_UPGRADE` | 设施升级：room_id、status（`installed` / `building` / `available`）、upgrade、upgrade_t；建造中的另有时间字段（没有进度时 `paused=1`）；可建的另有费用字段、power、has_power、upkeep、`already_installed=1`、can_build、req、时间字段、summary |
 | `FAC_BUILD` | 建造设施列表中的一项：facility、facility_t、费用字段、power、has_power、upkeep、staff_req + has_staffing、can_build、req、时间字段（按未分配建造人员估算）、priority、unique、summary。电力检查按普通房间算：建在电力线圈房间里的设施不耗电 |
 | `GTS_UNLOCK` | 游击战术学院界面里的一项，按模板顺序，不按界面的排序：unlock、unlock_t、`purchased=1`；没买的另有费用字段、can_buy（满足要求且买得起）、req；只适用于某些兵种的另有 classes_t（兵种模板名，逗号分隔）；summary。抵抗命令卡给的同类解锁不在这里 |
@@ -334,6 +334,7 @@ after_export: none
 - `get` 默认省略（`soldier` 全部返回）：`summary`、`desc` 字段，`infinite=1` 的 `INV`，`R_DONE`。省略了东西时，末尾有一行 `# omitted: summary×20, R_DONE×35 (--full to include)`。命令行用 `--full` 取回，MCP 工具用 `full=true`。
 - 返回的记录里出现了界面不显示的字段时，末尾有一行 `# not shown in the game UI …`，列出这些字段（`记录.字段`）。哪些字段算界面不显示，由 `XseExportSpec.json` 里各记录的 `uiHidden` 决定，和本文标"界面不显示"的字段一致；只表示可能和界面不同，具体差别看本文。剧透不列在这一行，见下面的 visibility。
 - 结果为空时有说明，不返回空文本：段名写错时列出全部段名；导出里没有这一段时说明；段里没有记录时说明（`SECTION` 行的 `status` 照常输出）；`soldier` 找不到人时说明。
+- `soldier` 依次按 id、完整的名字或绰号、名字或绰号的一部分（不分大小写）查找，前一种找到了就不再往下找；都找不到时，返回拼写最接近的士兵，前面有一行 `# no soldier with id or name '…'; the closest names:`。
 - `soldier squad` 返回 `in_squad=1` 的士兵。最上层不是编队界面（`screen` 不是 `UISquadSelect`）时，另有一行 `#` 说明：这时 `in_squad=1` 表示上一次出击的小队里还能出任务的人，见"SOLDIER 的 in_squad"。
 - 导出的格式版本在 `XseExportSpec.json` 里没有时，按最新版本的规则处理，并在第一行之后加一行 `# note`。
 

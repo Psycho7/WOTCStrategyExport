@@ -8,27 +8,19 @@ import importlib.util
 import os
 import sys
 import unittest
-from pathlib import Path
+from unittest import mock
 
-TOOLS = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(TOOLS))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_xse_query import TempLogs, export  # also puts tools/ on sys.path
 
 HAVE_MCP = sys.version_info >= (3, 11) and importlib.util.find_spec("mcp") is not None
 
 
 @unittest.skipUnless(HAVE_MCP, "mcp package not installed")
-class McpTest(unittest.TestCase):
+class McpTest(TempLogs):
     def setUp(self):
-        from test_xse_query import export, log_text
-        import tempfile, shutil
-        self.dir = Path(tempfile.mkdtemp(prefix="xse_mcp_test_"))
-        self.addCleanup(shutil.rmtree, self.dir, True)
-        (self.dir / "Launch.log").write_bytes(log_text(*export(9)).encode("utf-8"))
-        old = os.environ.get("XSE_LOG_DIR")
-        os.environ["XSE_LOG_DIR"] = str(self.dir)
-        self.addCleanup(lambda: os.environ.pop("XSE_LOG_DIR") if old is None
-                        else os.environ.__setitem__("XSE_LOG_DIR", old))
+        super().setUp()
+        self.launch(*export(9))
+        self.enterContext(mock.patch.dict(os.environ, XSE_LOG_DIR=str(self.dir)))
 
     def call(self, calls):
         from mcp import Client
@@ -57,8 +49,8 @@ class McpTest(unittest.TestCase):
         self.assertIn("# omitted: summary×1, R_DONE×1 (full=true to include)", get.content[0].text)
         self.assertIn("R_DONE|tech=D|tech_t=D1", missing.content[0].text)
         self.assertIn("S_ABILS|id=1|", soldier.content[0].text)
-        self.assertIn("visibility", tools["get"].input_schema["properties"])
-        self.assertIn("visibility", tools["soldier"].input_schema["properties"])
+        for name in ("get", "soldier"):
+            self.assertIn("visibility", tools[name].input_schema["properties"])
 
     def test_error_is_text(self):
         (self.dir / "Launch.log").write_bytes(b"no exports\r\n")

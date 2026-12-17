@@ -312,7 +312,7 @@ after_export: none
 - 每段先输出它的 `SECTION` 行，再输出记录。记录保持导出里的顺序，子记录紧跟在所属的主记录后面。哪些是子记录，由 `XseExportSpec.json` 的 `refs` 推出：不计入 count、而且指向本段一种计入 count 的记录（如 `S_ITEM.id` → `SOLDIER.id`，`R_STAFF.room_id` → `ROOM.room_id`）。找不到所属主记录的子记录留在原处。
 - 士兵的技能合成一行 `S_ABILS|id=<士兵>|abil=<显示名,…>|abil_t=<模板名,…>`，两个列表顺序一致，放在这个士兵的 `SOLDIER` 之后。显示名里的英文逗号写成 `,`。这一行是查询工具生成的，导出里没有。
 - 字段值已解码，只有三种字符保留转义，以免一条记录被拆开：`\` 写成 `\\`，`|` 写成 `|`，换行和其他控制字符写成 `\n` 或 `\uXXXX`。`read` 命令不受影响，仍和 `Read-XseExport.ps1` 一样全部解码。
-- 默认省略：`summary`、`desc` 字段，`infinite=1` 的 `INV`，`R_DONE`。省略了东西时，末尾有一行 `# omitted: summary×20, R_DONE×35 (--full to include)`。命令行用 `--full` 取回，MCP 工具用 `full=true`。
+- `get` 默认省略（`soldier` 全部返回）：`summary`、`desc` 字段，`infinite=1` 的 `INV`，`R_DONE`。省略了东西时，末尾有一行 `# omitted: summary×20, R_DONE×35 (--full to include)`。命令行用 `--full` 取回，MCP 工具用 `full=true`。
 - 返回的记录里出现了界面不显示的字段时，末尾有一行 `# not shown in the game UI …`，列出这些字段（`记录.字段`）。哪些字段算界面不显示，由 `XseExportSpec.json` 里各记录的 `uiHidden` 决定，和本文标"界面不显示"的字段一致；只表示可能和界面不同，具体差别看本文。剧透不列在这一行，见下面的 visibility。
 - 结果为空时有说明，不返回空文本：段名写错时列出全部段名；导出里没有这一段时说明；段里没有记录时说明（`SECTION` 行的 `status` 照常输出）；`soldier` 找不到人时说明。
 - `soldier squad` 返回 `in_squad=1` 的士兵。最上层不是编队界面（`screen` 不是 `UISquadSelect`）时，另有一行 `#` 说明：这时 `in_squad=1` 表示上一次出击的小队里还能出任务的人，见"SOLDIER 的 in_squad"。

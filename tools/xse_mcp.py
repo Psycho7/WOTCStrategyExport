@@ -9,8 +9,6 @@ Run with uv, which installs the dependency on first use:
 The log is found as in xse_query.py: $XSE_LOG_DIR/Launch.log, else the Documents folder.
 stdout carries the protocol: never print to it; logging goes to stderr.
 """
-from __future__ import annotations
-
 import sys
 from pathlib import Path
 from typing import Annotated, Literal
@@ -46,9 +44,9 @@ Visibility = Annotated[
 ]
 
 
-def _run(fn, *args, **kwargs) -> str:
+def _run(fn, **kwargs) -> str:
     try:
-        return fn(*args, **kwargs)
+        return fn(**kwargs)
     except xq.XseError as e:
         return f"# error: {e}"
 
@@ -71,7 +69,7 @@ def get(
     """Sections of the latest export. Each record is followed by its sub-records; a soldier's
     abilities are merged into one S_ABILS line. The last lines say what was omitted and which
     fields the game UI does not show."""
-    return _run(xq.get_text, sections, full, None, "full=true", visibility)
+    return _run(xq.get_text, sections=sections, full=full, full_hint="full=true", visibility=visibility)
 
 
 @mcp.tool(structured_output=False, annotations=READ_ONLY)
@@ -81,7 +79,7 @@ def soldier(
     visibility: Visibility = "player",
 ) -> str:
     """One soldier (or the squad) with stats, abilities, equipment, traits and bonds together."""
-    return _run(xq.soldier_text, who, None, visibility)
+    return _run(xq.soldier_text, who=who, visibility=visibility)
 
 
 if __name__ == "__main__":

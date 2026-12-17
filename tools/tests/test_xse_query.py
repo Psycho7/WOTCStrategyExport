@@ -220,22 +220,10 @@ class GetTest(TempLogs):
         out = xq.get_text(["missions"], log_path=self.launch(*body))
         self.assertIn("# section 'missions' is empty", out)
 
-    def test_ui_hidden_footer(self):
+    def test_ui_hidden_footer(self):  # the v7 spec marks INV.infinite as uiHidden
         path = self.launch(*export())
-        original = xq.load_spec
-
-        def spec_with_hidden(version):
-            spec, note = original(version)
-            spec = dict(spec, records=dict(spec["records"]))
-            spec["records"]["INV"] = dict(spec["records"]["INV"], uiHidden=["infinite"])
-            return spec, note
-
-        xq.load_spec = spec_with_hidden
-        try:
-            full = xq.get_text(["inventory"], full=True, log_path=path)
-            short = xq.get_text(["inventory"], log_path=path)
-        finally:
-            xq.load_spec = original
+        full = xq.get_text(["inventory"], full=True, log_path=path)
+        short = xq.get_text(["inventory"], log_path=path)
         self.assertIn("# not shown in the game UI (may differ from the screen; see FORMAT.md): INV.infinite", full)
         self.assertNotIn("not shown in the game UI", short)
 
@@ -282,7 +270,6 @@ class CommandLineTest(TempLogs):
         self.assertIn("No complete XSE export found", r.stdout)
 
 
-@unittest.skipUnless(shutil.which("pwsh"), "pwsh not installed")
 def spoiler_export(seq=1):
     """A v8 export with a spoiler field (M_ENEMIES), a spoiler record and a spoiler field on a soldier."""
     body = [
@@ -337,6 +324,7 @@ class VisibilityTest(TempLogs):
                                                                          , visibility="spoiler"))
 
 
+@unittest.skipUnless(shutil.which("pwsh"), "pwsh not installed")
 class SameAsPowerShellTest(unittest.TestCase):
     """read gives the same text as Read-XseExport.ps1 for every synthetic log in tools/tests."""
 

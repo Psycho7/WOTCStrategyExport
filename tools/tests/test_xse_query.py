@@ -669,7 +669,7 @@ def scan_export(at="supply_drop", market="hidden"):
                     "|region_t=R_B|difficulty=Easy|expires_h=200|can_launch=1|squad_max=4")
     b.insert(b.index("SECTION|name=facilities|count=3") + 1, "AVENGER|construction_rate=1|power=5/10"
              + {"supply_drop": "|at_id=600|at_kind=supply_drop", "region": "|at_id=2|at_kind=region",
-                "black_market": "|at_id=610|at_kind=black_market"}[at])
+                "black_market": "|at_id=610|at_kind=black_market", "faction_hq": "|at_id=603|at_kind=faction_hq"}[at])
     if at == "region":
         b = [x + "|scan=contact|scan_hours=50|scan_days=3" if x.startswith("REGION|region_id=2|") else x for x in b]
     b += ["SECTION|name=scan_sites|count=4",
@@ -866,6 +866,13 @@ class BriefingTest(TempLogs):
                       "|what=扫描完成：Black Market|est=1\n", out)
         self.assertIn("B_SCAN|site_id=610|kind=black_market|name=Black Market|continent=Asia|scan_h=30|scan_days=2"
                       "|pct=10|here=1\n", out)
+        # A faction HQ's scan repeats: a line only in the intel mode
+        out = xq.briefing_text(log_path=self.launch(*scan_export(at="faction_hq")))
+        self.assertIn("B_CLOCK|h=10|days=1|kind=scan|site_id=603|site_kind=faction_hq|what=下一次扫描给情报：Reaper HQ"
+                      "（每扫完一轮给一次情报，数量随机，然后重新开始）|est=1\n", out)
+        build = [x.replace("mode=Intel|mode_t=ResistanceMode_Intel", "mode=Build|mode_t=ResistanceMode_Build")
+                 for x in scan_export(at="faction_hq")]
+        self.assertNotIn("kind=scan", xq.briefing_text(log_path=self.launch(*build)))
         out = xq.briefing_text(log_path=self.launch(*scan_export(market="missing")), visibility="all")
         self.assertNotIn("B_BM|", out)
         self.assertNotIn("black_market_appears", out)

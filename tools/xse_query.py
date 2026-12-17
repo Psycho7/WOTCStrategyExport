@@ -1016,10 +1016,15 @@ class _Briefing:
         here = next((s for s in sites if s.get("site_id") == at), None)
         region = self.regions().get(at) if here is None and at is not None else None
         b, h, what = self.line("B_CLOCK"), None, None
-        if here is not None and here.get("scan_h") is not None:
+        # A faction HQ's scan repeats: each round gives intel in the intel mode, nothing in the others
+        # (XComGameState_Haven.Update)
+        hq = here is not None and here.get("kind") == "faction_hq"
+        if here is not None and here.get("scan_h") is not None and (not hq or here.get("mode_t") == "ResistanceMode_Intel"):
             h = _int(here.use("scan_h"), None)
             b.hours(h).add("kind", "scan").add("site_id", here.use("site_id")).add("site_kind", here.use("kind"))
-            what = "扫描完成：" + here.use("name")
+            what = ("下一次扫描给情报：" if hq else "扫描完成：") + here.use("name")
+            if hq:
+                what += "（每扫完一轮给一次情报，数量随机，然后重新开始）"
             if here.get("kind") == "supply_drop" and here.get("next_supplies"):
                 what += f"（这次扫描给 {here.use('next_supplies')} 补给）"
         elif region is not None and region.get("scan_hours") is not None:

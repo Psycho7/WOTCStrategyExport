@@ -254,7 +254,7 @@ function Open-Section($Block, $Entry) {
     if ($null -eq $sectionName -or $null -eq $count) {
         return $null
     }
-    if (-not $Block.Spec.Sections.ContainsKey($sectionName)) {
+    if (-not $Spec.Sections.ContainsKey($sectionName)) {
         Add-Error $Block.Errors $Entry.Line "SECTION: unknown section '$sectionName'"
         return $null
     }
@@ -262,7 +262,7 @@ function Open-Section($Block, $Entry) {
         Add-Error $Block.Errors $Entry.Line "SECTION ${sectionName}: count '$count' is not a number"
         return $null
     }
-    $countedNames = $Block.Spec.Sections[$sectionName]
+    $countedNames = $Spec.Sections[$sectionName]
     return [pscustomobject]@{
         Name         = $sectionName
         Line         = $Entry.Line
@@ -275,7 +275,7 @@ function Open-Section($Block, $Entry) {
 
 function Test-References($Block) {
     $index = New-Dictionary
-    foreach ($ref in $Block.Spec.Refs) {
+    foreach ($ref in $Spec.Refs) {
         foreach ($target in $ref.Targets) {
             if (-not $index.ContainsKey($target.Key)) {
                 $index[$target.Key] = [pscustomobject]@{ Target = $target; Values = (New-StringSet @()) }
@@ -294,7 +294,7 @@ function Test-References($Block) {
         }
     }
 
-    foreach ($ref in $Block.Spec.Refs) {
+    foreach ($ref in $Spec.Refs) {
         $targetText = ($ref.Targets | ForEach-Object { $_.Key }) -join ' or '
         foreach ($entry in $Block.Records) {
             if ($entry.Rec.Record -cne $ref.Record) {
@@ -326,7 +326,7 @@ function Test-References($Block) {
 
 # Checks that need the whole block: END fields, SECTION counts, references.
 function Test-XseBlock($Block, $EndRec, [int] $EndLine) {
-    $field = $Block.PairField
+    $field = $Spec.PairField
     $endValue = Get-Field $EndRec $field
     if ($null -ne $endValue -and $null -ne $Block.PairValue -and $endValue -cne $Block.PairValue) {
         Add-Error $Block.Errors $EndLine "END $field=$endValue does not match BEGIN $field=$($Block.PairValue)"
@@ -352,10 +352,8 @@ function New-Block($BeginRec, [int] $Line) {
         Line      = $Line
         Version   = $version
         Trigger   = Get-Field $BeginRec 'trigger'
-        PairField = $Spec.PairField
         PairValue = Get-Field $BeginRec $Spec.PairField
         Status    = 'checked'
-        Spec      = $Spec
         XseLines  = 1
         Records   = [System.Collections.Generic.List[object]]::new()
         Errors    = [System.Collections.Generic.List[object]]::new()
@@ -371,7 +369,7 @@ function New-Block($BeginRec, [int] $Line) {
 }
 
 function Format-BlockReport($Block) {
-    $desc = "v$($Block.Version), $($Block.PairField)=$($Block.PairValue), trigger=$($Block.Trigger)"
+    $desc = "v$($Block.Version), $($Spec.PairField)=$($Block.PairValue), trigger=$($Block.Trigger)"
     if ($Block.Errors.Count -eq 0) {
         return "Block at line $($Block.Line) ($desc): OK"
     }
@@ -444,7 +442,7 @@ foreach ($x in $xseLines) {
             continue
         }
         $checkedCount++
-        Test-XseRecord $cur.Spec $rec 'block' $line $cur.Errors
+        Test-XseRecord $Spec $rec 'block' $line $cur.Errors
         $cur.Records.Add($x)
         continue
     }
@@ -466,7 +464,7 @@ foreach ($x in $xseLines) {
     }
 
     $cur.XseLines++
-    Test-XseRecord $cur.Spec $rec 'block' $line $cur.Errors
+    Test-XseRecord $Spec $rec 'block' $line $cur.Errors
     $cur.Records.Add($x)
     if ($rec.Record -ceq 'END') {
         Test-XseBlock $cur $rec $line

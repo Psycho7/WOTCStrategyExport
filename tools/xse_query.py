@@ -842,6 +842,10 @@ class _BLine:
         self.parts.append(f"{key}={_pv(str(value))}")
         return self
 
+    def hours(self, h):
+        """h and days (rounded up, as the UI counts them); nothing when h is None."""
+        return self if h is None else self.add("h", h).add("days", -(-h // 24))
+
     def text(self):
         if self.vis.spoiler_uses > self.start:
             self.parts.append("spoiler=1")
@@ -855,18 +859,17 @@ class _Briefing:
         self.all = visibility == "all"
         self.out, self.missing = [], []
         self.groups = {name: group_section(recs, ex.spec) for name, (_, recs) in ex.sections.items()}
+        self.by_type = {}
+        for _, recs in ex.sections.values():
+            for r in recs:
+                f = self.vis.fields(r)
+                if f is not None:
+                    self.by_type.setdefault(r.type, []).append(f)
 
     # --- reading -------------------------------------------------------------------------------
     def recs(self, rtype):
         """Visible fields of every record of this type, in export order."""
-        rows = []
-        for _, recs in self.ex.sections.values():
-            for r in recs:
-                if r.type == rtype:
-                    f = self.vis.fields(r)
-                    if f is not None:
-                        rows.append(f)
-        return rows
+        return self.by_type.get(rtype, [])
 
     def one(self, rtype):
         rows = self.recs(rtype)
@@ -875,9 +878,9 @@ class _Briefing:
     def line(self, rtype):
         return _BLine(self.vis, rtype)
 
-    def need(self, item, what, need):
+    def need(self, item, what):
         """A fact the export does not have: said once, at the end."""
-        self.missing.append(self.line("B_MISSING").add("item", item).add("what", what).add("need", need).text())
+        self.missing.append(self.line("B_MISSING").add("item", item).add("what", what).add("need", "导出里没有").text())
 
     def soldiers(self):
         """(fields, sub-record fields by type) of the soldiers in the barracks, in roster order."""
@@ -966,31 +969,21 @@ class _Briefing:
             b.add("prompt", "1" if e.get("prompt") == "1" else None).add("what", e.use("text"))
             rows.append((h if h >= 0 else None, b.text()))
         if me_h is not None:
-            b = self.line("B_CLOCK").add("h", me_h).add("days", -(-me_h // 24)).add("kind", "month_end")
+            b = self.line("B_CLOCK").hours(me_h).add("kind", "month_end")
             b.add("what", "空投补给（月末）").add("rules", MONTH_END_RULES).add("est", "1" if me_est else None)
             rows.append((me_h, b.text()))
         else:
-            self.need("month_end", "月末（补给空投）的时间：事件列表里没有空投补给，导出里也没有 month_end_h",
-                      "导出里没有")
+            self.need("month_end", "月末（补给空投）的时间：事件列表里没有空投补给，导出里也没有 month_end_h")
         # Missions that expire. The hours left are a spoiler (MISSION.expires_h): with visibility=player
         # only the map's "about to expire" mark (MISSION.expiring) is there, and the line has no h.
-        groups = self.groups.get("missions", [])
-        for main, kids in groups:
-            m = self.vis.fields(main)
-            if m is None or main.type != "MISSION":
+        for m in self.recs("MISSION"):
+            if not m.get("expires_h") and m.get("expiring") != "1":
                 continue
-            if self.all and m.get("expires_h"):
-                b = self.line("B_CLOCK")
-                h = _int(m.use("expires_h"), -1)
-                b.add("h", h).add("days", -(-h // 24) if h >= 0 else None)
-            elif m.get("expiring") == "1":
-                b = self.line("B_CLOCK")
-                h = -1
-            else:
-                continue
-            b.add("kind", "mission_expires").add("mission_id", m.use("id")).add("expiring", m.use("expiring", None))
-            b.add("what", m.use("mission"))
-            rows.append((h if h >= 0 else None, b.text()))
+            b = self.line("B_CLOCK")
+            h = _int(m.use("expires_h"), None) if m.get("expires_h") else None
+            b.hours(h).add("kind", "mission_expires").add("mission_id", m.use("id"))
+            b.add("expiring", m.use("expiring", None)).add("what", m.use("mission"))
+            rows.append((h, b.text()))
         self.scan_clock(rows)
         av = self.one("AVATAR")
         if av is not None:
@@ -1000,13 +993,12 @@ class _Briefing:
                     w = _int(av.use(key))
                     rows.append((w * 168 + 1, self.line("B_CLOCK").add("weeks", w).add("kind", kind)
                                  .add("what", what + ("（即将）" if w == 0 else "")).text()))
-            if self.all:
-                for key, kind, what in (("facility_doom_h", "facility_doom", "外星设施的下一格化身进度（所有设施共用一个计时器）"),
-                                        ("fortress_doom_h", "fortress_doom", "要塞的下一格化身进度")):
-                    if av.get(key) is not None:
-                        b = self.line("B_CLOCK")
-                        h = _int(av.use(key))
-                        rows.append((h, b.add("h", h).add("days", -(-h // 24)).add("kind", kind).add("what", what).text()))
+            for key, kind, what in (("facility_doom_h", "facility_doom", "外星设施的下一格化身进度（所有设施共用一个计时器）"),
+                                    ("fortress_doom_h", "fortress_doom", "要塞的下一格化身进度")):
+                if av.get(key) is not None:
+                    b = self.line("B_CLOCK")
+                    h = _int(av.use(key))
+                    rows.append((h, b.hours(h).add("kind", kind).add("what", what).text()))
         rows.sort(key=lambda x: (x[0] is None, x[0] if x[0] is not None else 0))
         self.out += [r for _, r in rows]
 
@@ -1016,42 +1008,40 @@ class _Briefing:
         spoilers: when a POI disappears, when the Black Market can appear."""
         sites = self.recs("SCAN_SITE")
         here = next((s for s in sites if s.get("here") == "1"), None)
+        b, h = self.line("B_CLOCK"), None
         if here is not None and here.get("scan_h") is not None:
-            b = self.line("B_CLOCK")
-            h = _int(here.use("scan_h"), -1)
-            b.add("h", h if h >= 0 else None).add("days", -(-h // 24) if h >= 0 else None).add("kind", "scan")
-            b.add("site_id", here.use("site_id")).add("site_kind", here.use("kind"))
+            h = _int(here.use("scan_h"), None)
+            b.hours(h).add("kind", "scan").add("site_id", here.use("site_id")).add("site_kind", here.use("kind"))
             what = "扫描完成：" + here.use("name")
             if here.get("kind") == "supply_drop" and here.get("next_supplies"):
                 what += f"（这次扫描给 {here.use('next_supplies')} 补给）"
-            rows.append((h if h >= 0 else None, b.add("what", what).add("est", "1").text()))
         elif here is None:
             av = self.one("AVENGER")
-            region = None
-            if av is not None and av.get("at_kind") == "region":
-                region = next((r for r in self.recs("REGION") if r.get("region_id") == av.get("at_id")), None)
-            if region is not None and region.get("scan_hours") is not None:
-                b = self.line("B_CLOCK")
-                h = _int(region.use("scan_hours"), -1)
-                b.add("h", h if h >= 0 else None).add("days", -(-h // 24) if h >= 0 else None).add("kind", "scan")
-                b.add("region_id", region.use("region_id")).add("site_kind", "region")
-                b.add("what", f"扫描完成：{region.use('region')}（{'联络' if region.get('scan') == 'contact' else '中继站'}）")
-                rows.append((h if h >= 0 else None, b.add("est", "1").text()))
-        if not self.all:
-            return
+            region = self.regions().get(av.get("at_id")) if av is not None and av.get("at_kind") == "region" else None
+            if region is None or region.get("scan_hours") is None:
+                what = None
+            else:
+                h = _int(region.use("scan_hours"), None)
+                b.hours(h).add("kind", "scan").add("region_id", region.use("region_id")).add("site_kind", "region")
+                what = f"扫描完成：{region.use('region')}（{'联络' if region.get('scan') == 'contact' else '中继站'}）"
+        else:
+            what = None
+        if what is not None:
+            rows.append((h, b.add("what", what).add("est", "1").text()))
+        # Spoilers (visibility=all): Visible leaves them out otherwise
         for s in sites:
             # A POI does not disappear while the Avenger is there, and its timer restarts with every scan
             if s.get("despawn_h") is None or s.get("here") == "1":
                 continue
             b = self.line("B_CLOCK")
             h = _int(s.use("despawn_h"))
-            b.add("h", h).add("days", -(-h // 24)).add("kind", "poi_despawn").add("site_id", s.use("site_id"))
+            b.hours(h).add("kind", "poi_despawn").add("site_id", s.use("site_id"))
             rows.append((h, b.add("what", f"传闻消失（复仇者号不去扫描的话）：{s.use('name')}").text()))
         bm = self.one("BLACK_MARKET")
         if bm is not None and bm.get("appear_h") is not None:
             b = self.line("B_CLOCK")
             h = _int(bm.use("appear_h"))
-            b.add("h", h).add("days", -(-h // 24)).add("kind", "black_market_appears").add("site_id", bm.use("site_id"))
+            b.hours(h).add("kind", "black_market_appears").add("site_id", bm.use("site_id"))
             rows.append((h, b.add("what", "黑市最早出现（这之后第一次刷出传闻时改为黑市）").text()))
 
     def idle(self):
@@ -1417,20 +1407,21 @@ class _Briefing:
         b.add("capacity_sources", cap)
         self.out.append(b.text())
 
-    # Fields of SCAN_SITE given by B_SCAN, in this order; kind-specific ones are there only for that kind
-    SCAN_FIELDS = ("site_id", "kind", "name", "continent", "poi_t", "reward", "reward_t", "reward_amount",
-                   "supplies", "next_supplies", "scans_done", "scans_total", "open", "faction_id", "faction_t",
-                   "mode", "mode_t", "class", "known", "scan_h", "scan_days", "pct", "here")
+    # Fields of SCAN_SITE / BLACK_MARKET left out of B_SCAN / B_BM: ids given by name, and the
+    # spoiler timers that are B_CLOCK lines
+    SCAN_SKIP = {"continent_id", "despawn_h"}
+    BM_SKIP = {"continent_id", "appear_h"}
 
     def scan_sites(self):
         """B_SCAN: every scan site of the geoscape's scan bar (SCAN_SITE), as exported."""
         if "scan_sites" not in self.ex.sections:
-            self.need("scan_sites", "扫描点：传闻、补给空投点、黑市、派系总部", "导出里没有")
+            self.need("scan_sites", "扫描点：传闻、补给空投点、黑市、派系总部")
             return
         for s in self.recs("SCAN_SITE"):
             b = self.line("B_SCAN")
-            for key in self.SCAN_FIELDS:
-                b.add(key, s.use(key, None))
+            for key in s:
+                if key not in self.SCAN_SKIP:
+                    b.add(key, s.use(key))
             self.out.append(b.text())
 
     def black_market(self):
@@ -1439,12 +1430,12 @@ class _Briefing:
         bm = self.one("BLACK_MARKET")
         if bm is None:
             why = "（导出时取不到黑市状态）" if sec is not None and sec[0].value("status") == "missing" else ""
-            self.need("black_market", "黑市状态" + why, "导出里没有")
+            self.need("black_market", "黑市状态" + why)
             return
         b = self.line("B_BM")
-        for key in ("site_id", "state", "continent", "scan_h", "scan_days", "pct", "here", "new_goods",
-                    "buy_discount_pct", "sell_bonus_pct"):
-            b.add(key, bm.use(key, None))
+        for key in bm:
+            if key not in self.BM_SKIP:
+                b.add(key, bm.use(key))
         self.out.append(b.text())
 
     def chosen(self):

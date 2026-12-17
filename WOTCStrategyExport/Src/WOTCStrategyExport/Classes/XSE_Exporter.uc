@@ -1198,6 +1198,12 @@ function ExportGTS(XComGameState_HeadquartersXCom XComHQ)
 // Shared field builders
 //---------------------------------------------------------------------------------------
 
+// Hours from now until T, 0 when T has passed.
+static function int HoursUntil(TDateTime T)
+{
+	return Max(class'X2StrategyGameRulesetDataStructures'.static.DifferenceInHours(T, `STRATEGYRULES.GameTime), 0);
+}
+
 // "|hours=..|days=..|time=.." in the UI's units. Hours: 0 = instant, -1 = stalled, -2 = unknown.
 static function string HoursFields(int Hours, bool bInstant)
 {
@@ -1278,7 +1284,7 @@ function ExportResistance(XComGameState_HeadquartersXCom XComHQ)
 		S $= "|free_contact=1";
 	// End of the month (supply drop), the supply drop entry of the event list
 	if (ResHQ != none)
-		S $= "|month_end_h=" $ Max(class'X2StrategyGameRulesetDataStructures'.static.DifferenceInHours(ResHQ.MonthIntervalEndTime, `STRATEGYRULES.GameTime), 0);
+		S $= "|month_end_h=" $ HoursUntil(ResHQ.MonthIntervalEndTime);
 	Emit(S);
 
 	foreach Continents(Continent)
@@ -1842,9 +1848,9 @@ function ExportAvatar(XComGameState_HeadquartersAlien AlienHQ)
 	// Spoiler: hours to the next doom pip. One timer for all alien facilities (the facility is
 	// chosen when it fires) and one for the fortress; the stored end times, read only.
 	if (AlienHQ.bGeneratingFacilityDoom)
-		S $= "|facility_doom_h=" $ Max(class'X2StrategyGameRulesetDataStructures'.static.DifferenceInHours(AlienHQ.FacilityDoomIntervalEndTime, `STRATEGYRULES.GameTime), 0);
+		S $= "|facility_doom_h=" $ HoursUntil(AlienHQ.FacilityDoomIntervalEndTime);
 	if (AlienHQ.bGeneratingFortressDoom)
-		S $= "|fortress_doom_h=" $ Max(class'X2StrategyGameRulesetDataStructures'.static.DifferenceInHours(AlienHQ.FortressDoomIntervalEndTime, `STRATEGYRULES.GameTime), 0);
+		S $= "|fortress_doom_h=" $ HoursUntil(AlienHQ.FortressDoomIntervalEndTime);
 
 	// Countdowns in the header of the Dark Events screen (UIAdventOperations.BuildTitlePanel)
 	if (AlienHQ.bHasSeenFacility && AlienHQ.bBuildingFacility && AlienHQ.AIMode != "Lose")
@@ -2097,8 +2103,7 @@ function ExportScanSite(XComGameState_HeadquartersXCom XComHQ, XComGameState_Sca
 	local XComGameState_Haven Haven;
 	local XComGameState_ResistanceFaction Faction;
 	local X2PointOfInterestTemplate POITemplate;
-	local name RewardType;
-	local string S, Types;
+	local string S;
 	local int ScansLeft;
 	local bool bScanFields;
 
@@ -2130,17 +2135,12 @@ function ExportScanSite(XComGameState_HeadquartersXCom XComHQ, XComGameState_Sca
 		POITemplate = POI.GetMyTemplate();
 		S $= "|poi_t=" $ POI.GetMyTemplateName();
 		S $= "|reward=" $ Esc(POI.GetRewardDescriptionString());
-		if (POITemplate != none)
-		{
-			foreach POITemplate.RewardTypes(RewardType)
-				Types $= (Types == "" ? "" : ",") $ RewardType;
-		}
-		S $= "|reward_t=" $ Types;
+		S $= "|reward_t=" $ (POITemplate != none ? JoinNames(POITemplate.RewardTypes) : "");
 		// Spoiler: the rolled amounts, shown only by the scan-complete popup (UIAlert)
 		S $= "|reward_amount=" $ Esc(POI.GetRewardValuesString());
 		// Spoiler: when it disappears unless the Avenger is there (reset on every scan start)
 		if (POITemplate != none && !POITemplate.bNeverExpires)
-			S $= "|despawn_h=" $ Max(class'X2StrategyGameRulesetDataStructures'.static.DifferenceInHours(POI.DespawnTime, `STRATEGYRULES.GameTime), 0);
+			S $= "|despawn_h=" $ HoursUntil(POI.DespawnTime);
 	}
 	else if (Cache != none)
 	{
@@ -2242,10 +2242,10 @@ function ExportBlackMarket(XComGameState_HeadquartersXCom XComHQ)
 	local XComGameState_BlackMarket Market;
 	local XComGameState_Item Item;
 	local array<StateObjectReference> TradeItems;
-	local array<string> Lines;
+	local array<string> Lines, OtherLines, PendingLines;
 	local StateObjectReference Ref;
 	local string S, Status, BuyRecord, SellRecord;
-	local int i, Pass, Count, Price, ItemCost;
+	local int i, Count, Price, ItemCost;
 	local bool bVisible, bInterest;
 
 	History = `XCOMHISTORY;
@@ -2280,38 +2280,39 @@ function ExportBlackMarket(XComGameState_HeadquartersXCom XComHQ)
 	// Price as UIBlackMarket_SellItem.PopulateData: + BuyPricePercentIncrease, capped at the
 	// item's supply cost. Items the screen would price on opening get price_pending=1.
 	TradeItems = XComHQ.GetTradingPostItems();
-	for (Pass = 0; Pass < 2; Pass++)
+	for (i = 0; i < Market.BuyPrices.Length; i++)
 	{
-		for (i = 0; i < Market.BuyPrices.Length; i++)
-		{
-			if (TradeItems.Find('ObjectID', Market.BuyPrices[i].ItemRef.ObjectID) == INDEX_NONE)
-				continue;
-			Item = XComGameState_Item(History.GetGameStateForObjectID(Market.BuyPrices[i].ItemRef.ObjectID));
-			if (Item == none || Item.GetMyTemplate() == none || Item.Quantity <= 0)
-				continue;
-			bInterest = Market.InterestTemplates.Find(Item.GetMyTemplateName()) != INDEX_NONE;
-			if (bInterest != (Pass == 0))
-				continue;
+		if (TradeItems.Find('ObjectID', Market.BuyPrices[i].ItemRef.ObjectID) == INDEX_NONE)
+			continue;
+		Item = SellableItem(Market.BuyPrices[i].ItemRef);
+		if (Item == none)
+			continue;
+		bInterest = Market.InterestTemplates.Find(Item.GetMyTemplateName()) != INDEX_NONE;
+		Price = Market.BuyPrices[i].Price + Market.BuyPrices[i].Price * (Market.BuyPricePercentIncrease / 100.0f);
+		ItemCost = class'UIUtilities_Strategy'.static.GetCostQuantity(Item.GetMyTemplate().Cost, 'Supplies');
+		if (ItemCost > 0)
+			Price = Min(Price, ItemCost);
 
-			Price = Market.BuyPrices[i].Price + Market.BuyPrices[i].Price * (Market.BuyPricePercentIncrease / 100.0f);
-			ItemCost = class'UIUtilities_Strategy'.static.GetCostQuantity(Item.GetMyTemplate().Cost, 'Supplies');
-			if (ItemCost > 0)
-				Price = Min(Price, ItemCost);
-
-			S = SellRecord $ SellItemFields(Item, bInterest) $ "|price=" $ Price;
+		S = SellRecord $ SellItemFields(Item, bInterest) $ "|price=" $ Price;
+		if (bInterest)
 			Lines.AddItem(S);
-		}
+		else
+			OtherLines.AddItem(S);
 	}
 	foreach TradeItems(Ref)
 	{
 		if (Market.BuyPrices.Find('ItemRef', Ref) != INDEX_NONE)
 			continue;
-		Item = XComGameState_Item(History.GetGameStateForObjectID(Ref.ObjectID));
-		if (Item == none || Item.GetMyTemplate() == none || Item.Quantity <= 0)
+		Item = SellableItem(Ref);
+		if (Item == none)
 			continue;
 		bInterest = Market.InterestTemplates.Find(Item.GetMyTemplateName()) != INDEX_NONE;
-		Lines.AddItem(SellRecord $ SellItemFields(Item, bInterest) $ "|price_pending=1");
+		PendingLines.AddItem(SellRecord $ SellItemFields(Item, bInterest) $ "|price_pending=1");
 	}
+	foreach OtherLines(S)
+		Lines.AddItem(S);
+	foreach PendingLines(S)
+		Lines.AddItem(S);
 
 	Count = bVisible ? Lines.Length : 0;
 	Emit("SECTION|name=black_market|count=" $ Count);
@@ -2331,7 +2332,7 @@ function ExportBlackMarket(XComGameState_HeadquartersXCom XComHQ)
 		S $= "|sell_bonus_pct=" $ Market.BuyPricePercentIncrease;
 	// Spoiler: the market shows up instead of the first POI spawned after OpeningTime
 	if (Status == "hidden")
-		S $= "|appear_h=" $ Max(class'X2StrategyGameRulesetDataStructures'.static.DifferenceInHours(Market.OpeningTime, `STRATEGYRULES.GameTime), 0);
+		S $= "|appear_h=" $ HoursUntil(Market.OpeningTime);
 	Emit(S);
 
 	foreach Lines(S)
@@ -2395,6 +2396,17 @@ function string BuyItemFields(XComGameState_HeadquartersXCom XComHQ, Commodity G
 		S $= "|stale=1";
 	S $= "|desc=" $ Esc(Goods.Desc);
 	return S;
+}
+
+// An item of the trading post list the sell screen shows: still there, with a template.
+static function XComGameState_Item SellableItem(StateObjectReference Ref)
+{
+	local XComGameState_Item Item;
+
+	Item = XComGameState_Item(`XCOMHISTORY.GetGameStateForObjectID(Ref.ObjectID));
+	if (Item == none || Item.GetMyTemplate() == none || Item.Quantity <= 0)
+		return none;
+	return Item;
 }
 
 static function string SellItemFields(XComGameState_Item Item, bool bInterest)

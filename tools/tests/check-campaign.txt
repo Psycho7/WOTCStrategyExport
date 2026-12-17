@@ -1,5 +1,5 @@
 # CAMPAIGN: campaign is always required; the other fields depend on status.
-[0002.00] XSE: XSE|BEGIN|v=10|seq=1|trigger=console|date=2035-03-01T08:00|history=11|realtime=100|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
+[0002.00] XSE: XSE|BEGIN|v=11|seq=1|trigger=console|date=2035-03-01T08:00|history=11|realtime=100|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
 [0002.00] XSE: XSE|CAMPAIGN|difficulty=Veteran|difficulty_n=1|tactical_difficulty_n=1|strategy_difficulty_n=1|game_length_n=3|ironman=0|tutorial=0|xpack_narrative=1|integrated_dlc=1|second_wave=Test Option,|second_wave_t=TestOption,UnknownOption|narrative_dlc_t=DLC_2|required_dlc_t=
 [0002.00] XSE: XSE|CAMPAIGN|campaign=03/01/2035 08:00:00|difficulty=Veteran|tactical_difficulty_n=1|strategy_difficulty_n=1|game_length_n=3|ironman=0|tutorial=0|xpack_narrative=1|integrated_dlc=1|second_wave=Test Option,|second_wave_t=TestOption,UnknownOption|narrative_dlc_t=DLC_2|required_dlc_t=
 [0002.00] XSE: XSE|CAMPAIGN|status=missing

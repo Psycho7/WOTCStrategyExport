@@ -1,16 +1,16 @@
 # BEGIN / END pairing by seq: END without BEGIN, BEGIN without END, END seq that differs from BEGIN,
 # END still using export.
-[0002.00] XSE: XSE|BEGIN|v=10|seq=5|trigger=console|date=2035-03-01T08:00|history=15|realtime=100|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
+[0002.00] XSE: XSE|BEGIN|v=11|seq=5|trigger=console|date=2035-03-01T08:00|history=15|realtime=100|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
 [0002.00] XSE: XSE|CAMPAIGN|campaign=|status=missing
 [0002.00] XSE: XSE|END|seq=6|lines=3
-[0002.00] XSE: XSE|BEGIN|v=10|seq=7|trigger=console|date=2035-03-01T08:00|history=17|realtime=100|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
+[0002.00] XSE: XSE|BEGIN|v=11|seq=7|trigger=console|date=2035-03-01T08:00|history=17|realtime=100|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
 [0002.00] XSE: XSE|CAMPAIGN|campaign=|status=missing
 [0002.00] XSE: XSE|END|export=7|lines=3
 [0001.00] XSE: XSE|END|seq=1|lines=2
-[0002.00] XSE: XSE|BEGIN|v=10|seq=2|trigger=console|date=2035-03-01T08:00|history=1|realtime=1|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
-[0003.00] XSE: XSE|BEGIN|v=10|seq=3|trigger=console|date=2035-03-01T08:00|history=2|realtime=2|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
+[0002.00] XSE: XSE|BEGIN|v=11|seq=2|trigger=console|date=2035-03-01T08:00|history=1|realtime=1|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
+[0003.00] XSE: XSE|BEGIN|v=11|seq=3|trigger=console|date=2035-03-01T08:00|history=2|realtime=2|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
 [0003.00] XSE: XSE|END|seq=4|lines=2
-[0004.00] XSE: XSE|BEGIN|v=10|seq=5|trigger=console|date=2035-03-01T08:00|history=3|realtime=3|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
+[0004.00] XSE: XSE|BEGIN|v=11|seq=5|trigger=console|date=2035-03-01T08:00|history=3|realtime=3|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
 # expect-exit 1
 # expect-error 5 END seq=6 does not match BEGIN seq=5
 # expect-error 8 END: unknown field 'export'

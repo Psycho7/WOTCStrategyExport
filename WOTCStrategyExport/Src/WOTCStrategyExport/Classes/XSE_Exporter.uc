@@ -13,7 +13,7 @@
 //---------------------------------------------------------------------------------------
 class XSE_Exporter extends Object;
 
-const XSE_FORMAT_VERSION = 10;
+const XSE_FORMAT_VERSION = 11;
 
 var int LineCount;
 var int Seq;
@@ -105,6 +105,8 @@ function bool DoExport(string Trigger)
 	ExportThreats(XComHQ);
 	ExportEvents(XComHQ);
 	ExportRecruits(XComHQ);
+	ExportScanSites(XComHQ);
+	ExportBlackMarket(XComHQ);
 
 	Emit("END|seq=" $ Seq $ "|lines=" $ (LineCount + 1));
 	return true;
@@ -231,7 +233,7 @@ function ExportResearch(XComGameState_HeadquartersXCom XComHQ)
 	local XComGameStateHistory History;
 	local XComGameState_Tech Tech, CurTech;
 	local array<XComGameState_Tech> Normal, Shadow, Done;
-	local array<StateObjectReference> DoneRefs;
+	local array<StateObjectReference> DoneRefs, Breakthroughs;
 	local StateObjectReference Ref;
 	local XComGameState_HeadquartersProjectResearch Proj;
 	local bool bHasShadowChamber, bExhausted;
@@ -260,8 +262,10 @@ function ExportResearch(XComGameState_HeadquartersXCom XComHQ)
 	}
 	else if (Normal.Length == 0)
 	{
-		// The game would roll a breakthrough tech the next time the list is built.
-		bExhausted = true;
+		// The game rolls a breakthrough tech the next time the list is built, if there is one
+		// to roll. GetAvailableBreakthroughTechs only reads (same filter calls as above).
+		Breakthroughs = XComHQ.GetAvailableBreakthroughTechs(true);
+		bExhausted = Breakthroughs.Length > 0;
 	}
 
 	if (bHasShadowChamber)
@@ -699,6 +703,8 @@ function ExportFacilities(XComGameState_HeadquartersXCom XComHQ)
 {
 	local XComGameState_HeadquartersRoom Room;
 	local array<XComGameState_HeadquartersRoom> Rooms;
+	local XComGameState_GeoscapeEntity At;
+	local string S;
 	local int i;
 
 	foreach `XCOMHISTORY.IterateByClassType(class'XComGameState_HeadquartersRoom', Room)
@@ -712,9 +718,14 @@ function ExportFacilities(XComGameState_HeadquartersXCom XComHQ)
 	}
 
 	Emit("SECTION|name=facilities|count=" $ Rooms.Length);
-	Emit("AVENGER|construction_rate=" $ XComHQ.ConstructionRate
+	S = "AVENGER|construction_rate=" $ XComHQ.ConstructionRate
 		$ "|power=" $ XComHQ.GetPowerConsumed() $ "/" $ XComHQ.GetPowerProduced()
-		$ (XComHQ.bInstantSingleExcavation ? "|instant_excavation=1" : ""));
+		$ (XComHQ.bInstantSingleExcavation ? "|instant_excavation=1" : "");
+	// Where the Avenger is parked (or scanning): XComHQ.CurrentLocation
+	At = XComGameState_GeoscapeEntity(`XCOMHISTORY.GetGameStateForObjectID(XComHQ.CurrentLocation.ObjectID));
+	if (At != none)
+		S $= "|at_id=" $ At.ObjectID $ "|at_kind=" $ SiteKind(At);
+	Emit(S);
 
 	foreach Rooms(Room)
 		ExportRoom(XComHQ, Room);
@@ -2053,6 +2064,355 @@ function ExportRecruits(XComGameState_HeadquartersXCom XComHQ)
 }
 
 //---------------------------------------------------------------------------------------
+// Scan sites: the geoscape entities of the scan-site bar at the bottom of UIStrategyMap,
+// XComHQ.GetAvailableScanningSites (read-only: it iterates the history and calls
+// CanBeScanned / ShouldBeVisible / GetResistanceFaction). Regions are left out: their
+// contact and outpost scans are in REGION. Scan time and percentage are the scan button's
+// (GetNumScanDaysRemaining is overridden by the supply drop; GetNumScanHoursRemaining and
+// GetScanPercentComplete only read the scan fields and the GameTime state).
+// Never called: anything that rolls (Haven.GetScanIntelReward) or submits.
+//---------------------------------------------------------------------------------------
+function ExportScanSites(XComGameState_HeadquartersXCom XComHQ)
+{
+	local array<XComGameState_ScanningSite> Sites, Listed;
+	local XComGameState_ScanningSite Site;
+
+	Sites = XComHQ.GetAvailableScanningSites();
+	foreach Sites(Site)
+	{
+		if (XComGameState_WorldRegion(Site) == none)
+			Listed.AddItem(Site);
+	}
+
+	Emit("SECTION|name=scan_sites|count=" $ Listed.Length);
+	foreach Listed(Site)
+		ExportScanSite(XComHQ, Site);
+}
+
+function ExportScanSite(XComGameState_HeadquartersXCom XComHQ, XComGameState_ScanningSite Site)
+{
+	local XComGameState_PointOfInterest POI;
+	local XComGameState_ResourceCache Cache;
+	local XComGameState_BlackMarket Market;
+	local XComGameState_Haven Haven;
+	local XComGameState_ResistanceFaction Faction;
+	local X2PointOfInterestTemplate POITemplate;
+	local name RewardType;
+	local string S, Types;
+	local int ScansLeft;
+	local bool bScanFields;
+
+	POI = XComGameState_PointOfInterest(Site);
+	Cache = XComGameState_ResourceCache(Site);
+	Market = XComGameState_BlackMarket(Site);
+	Haven = XComGameState_Haven(Site);
+
+	S = "SCAN_SITE|site_id=" $ Site.ObjectID $ "|kind=" $ SiteKind(Site);
+
+	// Faction HQ of a faction XCOM has not met: the map shows an unknown faction icon only
+	if (Haven != none)
+	{
+		Faction = Haven.GetResistanceFaction();
+		if (Faction == none || !Faction.bMetXCom)
+		{
+			S $= (Faction != none ? "|faction_id=" $ Faction.ObjectID : "") $ "|known=0";
+			Emit(S);
+			return;
+		}
+	}
+
+	S $= "|name=" $ Esc(Site.GetDisplayName());
+	S $= ContinentFields(Site);
+	bScanFields = true;
+
+	if (POI != none)
+	{
+		POITemplate = POI.GetMyTemplate();
+		S $= "|poi_t=" $ POI.GetMyTemplateName();
+		S $= "|reward=" $ Esc(POI.GetRewardDescriptionString());
+		if (POITemplate != none)
+		{
+			foreach POITemplate.RewardTypes(RewardType)
+				Types $= (Types == "" ? "" : ",") $ RewardType;
+		}
+		S $= "|reward_t=" $ Types;
+		// Spoiler: the rolled amounts, shown only by the scan-complete popup (UIAlert)
+		S $= "|reward_amount=" $ Esc(POI.GetRewardValuesString());
+		// Spoiler: when it disappears unless the Avenger is there (reset on every scan start)
+		if (POITemplate != none && !POITemplate.bNeverExpires)
+			S $= "|despawn_h=" $ Max(class'X2StrategyGameRulesetDataStructures'.static.DifferenceInHours(POI.DespawnTime, `STRATEGYRULES.GameTime), 0);
+	}
+	else if (Cache != none)
+	{
+		// Tooltip: the total left; each scan gives ResourcesToGiveNextScan (Update)
+		S $= "|supplies=" $ (Cache.ResourcesRemainingInCache + Cache.ResourcesToGiveNextScan);
+		S $= "|next_supplies=" $ Cache.ResourcesToGiveNextScan;
+		ScansLeft = 1;
+		if (Cache.ResourcesPerScan > 0)
+			ScansLeft += (Cache.ResourcesRemainingInCache + Cache.ResourcesPerScan - 1) / Cache.ResourcesPerScan;
+		S $= "|scans_done=" $ Cache.NumScansCompleted $ "|scans_total=" $ (Cache.NumScansCompleted + ScansLeft);
+	}
+	else if (Market != none)
+	{
+		// Open: no scan button, the Black Market icon; state is in BLACK_MARKET
+		if (Market.bIsOpen)
+		{
+			S $= "|open=1";
+			bScanFields = false;
+		}
+	}
+	else if (Haven != none)
+	{
+		S $= "|faction_id=" $ Faction.ObjectID $ "|faction_t=" $ Faction.GetMyTemplateName();
+		S $= "|mode=" $ Esc(Faction.GetResistanceModeLabel());
+		S $= "|mode_t=" $ (Faction.GetMyTemplate() != none ? Faction.GetMyTemplate().ResistanceMode : '');
+	}
+	else
+	{
+		S $= "|class=" $ Site.Class.Name;
+	}
+
+	if (bScanFields)
+		S $= ScanFields(Site);
+	if (XComHQ.CurrentLocation.ObjectID == Site.ObjectID)
+		S $= "|here=1";
+	Emit(S);
+}
+
+// "|scan_h=..|scan_days=..|pct=..": the scan button's days, the hours behind them, the meter.
+static function string ScanFields(XComGameState_ScanningSite Site)
+{
+	return "|scan_h=" $ Site.GetNumScanHoursRemaining()
+		$ "|scan_days=" $ Site.GetNumScanDaysRemaining()
+		$ "|pct=" $ Site.GetScanPercentComplete();
+}
+
+// Kind of a geoscape entity, for SCAN_SITE.kind and AVENGER.at_kind.
+static function string SiteKind(XComGameState_GeoscapeEntity Entity)
+{
+	local XComGameState_Haven Haven;
+
+	if (XComGameState_PointOfInterest(Entity) != none)
+		return "poi";
+	if (XComGameState_ResourceCache(Entity) != none)
+		return "supply_drop";
+	if (XComGameState_BlackMarket(Entity) != none)
+		return "black_market";
+	Haven = XComGameState_Haven(Entity);
+	if (Haven != none)
+		return (Haven.GetResistanceFaction() != none ? "faction_hq" : "haven");
+	if (XComGameState_WorldRegion(Entity) != none)
+		return "region";
+	if (XComGameState_MissionSite(Entity) != none)
+		return "mission";
+	return "other";
+}
+
+// "|continent=..|continent_id=.." of the entity's continent (or of its region's), if any.
+static function string ContinentFields(XComGameState_GeoscapeEntity Entity)
+{
+	local XComGameState_Continent Continent;
+	local XComGameState_WorldRegion Region;
+
+	Continent = Entity.GetContinent();
+	if (Continent == none)
+	{
+		Region = Entity.GetWorldRegion();
+		if (Region != none)
+			Continent = Region.GetContinent();
+	}
+	if (Continent == none || Continent.GetMyTemplate() == none)
+		return "";
+	return "|continent=" $ Esc(Continent.GetMyTemplate().DisplayName) $ "|continent_id=" $ Continent.ObjectID;
+}
+
+//---------------------------------------------------------------------------------------
+// Black Market (XComGameState_BlackMarket), read from its fields. Never called:
+// UpdateBuyPrices / GetItemPrice (roll prices and change the state; the sell screen calls them
+// when it opens), UpdateTechRushItems (the buy screen recomputes tech rush prices when it opens
+// and submits), RewardTemplate.IsRewardAvailableFn.
+// Goods are re-rolled at every month end, also while the market is hidden or closed
+// (ResetBlackMarketGoods), and bHasSeenNewGoods is cleared. Goods the player can look at (the
+// market is open, or they were seen before it closed) are BM_BUY / BM_SELL; goods no screen has
+// shown are BM_BUY_HIDDEN / BM_SELL_HIDDEN (spoiler records, not counted).
+//---------------------------------------------------------------------------------------
+function ExportBlackMarket(XComGameState_HeadquartersXCom XComHQ)
+{
+	local XComGameStateHistory History;
+	local XComGameState_BlackMarket Market;
+	local XComGameState_Item Item;
+	local array<StateObjectReference> TradeItems;
+	local array<string> Lines;
+	local StateObjectReference Ref;
+	local string S, Status, BuyRecord, SellRecord;
+	local int i, Pass, Count, Price, ItemCost;
+	local bool bVisible, bInterest;
+
+	History = `XCOMHISTORY;
+	Market = XComGameState_BlackMarket(History.GetSingleGameStateObjectForClass(class'XComGameState_BlackMarket', true));
+	if (Market == none)
+	{
+		Emit("SECTION|name=black_market|count=0|status=missing");
+		return;
+	}
+
+	if (Market.bForceClosed)
+		Status = "closed";
+	else if (Market.bIsOpen)
+		Status = "open";
+	else if (Market.bNeedsScan)
+		Status = "needs_scan";
+	else
+		Status = "hidden";
+	bVisible = Market.bIsOpen || Market.bHasSeenNewGoods;
+	BuyRecord = bVisible ? "BM_BUY" : "BM_BUY_HIDDEN";
+	SellRecord = bVisible ? "BM_SELL" : "BM_SELL_HIDDEN";
+
+	// Goods on sale, in the screen's order (UIBlackMarket_Buy lists GetForSaleList as it is)
+	for (i = 0; i < Market.ForSaleItems.Length; i++)
+	{
+		S = BuyRecord $ "|pos=" $ (i + 1) $ BuyItemFields(XComHQ, Market.ForSaleItems[i]);
+		Lines.AddItem(S);
+	}
+
+	// Sell list as UIBlackMarket_Sell shows it: priced items still in the inventory, the
+	// ones the market is interested in first (SortByInterest), then the rest in BuyPrices order.
+	// Price as UIBlackMarket_SellItem.PopulateData: + BuyPricePercentIncrease, capped at the
+	// item's supply cost. Items the screen would price on opening get price_pending=1.
+	TradeItems = XComHQ.GetTradingPostItems();
+	for (Pass = 0; Pass < 2; Pass++)
+	{
+		for (i = 0; i < Market.BuyPrices.Length; i++)
+		{
+			if (TradeItems.Find('ObjectID', Market.BuyPrices[i].ItemRef.ObjectID) == INDEX_NONE)
+				continue;
+			Item = XComGameState_Item(History.GetGameStateForObjectID(Market.BuyPrices[i].ItemRef.ObjectID));
+			if (Item == none || Item.GetMyTemplate() == none || Item.Quantity <= 0)
+				continue;
+			bInterest = Market.InterestTemplates.Find(Item.GetMyTemplateName()) != INDEX_NONE;
+			if (bInterest != (Pass == 0))
+				continue;
+
+			Price = Market.BuyPrices[i].Price + Market.BuyPrices[i].Price * (Market.BuyPricePercentIncrease / 100.0f);
+			ItemCost = class'UIUtilities_Strategy'.static.GetCostQuantity(Item.GetMyTemplate().Cost, 'Supplies');
+			if (ItemCost > 0)
+				Price = Min(Price, ItemCost);
+
+			S = SellRecord $ SellItemFields(Item, bInterest) $ "|price=" $ Price;
+			Lines.AddItem(S);
+		}
+	}
+	foreach TradeItems(Ref)
+	{
+		if (Market.BuyPrices.Find('ItemRef', Ref) != INDEX_NONE)
+			continue;
+		Item = XComGameState_Item(History.GetGameStateForObjectID(Ref.ObjectID));
+		if (Item == none || Item.GetMyTemplate() == none || Item.Quantity <= 0)
+			continue;
+		bInterest = Market.InterestTemplates.Find(Item.GetMyTemplateName()) != INDEX_NONE;
+		Lines.AddItem(SellRecord $ SellItemFields(Item, bInterest) $ "|price_pending=1");
+	}
+
+	Count = bVisible ? Lines.Length : 0;
+	Emit("SECTION|name=black_market|count=" $ Count);
+
+	S = "BLACK_MARKET|site_id=" $ Market.ObjectID $ "|state=" $ Status;
+	if (Market.bNeedsScan || Market.bIsOpen)
+		S $= ContinentFields(Market);
+	if (Market.bNeedsScan)
+		S $= ScanFields(Market);
+	if (XComHQ.CurrentLocation.ObjectID == Market.ObjectID)
+		S $= "|here=1";
+	if (Market.bIsOpen && !Market.bHasSeenNewGoods)
+		S $= "|new_goods=1";
+	if (Market.GoodsCostPercentDiscount > 0)
+		S $= "|buy_discount_pct=" $ Market.GoodsCostPercentDiscount;
+	if (Market.BuyPricePercentIncrease > 0)
+		S $= "|sell_bonus_pct=" $ Market.BuyPricePercentIncrease;
+	// Spoiler: the market shows up instead of the first POI spawned after OpeningTime
+	if (Status == "hidden")
+		S $= "|appear_h=" $ Max(class'X2StrategyGameRulesetDataStructures'.static.DifferenceInHours(Market.OpeningTime, `STRATEGYRULES.GameTime), 0);
+	Emit(S);
+
+	foreach Lines(S)
+		Emit(S);
+}
+
+// Fields of one Black Market commodity: title, kind, price (CostFields: the same scalars and
+// discount as UIBlackMarket_Buy.DisplayConfirmBuyDialog and XComHQ.CanAffordCommodity).
+function string BuyItemFields(XComGameState_HeadquartersXCom XComHQ, Commodity Goods)
+{
+	local XComGameStateHistory History;
+	local XComGameState_Reward Reward;
+	local XComGameState_BaseObject Target;
+	local XComGameState_Item Item;
+	local XComGameState_Tech Tech;
+	local XComGameState_Unit Unit;
+	local name RewardName, TargetName;
+	local string S, Kind;
+
+	History = `XCOMHISTORY;
+	Reward = XComGameState_Reward(History.GetGameStateForObjectID(Goods.RewardRef.ObjectID));
+	if (Reward != none)
+	{
+		RewardName = Reward.GetMyTemplateName();
+		Target = History.GetGameStateForObjectID(Reward.RewardObjectReference.ObjectID);
+	}
+	Item = XComGameState_Item(Target);
+	Tech = XComGameState_Tech(Target);
+	Unit = XComGameState_Unit(Target);
+
+	if (RewardName == 'Reward_Item')
+		Kind = "item";
+	else if (RewardName == 'Reward_TechRush')
+		Kind = "tech_rush";
+	else if (RewardName == 'Reward_Scientist' || RewardName == 'Reward_Engineer' || RewardName == 'Reward_Soldier')
+		Kind = "personnel";
+	else if (RewardName == 'Reward_Supplies')
+		Kind = "supplies";
+	else if (RewardName == 'Reward_ChosenInformation')
+		Kind = "chosen_info";
+	else if (XComGameState_MissionSite(Target) != none)
+		Kind = "mission";
+	else
+		Kind = "other";
+
+	if (Item != none)
+		TargetName = Item.GetMyTemplateName();
+	else if (Tech != none)
+		TargetName = Tech.GetMyTemplateName();
+	else if (Unit != none)
+		TargetName = Unit.GetMyTemplateName();
+
+	S = "|name=" $ Esc(Goods.Title) $ "|kind=" $ Kind $ "|reward_t=" $ RewardName;
+	if (TargetName != '')
+		S $= "|target_t=" $ TargetName;
+	if (Item != none)
+		S $= "|qty=" $ Item.Quantity;
+	S $= CostFields(XComHQ, Goods.Cost, Goods.CostScalars, Goods.DiscountPercent);
+	// The buy screen drops tech rushes that can no longer be rushed when it opens
+	if (Tech != none && (XComHQ.TechIsResearched(Tech.GetReference()) || !Tech.CanBeRushed()))
+		S $= "|stale=1";
+	S $= "|desc=" $ Esc(Goods.Desc);
+	return S;
+}
+
+static function string SellItemFields(XComGameState_Item Item, bool bInterest)
+{
+	local string S;
+
+	S = "|item=" $ Esc(Item.GetMyTemplate().GetItemFriendlyName());
+	S $= "|item_t=" $ Item.GetMyTemplateName();
+	S $= "|qty=" $ Item.Quantity;
+	if (bInterest)
+		S $= "|interest=1";
+	// The sale gives price x quantity / batch supplies (TradingPostTransaction)
+	if (Item.GetMyTemplate().TradingPostBatchSize > 1)
+		S $= "|batch=" $ Item.GetMyTemplate().TradingPostBatchSize;
+	return S;
+}
+
+//---------------------------------------------------------------------------------------
 // Resources (the Avenger HUD resource bar, plus cores and ability points)
 //---------------------------------------------------------------------------------------
 function ExportResources(XComGameState_HeadquartersXCom XComHQ)
@@ -2431,18 +2791,25 @@ static function bool HasPerksToAssign(XComGameState_Unit Unit, array<SoldierClas
 // UIArmory_PromotionHero (GetAbilityPointCost, CanPurchaseAbility). The tree was rolled when
 // the soldier became a squaddie and is only read here. "Learned" is a lookup in the earned
 // abilities instead of the native HasSoldierAbility. Cells no promotion screen shows go to
-// S_PERK_HIDDEN. Psi Operatives learn in the Psi Lab without AP and are skipped.
+// S_PERK_HIDDEN when the class config fixes them, S_PERK_ROLLED (spoiler) when they were rolled:
+// a RandomDeckName slot (hero XCOM row), an ability that differs from the configured slot, or
+// a cell past the configured slots (the Training Center abilities RollForTrainingCenterAbilities
+// appends). Visible rolled cells stay S_PERK with rolled=1. Psi Operatives learn in the Psi Lab
+// without AP and are skipped.
 function ExportSoldierPerks(XComGameState_HeadquartersXCom XComHQ, XComGameState_Unit Unit, array<SoldierClassAbilityType> Earned, bool bTrainingCenter)
 {
 	local X2AbilityTemplateManager AbilityMgr;
+	local X2SoldierClassTemplate ClassTemplate;
 	local X2AbilityTemplate Template, PrereqTemplate;
 	local array<SoldierClassAbilityType> RankAbilities;
+	local array<SoldierClassAbilitySlot> Slots;
 	local name AbilityName, Prereq;
 	local string S, Prereqs, PrereqsT;
 	local int Rank, NumRanks, Branch, Cost, AP;
-	local bool bHero, bCanUseAP, bFreePick, bPowerful, bReached, bVisible, bCanBuy;
+	local bool bHero, bCanUseAP, bFreePick, bPowerful, bReached, bVisible, bCanBuy, bRolled;
 
-	if (Unit.GetSoldierClassTemplateName() == 'PsiOperative' || Unit.GetSoldierClassTemplate() == none)
+	ClassTemplate = Unit.GetSoldierClassTemplate();
+	if (Unit.GetSoldierClassTemplateName() == 'PsiOperative' || ClassTemplate == none)
 		return;
 
 	AbilityMgr = class'X2AbilityTemplateManager'.static.GetAbilityTemplateManager();
@@ -2455,6 +2822,11 @@ function ExportSoldierPerks(XComGameState_HeadquartersXCom XComHQ, XComGameState
 	for (Rank = 0; Rank < NumRanks; Rank++)
 	{
 		RankAbilities = Unit.AbilityTree[Rank].Abilities;
+		// The configured slots of this rank (GetAbilitySlots only returns a config array; the
+		// range check avoids its RedScreen)
+		Slots.Length = 0;
+		if (Rank < ClassTemplate.GetMaxConfiguredRank())
+			Slots = ClassTemplate.GetAbilitySlots(Rank);
 		bReached = Rank < Unit.GetRank();
 		// HasPurchasedPerkAtRank(Rank, 2): nothing taken from the first two branches yet
 		bFreePick = !bHero;
@@ -2496,12 +2868,22 @@ function ExportSoldierPerks(XComGameState_HeadquartersXCom XComHQ, XComGameState
 			bVisible = bReached && Branch < 4 && (Branch < 2 || bCanUseAP);
 			bCanBuy = bReached && Cost <= AP && PrereqsT == "" && (bCanUseAP || (Branch < 2 && Cost == 0));
 
-			S = (bVisible ? "S_PERK" : "S_PERK_HIDDEN") $ "|id=" $ Unit.ObjectID;
+			bRolled = Branch >= Slots.Length;
+			if (!bRolled)
+				bRolled = Slots[Branch].RandomDeckName != '' || Slots[Branch].AbilityType.AbilityName != AbilityName;
+
+			if (bVisible)
+				S = "S_PERK";
+			else
+				S = (bRolled ? "S_PERK_ROLLED" : "S_PERK_HIDDEN");
+			S $= "|id=" $ Unit.ObjectID;
 			S $= "|rank_n=" $ (Rank + 1) $ "|branch=" $ Branch;
 			S $= "|abil=" $ Esc(Template.LocFriendlyName) $ "|abil_t=" $ AbilityName;
 			S $= "|ap_cost=" $ Cost $ "|can_buy=" $ (bCanBuy ? "1" : "0");
 			if (PrereqsT != "")
 				S $= "|prereq=" $ Prereqs $ "|prereq_t=" $ PrereqsT;
+			if (bVisible && bRolled)
+				S $= "|rolled=1";
 			Emit(S);
 		}
 	}
@@ -2974,6 +3356,9 @@ function ExportMission(XComGameState_HeadquartersXCom XComHQ, XComGameState_Miss
 	S $= "|reward=" $ Esc(Mission.GetRewardAmountString());
 	if (Mission.Expiring)
 		S $= "|expires_h=" $ Mission.GetHoursRemaining();
+	// The map pin's "about to expire" marker (UIStrategyMapItem.UpdateExpiration)
+	if (Mission.AboutToExpire())
+		S $= "|expiring=1";
 	bLocked = IsMissionLocked(Mission, Source, Region);
 	bCanLaunch = Mission.CanLaunchMission(FailReason) && !bLocked;
 	S $= "|can_launch=" $ (bCanLaunch ? "1" : "0");

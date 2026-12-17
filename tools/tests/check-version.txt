@@ -13,16 +13,16 @@
 [0005.00] XSE: XSE|BEGIN|seq=4|trigger=console
 [0005.00] XSE: XSE|END|seq=4|lines=2
 [0006.00] XSE: XSE|BEGIN|v=5|export=5|trigger=console
-[0002.00] XSE: XSE|BEGIN|v=10|seq=1|trigger=console|date=2035-03-01T08:00|history=11|realtime=100|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
+[0002.00] XSE: XSE|BEGIN|v=11|seq=1|trigger=console|date=2035-03-01T08:00|history=11|realtime=100|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
 [0002.00] XSE: XSE|CAMPAIGN|campaign=|status=missing
 [0002.00] XSE: XSE|END|seq=1|lines=3
 [0007.00] XSE: XSE|BEGIN|v=3|export=6|trigger=console
 # expect-exit 1
-# expect-error 3 v1 export: this checker reads only format v10
-# expect-error 6 v9 export: this checker reads only format v10
+# expect-error 3 v1 export: this checker reads only format v11
+# expect-error 6 v9 export: this checker reads only format v11
 # expect-error 10 SKIP: missing required field(s): trigger, reason
 # expect-error 10 SKIP: unknown field 'old'
-# expect-error 11 v99 export: this checker reads only format v10
-# expect-error 13 export without v: this checker reads only format v10
-# expect-error 15 v5 export: this checker reads only format v10
-# expect-error 19 v3 export: this checker reads only format v10
+# expect-error 11 v99 export: this checker reads only format v11
+# expect-error 13 export without v: this checker reads only format v11
+# expect-error 15 v5 export: this checker reads only format v11
+# expect-error 19 v3 export: this checker reads only format v11

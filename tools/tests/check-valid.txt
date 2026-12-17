@@ -3,7 +3,7 @@
 [0001.50] XSE: XSE|SKIP|trigger=avenger_open|reason=unchanged|load=1|history=10
 [0001.60] XSE: XSE|SKIP|trigger=choose_research_open|reason=not_on_trigger_screen|screen=UIAlert
 [0001.70] XSE: XSE|SKIP|trigger=console|reason=not_in_strategy
-[0002.00] XSE: XSE|BEGIN|v=10|seq=1|trigger=mission_screen_open|date=2035-03-01T08:00|history=11|realtime=100|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIMission_GOps|selected_mission=401
+[0002.00] XSE: XSE|BEGIN|v=11|seq=1|trigger=mission_screen_open|date=2035-03-01T08:00|history=11|realtime=100|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIMission_GOps|selected_mission=401
 [0002.00] XSE: XSE|CAMPAIGN|campaign=03/01/2035 08:00:00|difficulty=Veteran|difficulty_n=1|tactical_difficulty_n=1|strategy_difficulty_n=1|game_length_n=3|ironman=0|tutorial=0|xpack_narrative=1|integrated_dlc=1|second_wave=Test Option,|second_wave_t=TestOption,UnknownOption|narrative_dlc_t=DLC_2|required_dlc_t=
 [0002.00] XSE: XSE|ENCTEST|raw=Ranger|esc=Ranger
 [0002.00] XSE: XSE|SECTION|name=resources|count=1
@@ -17,6 +17,8 @@
 [0002.00] XSE: XSE|S_ABIL|id=101|abil=Phantom|abil_t=Phantom
 [0002.00] XSE: XSE|S_PERK|id=101|rank_n=1|branch=1|abil=Slash|abil_t=SwordSlice|ap_cost=0|can_buy=1
 [0002.00] XSE: XSE|S_PERK_HIDDEN|id=101|rank_n=2|branch=0|abil=Shadowstrike|abil_t=Shadowstrike|ap_cost=11|can_buy=0|prereq=Phantom 2|prereq_t=Phantom2
+[0002.00] XSE: XSE|S_PERK|id=101|rank_n=1|branch=2|abil=Deadeye|abil_t=Deadeye|ap_cost=10|can_buy=0|rolled=1
+[0002.00] XSE: XSE|S_PERK_ROLLED|id=101|rank_n=3|branch=2|abil=Serial|abil_t=InTheZone|ap_cost=20|can_buy=0
 [0002.00] XSE: XSE|S_TRAIT|id=101|trait=Fear of Fire|trait_t=FearOfFire|perfect_missions=2|desc=Panics near fire
 [0002.00] XSE: XSE|S_TRAIT_PENDING|id=101|trait=Cautious|trait_t=Trait_Cautious|desc=Hides
 [0002.00] XSE: XSE|S_ITEM|id=101|slot=eInvSlot_PrimaryWeapon|item=Rifle|item_t=AssaultRifle_CV|upg_slots=2|upg_used=1|upgrades=Scope|upgrades_t=AimUpgrade_Bsc
@@ -30,7 +32,7 @@
 [0002.00] XSE: XSE|STAFF|id=201|name=Test Engineer|type=engineer|char_t=Engineer|skill=5|status=busy|status_text=Busy|location=Power Relay|slot_t=PowerRelayStaffSlot|room_id=301
 [0002.00] XSE: XSE|STAFF|id=202|name=Test Scientist|type=scientist|char_t=HeadScientist|skill=10|status=available|status_text=Available|head=1
 [0002.00] XSE: XSE|SECTION|name=missions|count=2
-[0002.00] XSE: XSE|MISSION|id=401|source=GUERRILLA OP|source_t=MissionSource_GuerillaOp|mission=Recover the item|mission_t=RecoverItem|op=Operation Test|region=Test Region|region_t=WorldRegion_Test|difficulty=Moderate|reward=Supplies|expires_h=72|can_launch=1|max_soldiers=6|squad_max=5
+[0002.00] XSE: XSE|MISSION|id=401|source=GUERRILLA OP|source_t=MissionSource_GuerillaOp|mission=Recover the item|mission_t=RecoverItem|op=Operation Test|region=Test Region|region_t=WorldRegion_Test|difficulty=Moderate|reward=Supplies|expires_h=20|expiring=1|can_launch=1|max_soldiers=6|squad_max=5
 [0002.00] XSE: XSE|M_REWARD|id=401|reward=50 Supplies|reward_t=Reward_Supplies
 [0002.00] XSE: XSE|M_SITREP|id=401|sitrep=Test Sitrep|sitrep_t=TestSitRep|negative=1|desc=A test sitrep
 [0002.00] XSE: XSE|M_DARKEVENT|id=401|hidden=0|de=Test Event|de_t=DarkEvent_Test|summary=A test dark event|pre=Stop it
@@ -52,7 +54,7 @@
 [0002.00] XSE: XSE|BUILD_QUEUE|item=Test Item A|item_t=TestItemA|hours=-2
 [0002.00] XSE: XSE|BUILD|tab=misc|item=Test Item B|item_t=TestItemB|cat=utility|tier=1|owned=0|hours=0|instant=1|cost=25 Supplies|cost_t=Supplies:25|afford=1|eng_discount_pct=10|can_build=1|req=|one_time=1
 [0002.00] XSE: XSE|SECTION|name=facilities|count=2
-[0002.00] XSE: XSE|AVENGER|construction_rate=10|power=6/12|instant_excavation=1
+[0002.00] XSE: XSE|AVENGER|construction_rate=10|power=6/12|instant_excavation=1|at_id=1001|at_kind=poi
 [0002.00] XSE: XSE|ROOM|room_id=301|map=1|row=0|state=core|facility=Power Relay|facility_t=PowerCore|power=12|queue=
 [0002.00] XSE: XSE|R_STAFF|room_id=301|kind=facility|slot=0|type=engineer|slot_t=PowerRelayStaffSlot|unit=Test Engineer|unit_id=201|skill=5|bonus=+2 Power
 [0002.00] XSE: XSE|R_UPGRADE|room_id=301|status=installed|upgrade=Test Upgrade|upgrade_t=TestUpgrade
@@ -62,12 +64,13 @@
 [0002.00] XSE: XSE|SECTION|name=gts|count=2
 [0002.00] XSE: XSE|GTS_UNLOCK|unlock=Squad Size I|unlock_t=SquadSizeIUnlock|purchased=1|summary=One more soldier
 [0002.00] XSE: XSE|GTS_UNLOCK|unlock=Biggest Booms|unlock_t=BiggestBoomsUnlock|cost=75 Supplies|cost_t=Supplies:75|afford=1|can_buy=0|req=Sergeant|classes_t=Grenadier|summary=Grenades crit
-[0002.00] XSE: XSE|SECTION|name=resistance|count=4
+[0002.00] XSE: XSE|SECTION|name=resistance|count=5
 [0002.00] XSE: XSE|RES_NETWORK|contacts=2/3|contact_researched=1|outpost_researched=0|month_end_h=95
 [0002.00] XSE: XSE|CONTINENT|continent_id=501|continent=Test Continent|continent_t=Continent_Test|hidden=1|hidden_bonus=Test Bonus|hidden_bonus_t=ResCard_Test|hidden_bonus_summary=Test
 [0002.00] XSE: XSE|REGION|region_id=511|region=Test Region|region_t=WorldRegion_Test|continent_id=501|level=contact|res_hq=1|linked=512|supply=50
 [0002.00] XSE: XSE|REGION|region_id=512|region=Other Region|region_t=WorldRegion_Other|continent_id=501|level=unlocked|linked=511|supply=30|next=contact|cost=40 Intel|cost_t=Intel:40|afford=1|has_capacity=1|next_days=3-5|supply_after=30
 [0002.00] XSE: XSE|FACTION|faction_id=521|known=1|faction=Test Faction|faction_t=Faction_Test|faction_name=Test Name|influence=Low|influence_level=0|order_slots=1|next_slot_locked=1
+[0002.00] XSE: XSE|FACTION|faction_id=522|known=0
 [0002.00] XSE: XSE|R_ORDER|column=wild|slot=0|empty=1
 [0002.00] XSE: XSE|R_ORDER|column=Faction_Test|slot=0|card=Test Order|card_t=ResCard_Test|card_faction_t=Faction_Test|summary=A test order
 [0002.00] XSE: XSE|R_HAND|card=Other Order|card_t=ResCard_Other|card_faction_t=Faction_Test|summary=Another test order
@@ -89,11 +92,29 @@
 [0002.00] XSE: XSE|EVENT|pos=3|text=Select an op|kind=resistance|hours=-1|prompt=1
 [0002.00] XSE: XSE|SECTION|name=recruits|count=1
 [0002.00] XSE: XSE|RECRUIT|id=901|name=Test Recruit|country=Test Country|country_t=Country_Test|cost=25 Supplies|cost_t=Supplies:25|afford=1|will=40|hp=4|aim=65|mob=12|def=0|dodge=0|hack=5|psi=0|comint=Standard|comint_t=eComInt_Standard
-[0002.00] XSE: XSE|END|seq=1|lines=87
+[0002.00] XSE: XSE|SECTION|name=scan_sites|count=6
+[0002.00] XSE: XSE|SCAN_SITE|site_id=1001|kind=poi|name=Test Rumor|continent=Test Continent|continent_id=501|poi_t=POI_Test|reward=Supplies|reward_t=Reward_Supplies|reward_amount=60 Supplies|despawn_h=200|scan_h=30|scan_days=2|pct=25|here=1
+[0002.00] XSE: XSE|SCAN_SITE|site_id=1002|kind=supply_drop|name=Supply Drop|continent=Test Continent|continent_id=501|supplies=100|next_supplies=25|scans_done=1|scans_total=4|scan_h=12|scan_days=9|pct=50
+[0002.00] XSE: XSE|SCAN_SITE|site_id=1003|kind=black_market|name=Black Market|continent=Test Continent|continent_id=501|open=1
+[0002.00] XSE: XSE|SCAN_SITE|site_id=1004|kind=faction_hq|name=Test Faction HQ|continent=Test Continent|continent_id=501|faction_id=521|faction_t=Faction_Test|mode=Intel Mode|mode_t=ResistanceMode_Test|scan_h=48|scan_days=2|pct=0
+[0002.00] XSE: XSE|SCAN_SITE|site_id=1005|kind=faction_hq|faction_id=522|known=0
+[0002.00] XSE: XSE|SCAN_SITE|site_id=1006|kind=other|name=Mod Site|class=XComGameState_TestSite|scan_h=24|scan_days=1|pct=0
+[0002.00] XSE: XSE|SECTION|name=black_market|count=5
+[0002.00] XSE: XSE|BLACK_MARKET|site_id=1003|state=open|continent=Test Continent|continent_id=501|new_goods=1|buy_discount_pct=10|sell_bonus_pct=20
+[0002.00] XSE: XSE|BM_BUY|pos=1|name=Test Scope|kind=item|reward_t=Reward_Item|target_t=AimUpgrade_Adv|qty=1|cost=30 Intel|cost_t=Intel:30|afford=1|desc=A test scope
+[0002.00] XSE: XSE|BM_BUY|pos=2|name=Rush Test Tech A|kind=tech_rush|reward_t=Reward_TechRush|target_t=TestTechA|cost=40 Intel|cost_t=Intel:40|afford=1|stale=1|desc=Finish a research now
+[0002.00] XSE: XSE|BM_SELL|item=Test Corpse|item_t=CorpseTest|qty=2|interest=1|price=40
+[0002.00] XSE: XSE|BM_SELL|item=Alien Alloy|item_t=AlienAlloy|qty=10|batch=5|price=8
+[0002.00] XSE: XSE|BM_SELL|item=Elerium Core|item_t=EleriumCore|qty=1|price_pending=1
+[0002.00] XSE: XSE|END|seq=1|lines=104
 [0003.00] XSE: XSE|PHASE|phase=tactical|seq=2|campaign=03/01/2035 08:00:00|date=2035-03-01T09:00|mission=Operation Test|mission_id=401
 [0004.00] XSE: XSE|PHASE|phase=tactical|seq=3|campaign=|date=2035-03-01T09:00
-[0002.00] XSE: XSE|BEGIN|v=10|seq=4|trigger=console|date=2035-03-01T12:00|history=14|realtime=100|load=2|load_kind=from_tactical|rewind=0|campaign_changed=0|screen=
+[0002.00] XSE: XSE|BEGIN|v=11|seq=4|trigger=console|date=2035-03-01T12:00|history=14|realtime=100|load=2|load_kind=from_tactical|rewind=0|campaign_changed=0|screen=
 [0002.00] XSE: XSE|CAMPAIGN|campaign=|status=missing
-[0002.00] XSE: XSE|END|seq=4|lines=3
-[0005.00] ScriptLog: a copied line with XSE|BEGIN|v=10 in it is not an XSE line
+[0002.00] XSE: XSE|SECTION|name=black_market|count=0
+[0002.00] XSE: XSE|BLACK_MARKET|site_id=1003|state=hidden|appear_h=300
+[0002.00] XSE: XSE|BM_BUY_HIDDEN|pos=1|name=Test Scope|kind=item|reward_t=Reward_Item|target_t=AimUpgrade_Adv|qty=1|cost=30 Intel|cost_t=Intel:30|afford=1|desc=A test scope
+[0002.00] XSE: XSE|BM_SELL_HIDDEN|item=Test Corpse|item_t=CorpseTest|qty=2|interest=1|price=40
+[0002.00] XSE: XSE|END|seq=4|lines=7
+[0005.00] ScriptLog: a copied line with XSE|BEGIN|v=11 in it is not an XSE line
 # expect-exit 0

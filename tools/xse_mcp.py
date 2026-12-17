@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["mcp>=2,<3"]
 # ///
-"""Local stdio MCP server for WOTCStrategyExport: the status / get / soldier commands of xse_query.py.
+"""Local stdio MCP server for WOTCStrategyExport: the status / get / soldier / explain commands of xse_query.py.
 
 Run with uv, which installs the dependency on first use:
     uv run tools/xse_mcp.py
@@ -30,8 +30,11 @@ mcp = MCPServer(
     "xse",
     instructions=(
         "XCOM 2: War of the Chosen strategy-layer state, from the latest export the "
-        "WOTCStrategyExport mod wrote to Launch.log. Every result starts with the export it came "
-        "from (seq, date, screen); FORMAT.md in the mod's repository explains every record and field."
+        "WOTCStrategyExport mod wrote to Launch.log. Call status first: it says how old the export "
+        "is and whether the mod is older than these tools. Every result starts with the export it "
+        "came from (seq, date, screen). Lines are RECORD|field=value|...; to learn what a record or "
+        "field means, call explain with its name (M_ENEMIES, M_ENEMIES.cached_fl, in_squad), which "
+        "returns the matching part of the format documentation."
     ),
 )
 
@@ -53,8 +56,9 @@ def _run(fn, **kwargs) -> str:
 
 @mcp.tool(structured_output=False, annotations=READ_ONLY)
 def status() -> str:
-    """Which export is the latest (seq, load, date, screen, trigger, campaign), whether it comes
-    from an earlier game process, and the last SKIP or PHASE line logged after it, which tells
+    """Which export is the latest (seq, load, date, screen, trigger, campaign), when it was written
+    in real time, whether it comes from an earlier game process, whether its format is older than
+    these tools (and what it lacks), and the last SKIP or PHASE line logged after it, which tells
     whether the export may be out of date."""
     return _run(xq.status_text)
 
@@ -65,11 +69,15 @@ def get(
     full: Annotated[bool, Field(description="Also return what is omitted by default: summary and desc "
                                             "fields, infinite inventory items, completed research")] = False,
     visibility: Visibility = "player",
+    ids: Annotated[list[str] | None, Field(description="Only the records with one of these ids (fields "
+                                                       "id or *_id, e.g. a MISSION id) or template names "
+                                                       "(*_t), with their sub-records, shown whole")] = None,
 ) -> str:
     """Sections of the latest export. Each record is followed by its sub-records; a soldier's
     abilities are merged into one S_ABILS line. The last lines say what was omitted and which
     fields the game UI does not show."""
-    return _run(xq.get_text, sections=sections, full=full, full_hint="full=true", visibility=visibility)
+    return _run(xq.get_text, sections=sections, full=full, full_hint="full=true", visibility=visibility,
+                ids=ids)
 
 
 @mcp.tool(structured_output=False, annotations=READ_ONLY)
@@ -79,8 +87,21 @@ def soldier(
                                           "with in_squad=1")],
     visibility: Visibility = "player",
 ) -> str:
-    """One soldier (or the squad) with stats, abilities, equipment, traits and bonds together."""
+    """One soldier (or the squad) with stats, abilities, equipment, traits and bonds together. The
+    first lines say how the name was matched; when several soldiers match, only a list of them is
+    returned, to ask again by id."""
     return _run(xq.soldier_text, who=who, visibility=visibility)
+
+
+@mcp.tool(structured_output=False, annotations=READ_ONLY)
+def explain(
+    names: Annotated[list[str], Field(description="Record types (SOLDIER), fields (M_ENEMIES.cached_fl, "
+                                                  "or a bare field name), or section headings of the "
+                                                  "format documentation")],
+) -> str:
+    """What the format documentation (FORMAT.md) says about records, fields or sections: a record's
+    table row, the sentences that name a field, or a whole section, plus pointers to sections."""
+    return _run(xq.explain_text, names=names)
 
 
 if __name__ == "__main__":

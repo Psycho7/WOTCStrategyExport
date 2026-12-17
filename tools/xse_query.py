@@ -14,7 +14,7 @@ import re
 import sys
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 SPEC_PATH = Path(__file__).with_name("XseExportSpec.json")
@@ -64,6 +64,16 @@ class Log:
     after: list = field(default_factory=list)   # SKIP / PHASE lines after the last complete block
     open_block: bool = False                    # a BEGIN without END after the last block
     note: str | None = None                     # the "# ..." line when a backup is read
+    opened: datetime | None = None              # "Log file open, 12/16/26 18:36:56" (local time)
+    begin_secs: list = field(default_factory=list)  # each block's "[0728.81]": seconds after opened
+
+
+def _log_opened(text):
+    m = re.match(r"Log: Log file open, (\d\d/\d\d/\d\d \d\d:\d\d:\d\d)", text)
+    try:
+        return datetime.strptime(m[1], "%m/%d/%y %H:%M:%S") if m else None
+    except ValueError:
+        return None
 
 
 def scan_log(path: Path) -> Log:
@@ -72,17 +82,23 @@ def scan_log(path: Path) -> Log:
         return log
     data = path.read_bytes()  # shared access on Windows: the running game is not disturbed
     utf16 = data[:2] in (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
-    cur = None
+    text = data.decode("utf-16" if utf16 else "utf-8-sig", "replace")
+    log.opened = _log_opened(text)
+    cur, secs = None, None
     # Everything after the first "XSE|" of a line, like Read-XseExport.ps1
-    for body in re.findall(r"XSE\|([^\r\n]*)", data.decode("utf-16" if utf16 else "utf-8-sig", "replace")):
+    for m in re.finditer(r"XSE\|([^\r\n]*)", text):
+        body = m[1]
         if body.startswith("BEGIN|"):
             cur = []
+            stamp = re.match(r"\[(\d+\.\d+)\]", text[text.rfind("\n", 0, m.start()) + 1:m.start()])
+            secs = float(stamp[1]) if stamp else None
         if body.startswith(("SKIP|", "PHASE|")):  # outside blocks; kept even after an unfinished BEGIN
             log.after.append(body)
         if cur is not None:
             cur.append(body)
             if body.startswith("END|"):
                 log.blocks.append(cur)
+                log.begin_secs.append(secs)
                 log.after, cur = [], None
     log.open_block = cur is not None
     return log
@@ -132,16 +148,66 @@ def parse_record(body: str) -> Record:
     return Record(rtype, [(k, v if sep else None) for k, sep, v in (p.partition("=") for p in parts)])
 
 
-def load_spec(version):
-    """The spec for this format version; the newest one (with a note) when there is none."""
+def _spec_versions():
     try:
-        versions = json.loads(SPEC_PATH.read_text(encoding="utf-8"))["versions"]
+        return json.loads(SPEC_PATH.read_text(encoding="utf-8"))["versions"]
     except (OSError, ValueError, KeyError) as e:
         raise XseError(f"Cannot read {SPEC_PATH.name}: {e}")
+
+
+def load_spec(version):
+    """The spec for this format version; the newest one (with a note) when there is none."""
+    versions = _spec_versions()
     if version in versions:
         return versions[version], None
     newest = max(versions, key=int)
     return versions[newest], f"# note: no rules for format v={version}; using the v={newest} rules"
+
+
+def _rule_fields(rule):
+    fields = rule.get("required", []) + rule.get("optional", [])
+    for case in rule.get("variants", {}).get("cases", {}).values():
+        fields += case.get("required", []) + case.get("optional", [])
+    return list(dict.fromkeys(fields))
+
+
+def version_gap(ex, types=None):
+    """(export version, newest version, what the newest format adds to these record types, or to
+    all when types is None). The list is empty when the export is not older than the newest rules."""
+    versions, v = _spec_versions(), ex.begin.value("v")
+    newest = max(versions, key=int)
+    if not v.isdigit() or int(v) >= int(newest) or v not in versions:
+        return v, newest, []
+    old, new = versions[v]["records"], versions[newest]["records"]
+    gap = []
+    for t, rule in new.items():
+        if types is None or t in types:
+            added = [f for f in _rule_fields(rule) if t in old and f not in _rule_fields(old[t])]
+            gap += ([f"{t} records"] if t not in old
+                    else [f"{t} fields {', '.join(_short_fields(added))}"] if added else [])
+    return v, newest, gap
+
+
+def _short_fields(fields):
+    """will_abil, aim_abil, hp_abil -> {will,aim,hp}_abil when three or more share a suffix."""
+    by_suffix = {}
+    for f in fields:
+        if "_" in f:
+            by_suffix.setdefault(f.rsplit("_", 1)[1], []).append(f)
+    out = []
+    for f in fields:
+        group = by_suffix.get(f.rsplit("_", 1)[1], []) if "_" in f else []
+        if len(group) < 3:
+            out.append(f)
+        elif f == group[0]:
+            out.append("{" + ",".join(g.rsplit("_", 1)[0] for g in group) + "}_" + f.rsplit("_", 1)[1])
+    return out
+
+
+def _gap_note(ex, types=None, where=""):
+    v, newest, gap = version_gap(ex, types)
+    return ([f"# this export is format v{v}; v{newest} adds{where}: {'; '.join(gap)}. "
+             "Deploy the newest mod and export again to get them"] if gap else [])
 
 
 @dataclass
@@ -300,12 +366,29 @@ _AFTER_HINTS = {
 }
 
 
+def _real_time_line(log):
+    """When the export was written and the log last written, in local time, and how long ago."""
+    now = datetime.now()
+
+    def at(t):
+        mins = max(0, int((now - t).total_seconds() // 60))
+        ago = f"{mins} min" if mins < 120 else f"{mins // 60} h {mins % 60} min"
+        return f"{t:%Y-%m-%d %H:%M:%S} ({ago} ago)"
+    parts = []
+    if log.opened and log.begin_secs and log.begin_secs[-1] is not None:
+        parts.append("exported=" + at(log.opened + timedelta(seconds=log.begin_secs[-1])))
+    parts.append("log_written=" + at(datetime.fromtimestamp(log.path.stat().st_mtime)))
+    return "real_time: " + " ".join(parts) + f" now={now:%Y-%m-%d %H:%M}"
+
+
 def status_text(log_path=None) -> str:
     log, ex, _ = _latest(log_path)
     out = [log.note] if log.note else []
     out.append(f"source={log.path.name} old_process={int(bool(log.note))}")
     keys = ("v", "seq", "export", "load", "load_kind", "date", "screen", "trigger", "rewind", "history")
     out.append("export: " + " ".join(f"{k}={ex.begin.value(k)}" for k in keys if ex.begin.get(k) is not None))
+    out.append(_real_time_line(log))
+    out += _gap_note(ex)
     campaign = next((r for r in ex.head if r.type == "CAMPAIGN"), None)
     if campaign:
         out.append(f"campaign={query_value(campaign.get('campaign') or '')}")
@@ -336,25 +419,50 @@ def merge_abilities(main, kids):
     return [Record("S_ABILS", [("id", main.get("id")), ("abil", None), ("abil_t", None)], line)] + rest
 
 
-def get_text(sections, full=False, log_path=None, full_hint="--full", visibility="player") -> str:
+def section_types(spec, name):
+    """The record types of a section: the counted ones and their sub-records."""
+    counted = spec["sections"].get(name, [])
+    return set(counted) | {t for t, (_, dst, _) in _sub_rules(spec).items() if dst in counted}
+
+
+def _matches(main, ids):
+    """main has one of ids as an id field (id, *_id) or template name (*_t)."""
+    return any(v is not None and (k == "id" or k.endswith(("_id", "_t"))) and decode(v) in ids
+               for k, v in main.fields)
+
+
+def get_text(sections, full=False, log_path=None, full_hint="--full", visibility="player", ids=None) -> str:
     _, ex, out = _latest(log_path)
-    known = list(ex.spec["sections"])
+    v, newest, _ = version_gap(ex)
+    newest_spec = load_spec(newest)[0]
+    known = list(dict.fromkeys([*ex.spec["sections"], *newest_spec["sections"]]))
     wanted = list(dict.fromkeys(n for s in sections for n in (known if s == "all" else [s])))
     if not wanted:
         return "\n".join(out + ["# no section asked for; sections: " + ", ".join(known)]) + "\n"
-    full = full or visibility == "spoiler"   # spoilers are few: show them whole
-    omitted, marks = Counter(), ({}, {})
+    ids = {str(i).strip() for i in ids or [] if str(i).strip()}
+    full = full or visibility == "spoiler" or bool(ids)   # spoilers and picked records are few: show them whole
+    omitted, marks, no_match, found = Counter(), ({}, {}), [], False
     for name in wanted:
         if name not in known and name not in ex.sections:
             out.append(f"# unknown section '{name}'; sections: " + ", ".join(known))
             continue
         if name not in ex.sections:
-            out.append(f"# section '{name}' is not in this export")
+            out.append(f"# section '{name}' is not in this export" + (
+                f": it is new in a format after v{v} (the newest is v{newest}); deploy the newest mod "
+                "and export again" if name not in ex.spec["sections"] else ""))
             continue
         header, recs = ex.sections[name]
+        groups = group_section(recs, ex.spec)
+        if ids:
+            groups = [g for g in groups if _matches(g[0], ids)]
+            if not groups:   # a section named only through "all" is left out silently
+                no_match += [name] if name in sections else []
+                continue
+            found = True
         out.append(header.render())
+        out += _gap_note(ex, section_types(newest_spec, name), " to this section")
         n = 0
-        for main, kids in group_section(recs, ex.spec):
+        for main, kids in groups:
             if not full and (main.type == "R_DONE" or main.type == "INV" and main.get("infinite") == "1"):
                 omitted["R_DONE" if main.type == "R_DONE" else "INV infinite=1"] += 1 + len(kids)
                 continue
@@ -366,6 +474,10 @@ def get_text(sections, full=False, log_path=None, full_hint="--full", visibility
         elif n == 0:
             out.append(f"# no spoilers in section '{name}'" if visibility == "spoiler"
                        else f"# every record of section '{name}' was omitted")
+    if ids and (no_match or not found):
+        where = f"section {', '.join(no_match)}" if no_match else "any section asked for"
+        out.append(f"# no record in {where} has the id or template name {', '.join(sorted(ids))} "
+                   "(ids are fields named id or *_id, e.g. MISSION id, ROOM room_id)")
     if omitted:
         out.append(f"# omitted: {', '.join(f'{k}×{v}' for k, v in omitted.items())} ({full_hint} to include)")
     return "\n".join(out + _footer(marks)) + "\n"
@@ -375,13 +487,18 @@ def _find_soldiers(groups, key, out):
     """By id, then whole name or nickname, then part of one (any case), then the closest spellings."""
     def names(m):
         return [n for n in (m.value("name"), m.value("nick")) if n]
+    def found(how, chosen):
+        n = len(chosen)
+        out.append(f"# matched '{key}' {how}: {n} soldier{'s' if n > 1 else ''}")
+        return chosen
     k = key.casefold()
-    for match in (lambda m: m.get("id") == key,
-                  lambda m: key in names(m),
-                  lambda m: any(k in n.casefold() for n in names(m))):
+    for how, match in (("by id", lambda m: m.get("id") == key),
+                       ("by whole name or nickname", lambda m: key in names(m)),
+                       ("by part of a name or nickname (case ignored)",
+                        lambda m: any(k in n.casefold() for n in names(m)))):
         chosen = [g for g in groups if key and match(g[0])]  # an empty key would match everyone
         if chosen:
-            return chosen
+            return found(how, chosen)
     words = {}  # each name, nickname and word of one -> the soldiers who have it
     for g in groups:
         for n in names(g[0]):
@@ -389,8 +506,110 @@ def _find_soldiers(groups, key, out):
                 words.setdefault(w.casefold(), []).append(g)
     close = difflib.get_close_matches(k, words, n=3, cutoff=0.6) if key else []
     chosen = list({id(g[0]): g for w in close for g in words[w]}.values())
-    out.append(f"# no soldier with id or name '{key}'" + ("; the closest names:" if chosen else ""))
-    return chosen
+    out.append(f"# no soldier with id or name '{key}'")
+    return found("by the closest spelling of a name or nickname, a guess", chosen) if chosen else chosen
+
+
+_LIST_FIELDS = ("id", "name", "nick", "rank", "class", "status")
+FORMAT_PATH = SPEC_PATH.parent.parent / "FORMAT.md"
+
+
+def _format_doc():
+    """FORMAT.md as record rows (type -> table rows) and sections ([heading line, body lines])."""
+    try:
+        lines = FORMAT_PATH.read_text(encoding="utf-8").splitlines()
+    except OSError as e:
+        raise XseError(f"Cannot read {FORMAT_PATH.name}: {e}")
+    rows, sections, code = {}, [], False
+    for line in lines:
+        code ^= line.startswith("```")
+        if line.startswith("#") and not code:
+            sections.append([line])
+        elif sections:
+            sections[-1].append(line)
+        m = re.match(r"\| `([A-Z][A-Z0-9_]*)` \|", line)
+        if m:
+            rows.setdefault(m[1], []).append(line)
+    return rows, sections
+
+
+def _split_outside_parens(text, seps):
+    """Split after each of seps that is not inside （） or ()."""
+    parts, cur, depth = [], "", 0
+    for ch in text:
+        depth = depth + (ch in "（(") - (ch in "）)" and depth > 0)
+        cur += ch
+        if depth == 0 and ch in seps:
+            parts, cur = parts + [cur], ""
+    return parts + [cur] if cur.strip() else parts
+
+
+def _field_clauses(text, word):
+    """The sentences of a table cell that name the field; long lists only by the item that names it."""
+    out = []
+    for s in _split_outside_parens(text, "。；"):
+        if not word.search(s):
+            continue
+        if len(s) < 200:
+            out.append(s)
+            continue
+        items = _split_outside_parens(s, "、")
+        for i, item in enumerate(items):
+            if word.search(item):   # "a、b（about both）": take the items up to the explanation
+                end = next((j for j in range(i, len(items)) if "（" in items[j]), i)
+                out.append("".join(items[i:end + 1]).rstrip("、"))
+    return [c.strip(" |") for c in out]
+
+
+def _section_text(sections, i):
+    """Section i with its subsections."""
+    level = len(sections[i][0]) - len(sections[i][0].lstrip("#"))
+    end = next((j for j in range(i + 1, len(sections))
+                if len(sections[j][0]) - len(sections[j][0].lstrip("#")) <= level), len(sections))
+    return "\n".join(line for s in sections[i:end] for line in s).strip()
+
+
+def explain_text(names) -> str:
+    """FORMAT.md on records (SOLDIER), fields (M_ENEMIES.cached_fl, or a bare field name) and sections
+    (a heading or part of one): table rows, the sentences that name the field, and pointers to sections."""
+    rows, sections = _format_doc()
+    headings = [s[0].lstrip("#").strip() for s in sections]
+    out = []
+    for name in (n.strip() for n in names):
+        if not name:
+            continue
+        exact = [i for i, h in enumerate(headings) if h.casefold() == name.casefold()]
+        if exact:
+            out += [_section_text(sections, i) for i in exact]
+            continue
+        rtype, _, fld = name.partition(".") if name.split(".")[0].upper() in rows else ("", "", name)
+        rtype = rtype.upper()
+        word = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(fld or rtype)}(?![A-Za-z0-9_])")
+        hits = []
+        for t, lines in rows.items():
+            if rtype and t != rtype:
+                continue
+            for line in lines:
+                if not fld:
+                    hits.append(line)
+                else:   # only the sentences that name the field, with the record's name
+                    hits += [f"{t}: {c}" for c in _field_clauses(line.split("|", 2)[2], word)]
+        if not hits and rtype:   # the record's row does not name this field
+            hits = rows[rtype]
+        if not hits:
+            part = [i for i, h in enumerate(headings) if name.casefold() in h.casefold()]
+            if part:
+                out += [_section_text(sections, i) for i in part[:2]]
+                continue
+            out.append(f"# nothing in FORMAT.md for '{name}'. Records: {', '.join(rows)}. "
+                       f"Sections: {', '.join(h for h in headings if not h[:1] == 'v')}")
+            continue
+        out += hits
+        see = [h for s, h in zip(sections, headings) if not h[:1] == "v"   # not the version history
+               and any(word.search(line) for line in s[1:] if not line.startswith("| `"))]
+        if see:
+            out.append(f"# more in FORMAT.md sections (explain the heading to read one): {', '.join(see)}")
+    return "\n".join(out) + "\n"
 
 
 def soldier_text(who, log_path=None, visibility="player") -> str:
@@ -409,6 +628,11 @@ def soldier_text(who, log_path=None, visibility="player") -> str:
             out.append("# no soldier has in_squad=1")
     else:
         chosen = _find_soldiers(groups, key, out)
+        if len(chosen) > 1:   # a short list; the caller asks again by id
+            out += [m.render([k for k, _ in m.fields if k not in _LIST_FIELDS]) for m, _ in chosen]
+            out.append("# several soldiers match: ask again with one of these ids")
+            return "\n".join(out) + "\n"
+    out += _gap_note(ex, section_types(load_spec(version_gap(ex)[1])[0], "soldiers"), " to soldiers") if chosen else []
     marks = ({}, {})
     # A pair record of two chosen soldiers (squad) is shown once, under the first.
     rows = [r for m, k in chosen for r in [m] + merge_abilities(m, k) + linked_records(recs, ex.spec, m)]
@@ -434,16 +658,22 @@ def main(argv=None) -> int:
     g = sub.add_parser("get", parents=[vis], help="sections of the latest export")
     g.add_argument("sections", nargs="+", help="section names, or 'all'")
     g.add_argument("--full", action="store_true", help="do not omit long text, base items, completed research")
+    g.add_argument("--id", action="append", dest="ids", metavar="ID",
+                   help="only the records with this id (id, *_id) or template name (*_t), with their sub-records; "
+                        "repeat for more")
     s = sub.add_parser("soldier", parents=[vis], help="one soldier, or 'squad'")
     s.add_argument("who", help="soldier id, name or nickname (or part of one), or 'squad'")
+    e = sub.add_parser("explain", help="what FORMAT.md says about records, fields or sections")
+    e.add_argument("names", nargs="+", help="SOLDIER, M_ENEMIES.cached_fl, a field name, or a section heading")
     a = p.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     try:
         text = {"read": lambda: read_text(a.all, a.raw, a.log_path, a.visibility),
                 "status": lambda: status_text(a.log_path),
-                "get": lambda: get_text(a.sections, a.full, a.log_path, visibility=a.visibility),
-                "soldier": lambda: soldier_text(a.who, a.log_path, a.visibility)}[a.cmd]()
+                "get": lambda: get_text(a.sections, a.full, a.log_path, visibility=a.visibility, ids=a.ids),
+                "soldier": lambda: soldier_text(a.who, a.log_path, a.visibility),
+                "explain": lambda: explain_text(a.names)}[a.cmd]()
     except XseError as e:
         print(e)
         return 1

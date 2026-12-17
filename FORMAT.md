@@ -182,6 +182,7 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 - 时间：`hours`（0 = 瞬间完成，并标 `instant=1`；-1 = 无法推进；-2 = 未知），`days`（向上取整，和界面一致），`time`（界面上的文字）。
 - 费用：`cost`（界面上的文字），`cost_t`（`Template:qty,...`，已计入倍率和折扣），`afford` 0/1。暂停的项目和已完成的非重复科研费用为空，和界面一致。
 - 科研标记：`instant`、`breakthrough`、`inspired`、`repeatable`、`autopsy`（只在为 1 时出现）。
+- 空值：显示名取不到时为空；模板名（`*_t`）取不到时为 `None`（UnrealScript 的空名字），例如不属于任何地区的任务是 `region=|region_t=None`。`Reward_None` 是游戏里"没有奖励"的奖励模板，不是空值，对应的 `reward` 为空。
 - 表里写成 `x=1` 的标记都只在为 1 时出现；`upkeep`（ROOM、R_UPGRADE、FAC_BUILD）只在大于 0 时出现。
 - 研究和制造时间按原版公式只读计算。游戏自带的 `GetResearchHours` / `GetItemBuildTime` 会建临时游戏状态，所以不调用。请用 `time` 和界面对照。
 
@@ -298,13 +299,14 @@ pwsh -File tools\Read-XseExport.ps1 -Raw              # 不解码 \uXXXX
 
 ## 查询工具
 
-`xse_query.py` 还有三个命令，只看最新的一份完整导出，按需要返回其中一部分。`xse_mcp.py` 把这三个命令做成本地 MCP 服务器的三个工具，返回的文本完全相同。找日志和退回备份日志的规则同上一节。
+`xse_query.py` 还有三个命令，只看最新的一份完整导出，按需要返回其中一部分；`explain` 返回本文的相应部分。`xse_mcp.py` 把这四个命令做成本地 MCP 服务器的四个工具，返回的文本完全相同。找日志和退回备份日志的规则同上一节。
 
 ```
 python tools/xse_query.py status                      # 最新导出是哪一份，之后日志里又记了什么
-python tools/xse_query.py get <段名>... [--full]       # 按段取；段名见"段和计数"，all = 全部
+python tools/xse_query.py get <段名>... [--full] [--id <id>]... # 按段取；段名见"段和计数"，all = 全部
                                                       # read、get、soldier 都可以加 --visibility all|spoiler
 python tools/xse_query.py soldier <id|名字|绰号|squad> # 一个士兵（或小队里的每个士兵）合在一起
+python tools/xse_query.py explain <名字>...           # 本文对记录（SOLDIER）、字段（M_ENEMIES.cached_fl 或字段名）、小节标题的说明
 uv run tools/xse_mcp.py                               # MCP 服务器（stdio），uv 第一次运行时自动安装依赖
 ```
 
@@ -313,6 +315,8 @@ uv run tools/xse_mcp.py                               # MCP 服务器（stdio）
 ```
 source=Launch.log old_process=0
 export: v=7 seq=53 load=3 load_kind=from_tactical date=2035-08-12T05:11 screen=UIFacilityGrid trigger=avenger_focus rewind=0 history=107589
+real_time: exported=2026-12-16 18:49:04 (14 min ago) log_written=2026-12-16 18:49:04 (14 min ago) now=2026-12-16 19:03
+# this export is format v7; v8 adds: …. Deploy the newest mod and export again to get them
 campaign=2026.12.08-19.26.09
 after_export: none
 # nothing was logged after this export; this does not mean the game state is unchanged
@@ -320,6 +324,8 @@ after_export: none
 
 - `old_process=1`：读的是备份日志，这时第一行是上一节的 `#` 说明行。
 - `export`：最新导出的 `BEGIN` 字段，`campaign` 取自 `CAMPAIGN`。
+- `real_time`：本机时间。`exported` 是导出写进日志的时间，由日志第一行 `Log file open` 的时间加上 `BEGIN` 行开头的秒数算出，可能差一两秒；日志里没有这两样时不输出。`log_written` 是日志文件最后写入的时间。
+- 导出的格式版本比 `XseExportSpec.json` 里最新的旧时，另有一行 `#`，列出新版本多出的记录和字段（按 spec 的版本差异算出），这时要部署新版 mod 再导出一次。`get` 在每段的 `SECTION` 行后、`soldier` 在匹配说明后也有这一行，只列和这一段或士兵有关的；段是新版本才有的，"not in this export" 后面会写明原因。
 - `after_export`：这份导出之后，日志里最后一条 `SKIP` 或 `PHASE`，已解码。读备份日志时，当前 `Launch.log` 里的记录更晚，优先取它的。下一行 `#` 是说明：`PHASE` 表示已经进了战术层，导出已经过时；`not_on_trigger_screen` 表示玩家停在不导出的界面上，可能改了东西；`unchanged` 表示那一刻 history 序号没变。
 - `after_export: none` 不等于状态没变：比如从复仇者号主界面进军械库改装备，主界面只是失去焦点，军械库也不在触发表里，日志里什么都不会写。
 - 最后一份导出写到一半（有 `BEGIN` 没有 `END`）时，另有一行 `#` 说明，过一会儿再读。
@@ -331,10 +337,11 @@ after_export: none
 - `soldier` 还返回挂在别的士兵下、但另一方是这个士兵的 `S_COHESION`（`mate_id` 是他），放在他的记录最后；`soldier squad` 里两人都在时只返回一次。
 - 士兵的技能合成一行 `S_ABILS|id=<士兵>|abil=<显示名,…>|abil_t=<模板名,…>`，两个列表顺序一致，放在这个士兵的 `SOLDIER` 之后。显示名里的英文逗号写成 `,`。这一行是查询工具生成的，导出里没有。
 - 字段值已解码，只有三种字符保留转义，以免一条记录被拆开：`\` 写成 `\\`，`|` 写成 `|`，换行和其他控制字符写成 `\n` 或 `\uXXXX`。`read` 命令不受影响，仍和 `Read-XseExport.ps1` 一样全部解码。
+- `get --id`（MCP 工具 `ids`）：只返回 id 字段（`id`、`*_id`）或模板名（`*_t`）是这个值的主记录和它的子记录，不省略任何东西。用 `all` 时，没有匹配记录的段不输出；都没找到时有一行说明。
 - `get` 默认省略（`soldier` 全部返回）：`summary`、`desc` 字段，`infinite=1` 的 `INV`，`R_DONE`。省略了东西时，末尾有一行 `# omitted: summary×20, R_DONE×35 (--full to include)`。命令行用 `--full` 取回，MCP 工具用 `full=true`。
 - 返回的记录里出现了界面不显示的字段时，末尾有一行 `# not shown in the game UI …`，列出这些字段（`记录.字段`）。哪些字段算界面不显示，由 `XseExportSpec.json` 里各记录的 `uiHidden` 决定，和本文标"界面不显示"的字段一致；只表示可能和界面不同，具体差别看本文。剧透不列在这一行，见下面的 visibility。
 - 结果为空时有说明，不返回空文本：段名写错时列出全部段名；导出里没有这一段时说明；段里没有记录时说明（`SECTION` 行的 `status` 照常输出）；`soldier` 找不到人时说明。
-- `soldier` 依次按 id、完整的名字或绰号、名字或绰号的一部分（不分大小写）查找，前一种找到了就不再往下找；都找不到时，返回拼写最接近的士兵，前面有一行 `# no soldier with id or name '…'; the closest names:`。
+- `soldier` 依次按 id、完整的名字或绰号、名字或绰号的一部分（不分大小写）查找，前一种找到了就不再往下找；都找不到时，按拼写最接近的猜，前面先有一行 `# no soldier with id or name '…'`。找到时有一行 `# matched '…' by …: N soldier(s)`，写明按哪种方式、匹配到几个人。匹配到不止一个人时，只列出名单（id、name、nick、rank、class、status），最后一行请用 id 再查。
 - `soldier squad` 返回 `in_squad=1` 的士兵。最上层不是编队界面（`screen` 不是 `UISquadSelect`）时，另有一行 `#` 说明：这时 `in_squad=1` 表示上一次出击的小队里还能出任务的人，见"SOLDIER 的 in_squad"。
 - 导出的格式版本在 `XseExportSpec.json` 里没有时，按最新版本的规则处理，并在第一行之后加一行 `# note`。
 

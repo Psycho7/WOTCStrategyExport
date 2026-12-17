@@ -262,7 +262,7 @@
           "scope": "block",
           "required": ["id", "name", "nick", "rank", "rank_n", "class", "class_t", "char_t", "status", "status_n", "status_unit", "hq_status", "mental", "mental_t", "will", "hp", "aim", "mob", "def", "dodge", "hack", "psi", "in_squad", "util_slots", "util_used", "pcs_slots"],
           "optional": ["grenade_slot", "ammo_slot", "heavy_slot", "comint", "comint_t", "ap", "ap_hidden", "can_rank_up", "perk_available"],
-          "uiHidden": ["comint", "comint_t", "ap_hidden", "can_rank_up", "perk_available"],
+          "uiHidden": ["ap_hidden", "can_rank_up", "perk_available"],
           "spoiler": ["ap_hidden"]
         },
         "S_BOND": { "scope": "block", "required": ["id", "mate_id", "mate", "level"], "optional": [] },

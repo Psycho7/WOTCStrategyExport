@@ -2092,10 +2092,10 @@ function ExportScanSites(XComGameState_HeadquartersXCom XComHQ)
 
 	Emit("SECTION|name=scan_sites|count=" $ Listed.Length);
 	foreach Listed(Site)
-		ExportScanSite(XComHQ, Site);
+		ExportScanSite(Site);
 }
 
-function ExportScanSite(XComGameState_HeadquartersXCom XComHQ, XComGameState_ScanningSite Site)
+function ExportScanSite(XComGameState_ScanningSite Site)
 {
 	local XComGameState_PointOfInterest POI;
 	local XComGameState_ResourceCache Cache;
@@ -2174,8 +2174,6 @@ function ExportScanSite(XComGameState_HeadquartersXCom XComHQ, XComGameState_Sca
 
 	if (bScanFields)
 		S $= ScanFields(Site);
-	if (XComHQ.CurrentLocation.ObjectID == Site.ObjectID)
-		S $= "|here=1";
 	Emit(S);
 }
 
@@ -2317,13 +2315,9 @@ function ExportBlackMarket(XComGameState_HeadquartersXCom XComHQ)
 	Count = bVisible ? Lines.Length : 0;
 	Emit("SECTION|name=black_market|count=" $ Count);
 
+	// Where it is and its scan: the SCAN_SITE of kind black_market (listed when it needs a scan
+	// or is open, ShouldBeVisible); where the Avenger is: AVENGER.at_id
 	S = "BLACK_MARKET|site_id=" $ Market.ObjectID $ "|state=" $ Status;
-	if (Market.bNeedsScan || Market.bIsOpen)
-		S $= ContinentFields(Market);
-	if (Market.bNeedsScan)
-		S $= ScanFields(Market);
-	if (XComHQ.CurrentLocation.ObjectID == Market.ObjectID)
-		S $= "|here=1";
 	if (Market.bIsOpen && !Market.bHasSeenNewGoods)
 		S $= "|new_goods=1";
 	if (Market.GoodsCostPercentDiscount > 0)

@@ -674,8 +674,7 @@ def scan_export(at="supply_drop", market="hidden"):
         b = [x + "|scan=contact|scan_hours=50|scan_days=3" if x.startswith("REGION|region_id=2|") else x for x in b]
     b += ["SECTION|name=scan_sites|count=4",
           "SCAN_SITE|site_id=600|kind=supply_drop|name=Drop|continent=Asia|continent_id=501|supplies=150"
-          "|next_supplies=50|scans_done=1|scans_total=4|scan_h=40|scan_days=9|pct=20"
-          + ("|here=1" if at == "supply_drop" else ""),
+          "|next_supplies=50|scans_done=1|scans_total=4|scan_h=40|scan_days=9|pct=20",
           "SCAN_SITE|site_id=601|kind=poi|name=Rumor|continent=Asia|continent_id=501|poi_t=POI_Scientist"
           "|reward=Scientist|reward_t=Reward_Scientist|reward_amount=1 Scientist|despawn_h=120|scan_h=96"
           "|scan_days=4|pct=0",
@@ -687,14 +686,12 @@ def scan_export(at="supply_drop", market="hidden"):
     elif market == "hidden":
         b += ["SECTION|name=black_market|count=0", "BLACK_MARKET|site_id=610|state=hidden|appear_h=300"]
     else:
-        here = "|here=1" if at == "black_market" else ""
         j = b.index("SECTION|name=scan_sites|count=4")
         b[j] = "SECTION|name=scan_sites|count=5"
         b.insert(j + 1, "SCAN_SITE|site_id=610|kind=black_market|name=Black Market|continent=Asia|continent_id=501"
-                        "|scan_h=30|scan_days=2|pct=10" + here)
+                        "|scan_h=30|scan_days=2|pct=10")
         b += ["SECTION|name=black_market|count=0",
-              f"BLACK_MARKET|site_id=610|state={market}|continent=Asia|continent_id=501|scan_h=30|scan_days=2"
-              "|pct=10" + here + "|new_goods=1|buy_discount_pct=10"]
+              f"BLACK_MARKET|site_id=610|state={market}|new_goods=1|buy_discount_pct=10"]
     b.append(f"END|seq=1|lines={len(b) + 1}")
     return b
 
@@ -861,12 +858,14 @@ class BriefingTest(TempLogs):
         out = xq.briefing_text(log_path=self.launch(*scan_export(at="region", market="needs_scan")))
         self.assertIn("B_CLOCK|h=50|days=3|kind=scan|region_id=2|site_kind=region|what=扫描完成：Beta（联络）|est=1\n", out)
         self.assertNotIn("site_kind=supply_drop", out)
-        self.assertEqual(self.lines(out, "B_BM"), ["B_BM|site_id=610|state=needs_scan|continent=Asia|scan_h=30"
-                                                   "|scan_days=2|pct=10|new_goods=1|buy_discount_pct=10"])
+        self.assertEqual(self.lines(out, "B_BM"), ["B_BM|site_id=610|state=needs_scan|new_goods=1|buy_discount_pct=10"])
+        self.assertIn("B_SCAN|site_id=610|kind=black_market|name=Black Market|continent=Asia|scan_h=30|scan_days=2"
+                      "|pct=10\n", out)
         out = xq.briefing_text(log_path=self.launch(*scan_export(at="black_market", market="needs_scan")))
         self.assertIn("B_CLOCK|h=30|days=2|kind=scan|site_id=610|site_kind=black_market"
                       "|what=扫描完成：Black Market|est=1\n", out)
-        self.assertIn("B_BM|site_id=610|state=needs_scan|continent=Asia|scan_h=30|scan_days=2|pct=10|here=1|", out)
+        self.assertIn("B_SCAN|site_id=610|kind=black_market|name=Black Market|continent=Asia|scan_h=30|scan_days=2"
+                      "|pct=10|here=1\n", out)
         out = xq.briefing_text(log_path=self.launch(*scan_export(market="missing")), visibility="all")
         self.assertNotIn("B_BM|", out)
         self.assertNotIn("black_market_appears", out)

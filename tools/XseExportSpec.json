@@ -251,15 +251,15 @@
     "SCAN_SITE": {
       "scope": "block",
       "required": ["site_id", "kind"],
-      "optional": ["known", "name", "continent", "continent_id", "poi_t", "reward", "reward_t", "reward_amount", "despawn_h", "supplies", "next_supplies", "scans_done", "scans_total", "open", "faction_id", "faction_t", "mode", "mode_t", "class", "scan_h", "scan_days", "pct", "here"],
+      "optional": ["known", "name", "continent", "continent_id", "poi_t", "reward", "reward_t", "reward_amount", "despawn_h", "supplies", "next_supplies", "scans_done", "scans_total", "open", "faction_id", "faction_t", "mode", "mode_t", "class", "scan_h", "scan_days", "pct"],
       "uiHidden": ["reward_amount", "despawn_h", "next_supplies", "scans_done", "scans_total", "scan_h"],
       "spoiler": ["reward_amount", "despawn_h"]
     },
     "BLACK_MARKET": {
       "scope": "block",
       "required": ["site_id", "state"],
-      "optional": ["continent", "continent_id", "scan_h", "scan_days", "pct", "here", "new_goods", "buy_discount_pct", "sell_bonus_pct", "appear_h"],
-      "uiHidden": ["scan_h", "buy_discount_pct", "sell_bonus_pct", "appear_h"],
+      "optional": ["new_goods", "buy_discount_pct", "sell_bonus_pct", "appear_h"],
+      "uiHidden": ["buy_discount_pct", "sell_bonus_pct", "appear_h"],
       "spoiler": ["appear_h"]
     },
     "BM_BUY": {
@@ -361,7 +361,6 @@
     { "from": "CHOSEN_TRAIT.chosen_id", "to": ["CHOSEN.chosen_id"] },
     { "from": "EVENT.action_id", "to": ["COVERT.action_id"] },
     { "from": "SCAN_SITE.continent_id", "to": ["CONTINENT.continent_id"] },
-    { "from": "SCAN_SITE.faction_id", "to": ["FACTION.faction_id"] },
-    { "from": "BLACK_MARKET.continent_id", "to": ["CONTINENT.continent_id"] }
+    { "from": "SCAN_SITE.faction_id", "to": ["FACTION.faction_id"] }
   ]
 }

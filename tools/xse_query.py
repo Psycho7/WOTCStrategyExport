@@ -1002,36 +1002,36 @@ class _Briefing:
         rows.sort(key=lambda x: (x[0] is None, x[0] if x[0] is not None else 0))
         self.out += [r for _, r in rows]
 
+    def avenger_at(self):
+        """AVENGER.at_id: the scan site, region or mission where the Avenger is (or None)."""
+        av = self.one("AVENGER")
+        return av.get("at_id") if av is not None else None
+
     def scan_clock(self, rows):
         """B_CLOCK lines of scanning: where the Avenger is, a scan completes in its scan_h (scans only
         go on there, and only while the player lets time pass: est=1). visibility=all adds the
         spoilers: when a POI disappears, when the Black Market can appear."""
         sites = self.recs("SCAN_SITE")
-        here = next((s for s in sites if s.get("here") == "1"), None)
-        b, h = self.line("B_CLOCK"), None
+        at = self.avenger_at()
+        here = next((s for s in sites if s.get("site_id") == at), None)
+        region = self.regions().get(at) if here is None and at is not None else None
+        b, h, what = self.line("B_CLOCK"), None, None
         if here is not None and here.get("scan_h") is not None:
             h = _int(here.use("scan_h"), None)
             b.hours(h).add("kind", "scan").add("site_id", here.use("site_id")).add("site_kind", here.use("kind"))
             what = "扫描完成：" + here.use("name")
             if here.get("kind") == "supply_drop" and here.get("next_supplies"):
                 what += f"（这次扫描给 {here.use('next_supplies')} 补给）"
-        elif here is None:
-            av = self.one("AVENGER")
-            region = self.regions().get(av.get("at_id")) if av is not None and av.get("at_kind") == "region" else None
-            if region is None or region.get("scan_hours") is None:
-                what = None
-            else:
-                h = _int(region.use("scan_hours"), None)
-                b.hours(h).add("kind", "scan").add("region_id", region.use("region_id")).add("site_kind", "region")
-                what = f"扫描完成：{region.use('region')}（{'联络' if region.get('scan') == 'contact' else '中继站'}）"
-        else:
-            what = None
+        elif region is not None and region.get("scan_hours") is not None:
+            h = _int(region.use("scan_hours"), None)
+            b.hours(h).add("kind", "scan").add("region_id", region.use("region_id")).add("site_kind", "region")
+            what = f"扫描完成：{region.use('region')}（{'联络' if region.get('scan') == 'contact' else '中继站'}）"
         if what is not None:
             rows.append((h, b.add("what", what).add("est", "1").text()))
         # Spoilers (visibility=all): Visible leaves them out otherwise
         for s in sites:
             # A POI does not disappear while the Avenger is there, and its timer restarts with every scan
-            if s.get("despawn_h") is None or s.get("here") == "1":
+            if s.get("despawn_h") is None or s is here:
                 continue
             b = self.line("B_CLOCK")
             h = _int(s.use("despawn_h"))
@@ -1410,19 +1410,20 @@ class _Briefing:
     # Fields of SCAN_SITE / BLACK_MARKET left out of B_SCAN / B_BM: ids given by name, and the
     # spoiler timers that are B_CLOCK lines
     SCAN_SKIP = {"continent_id", "despawn_h"}
-    BM_SKIP = {"continent_id", "appear_h"}
+    BM_SKIP = {"appear_h"}
 
     def scan_sites(self):
         """B_SCAN: every scan site of the geoscape's scan bar (SCAN_SITE), as exported."""
         if "scan_sites" not in self.ex.sections:
             self.need("scan_sites", "扫描点：传闻、补给空投点、黑市、派系总部")
             return
+        at = self.avenger_at()
         for s in self.recs("SCAN_SITE"):
             b = self.line("B_SCAN")
             for key in s:
                 if key not in self.SCAN_SKIP:
                     b.add(key, s.use(key))
-            self.out.append(b.text())
+            self.out.append(b.add("here", "1" if at is not None and s.get("site_id") == at else None).text())
 
     def black_market(self):
         """B_BM: the Black Market's state (BLACK_MARKET). Its goods and prices are not summed up here."""

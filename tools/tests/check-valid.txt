@@ -93,14 +93,14 @@
 [0002.00] XSE: XSE|SECTION|name=recruits|count=1
 [0002.00] XSE: XSE|RECRUIT|id=901|name=Test Recruit|country=Test Country|country_t=Country_Test|cost=25 Supplies|cost_t=Supplies:25|afford=1|will=40|hp=4|aim=65|mob=12|def=0|dodge=0|hack=5|psi=0|comint=Standard|comint_t=eComInt_Standard
 [0002.00] XSE: XSE|SECTION|name=scan_sites|count=6
-[0002.00] XSE: XSE|SCAN_SITE|site_id=1001|kind=poi|name=Test Rumor|continent=Test Continent|continent_id=501|poi_t=POI_Test|reward=Supplies|reward_t=Reward_Supplies|reward_amount=60 Supplies|despawn_h=200|scan_h=30|scan_days=2|pct=25|here=1
+[0002.00] XSE: XSE|SCAN_SITE|site_id=1001|kind=poi|name=Test Rumor|continent=Test Continent|continent_id=501|poi_t=POI_Test|reward=Supplies|reward_t=Reward_Supplies|reward_amount=60 Supplies|despawn_h=200|scan_h=30|scan_days=2|pct=25
 [0002.00] XSE: XSE|SCAN_SITE|site_id=1002|kind=supply_drop|name=Supply Drop|continent=Test Continent|continent_id=501|supplies=100|next_supplies=25|scans_done=1|scans_total=4|scan_h=12|scan_days=9|pct=50
 [0002.00] XSE: XSE|SCAN_SITE|site_id=1003|kind=black_market|name=Black Market|continent=Test Continent|continent_id=501|open=1
 [0002.00] XSE: XSE|SCAN_SITE|site_id=1004|kind=faction_hq|name=Test Faction HQ|continent=Test Continent|continent_id=501|faction_id=521|faction_t=Faction_Test|mode=Intel Mode|mode_t=ResistanceMode_Test|scan_h=48|scan_days=2|pct=0
 [0002.00] XSE: XSE|SCAN_SITE|site_id=1005|kind=faction_hq|faction_id=522|known=0
 [0002.00] XSE: XSE|SCAN_SITE|site_id=1006|kind=other|name=Mod Site|class=XComGameState_TestSite|scan_h=24|scan_days=1|pct=0
 [0002.00] XSE: XSE|SECTION|name=black_market|count=5
-[0002.00] XSE: XSE|BLACK_MARKET|site_id=1003|state=open|continent=Test Continent|continent_id=501|new_goods=1|buy_discount_pct=10|sell_bonus_pct=20
+[0002.00] XSE: XSE|BLACK_MARKET|site_id=1003|state=open|new_goods=1|buy_discount_pct=10|sell_bonus_pct=20
 [0002.00] XSE: XSE|BM_BUY|pos=1|name=Test Scope|kind=item|reward_t=Reward_Item|target_t=AimUpgrade_Adv|qty=1|cost=30 Intel|cost_t=Intel:30|afford=1|desc=A test scope
 [0002.00] XSE: XSE|BM_BUY|pos=2|name=Rush Test Tech A|kind=tech_rush|reward_t=Reward_TechRush|target_t=TestTechA|cost=40 Intel|cost_t=Intel:40|afford=1|stale=1|desc=Finish a research now
 [0002.00] XSE: XSE|BM_SELL|item=Test Corpse|item_t=CorpseTest|qty=2|interest=1|price=40

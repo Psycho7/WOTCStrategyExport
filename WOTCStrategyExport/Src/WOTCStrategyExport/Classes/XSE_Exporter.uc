@@ -805,7 +805,7 @@ function ExportRoom(XComGameState_HeadquartersXCom XComHQ, XComGameState_Headqua
 	if (Facility != none && !Room.UnderConstruction)
 		ExportStaffSlots(Room, Facility.StaffSlots, "facility", FT != none && FT.bHideStaffSlots);
 	else if (Room.BuildSlots.Length > 0 && (Room.UnderConstruction || Room.ClearingRoom || RoomState == "feature"))
-		ExportStaffSlots(Room, Room.BuildSlots, "build", false);
+		ExportStaffSlots(Room, Room.BuildSlots, "build", false, Room.UnderConstruction ? 1 : 0);   // construction uses only the first slot (UIRoomStaffContainer)
 
 	if (Facility != none && (RoomState == "core" || RoomState == "facility"))
 		ExportFacilityUpgrades(XComHQ, Room, Facility);
@@ -905,14 +905,14 @@ static function int EstimateClearHours(XComGameState_HeadquartersXCom XComHQ, XC
 	return (Work > 0) ? (Points / Work) : -1;
 }
 
-function ExportStaffSlots(XComGameState_HeadquartersRoom Room, array<StateObjectReference> SlotRefs, string Kind, bool bFacilityHidesSlots)
+function ExportStaffSlots(XComGameState_HeadquartersRoom Room, array<StateObjectReference> SlotRefs, string Kind, bool bFacilityHidesSlots, optional int MaxSlots)
 {
 	local XComGameState_StaffSlot Slot;
 	local XComGameState_Unit Unit;
 	local string S, SlotType;
 	local int i;
 
-	for (i = 0; i < SlotRefs.Length; i++)
+	for (i = 0; i < SlotRefs.Length && (MaxSlots == 0 || i < MaxSlots); i++)
 	{
 		Slot = XComGameState_StaffSlot(`XCOMHISTORY.GetGameStateForObjectID(SlotRefs[i].ObjectID));
 		if (Slot == none || Slot.GetMyTemplate() == none || Slot.IsHidden())

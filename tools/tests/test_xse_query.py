@@ -212,7 +212,9 @@ class GetTest(TempLogs):
         self.assertIn("RESEARCH|science=10|shadow_chamber=0", lines)
         self.assertIn("R_AVAIL|list=labs|tech=T|tech_t=T1", lines)
         self.assertFalse(any(l.startswith("R_DONE") for l in lines))
-        self.assertEqual(lines[-1], "# omitted: INV infinite=1×1, summary×1, R_DONE×1 (--full to include)")
+        self.assertEqual(lines[-2:], ["# omitted: INV infinite=1×1, summary×1, R_DONE×1 (--full to include)",
+                                      "# not shown in the game UI (may differ from the screen; see FORMAT.md): "
+                                      "RESEARCH.science"])
 
     def test_full(self):
         out = xq.get_text(["research"], full=True, log_path=self.launch(*export()))
@@ -330,7 +332,8 @@ class CommandLineTest(TempLogs):
 
 
 def spoiler_export(seq=1):
-    """An export with a spoiler field (M_ENEMIES), a spoiler record and a spoiler field on a soldier."""
+    """An export with a spoiler field (M_ENEMIES), a spoiler record and a field on a soldier that is only
+    not shown in the game UI (perfect_missions)."""
     body = [
         BEGIN.format(seq=seq, screen="UIMission_GOps"),
         "SECTION|name=soldiers|count=1",
@@ -353,11 +356,12 @@ class VisibilityTest(TempLogs):
 
     def test_player_by_default(self):
         out = xq.get_text(["soldiers", "missions"], full=True, log_path=self.path)
-        self.assertIn("S_TRAIT|id=1|trait=Fear|trait_t=FearOfFire|desc=d", out)
-        self.assertIn("M_ENEMIES|id=4|status=ok|shadow_count=6|shadow_crew=T, ?", out)
+        self.assertIn("S_TRAIT|id=1|trait=Fear|trait_t=FearOfFire|perfect_missions=2|desc=d", out)
+        self.assertIn("M_ENEMIES|id=4|status=ok|cached_fl=2|cached_al=1|shadow_count=6|shadow_crew=T, ?", out)
         self.assertNotIn("S_TRAIT_PENDING", out)
         self.assertNotIn("spoiler", out)  # the footers never hint at what was left out
-        self.assertIn("# not shown in the game UI (may differ from the screen; see FORMAT.md): MISSION.squad_max", out)
+        self.assertIn("# not shown in the game UI (may differ from the screen; see FORMAT.md): S_TRAIT.perfect_missions, "
+                      "MISSION.squad_max, M_ENEMIES.cached_fl, M_ENEMIES.cached_al", out)
         self.assertNotIn("PENDING", xq.soldier_text("1", log_path=self.path))
         self.assertNotIn("types=", xq.read_text(log_path=self.path))
 
@@ -365,19 +369,19 @@ class VisibilityTest(TempLogs):
         out = xq.get_text(["soldiers", "missions"], full=True, log_path=self.path, visibility="all")
         self.assertIn("S_TRAIT_PENDING|id=1|", out)
         self.assertIn("|perfect_missions=2|", out)
-        self.assertIn("# spoilers (the player cannot know these in the game): S_TRAIT.perfect_missions, "
+        self.assertIn("# spoilers (the player cannot know these in the game): "
                       "S_TRAIT_PENDING, M_ENEMIES.count, M_ENEMIES.types", out)
         self.assertEqual(xq.read_text(log_path=self.path, visibility="all"),
                          "\n".join(xq.decode(b) for b in spoiler_export()) + "\n\n")
 
     def test_spoiler_only(self):
         out = body(xq.get_text(["soldiers", "missions"], log_path=self.path, visibility="spoiler"))
-        self.assertEqual(out[1:5], [
-            "S_TRAIT|id=1|trait_t=FearOfFire|perfect_missions=2",
+        self.assertEqual(out[1:4], [
             "S_TRAIT_PENDING|id=1|trait=Cautious|trait_t=Trait_Cautious|desc=d",
             "SECTION|name=missions|count=1",
-            "M_ENEMIES|id=4|count=6|types=T|types_t=AdvTrooperM1|unknown_types=1|cached_fl=2|cached_al=1",
+            "M_ENEMIES|id=4|count=6|types=T|types_t=AdvTrooperM1|unknown_types=1",
         ])
+        self.assertNotIn("S_TRAIT|", "\n".join(out))   # perfect_missions is not a spoiler
         self.assertNotIn("SOLDIER|", "\n".join(out))
         self.assertIn("# no spoilers for this soldier", xq.soldier_text("1", log_path=self.launch(*export())
                                                                          , visibility="spoiler"))
@@ -571,10 +575,10 @@ class IssuesTest(TempLogs):
                                "|mental=M|will=40/50|comint=G|ap_hidden=7|pcs_slots=1|pcs=Chip|pcs_t=CommonPCSSpeed"
                                "|weapon=Gun|weapon_t=AssaultRifle_MG|upg=1/2|armor_item=Vest|armor_item_t=KevlarArmor")
         player = xq.roster_text(top=3, log_path=self.path)
-        self.assertNotIn("ap_hidden", player)
+        self.assertIn("|ap_hidden=7|", player)   # not a spoiler: only not shown in the game UI
         self.assertNotIn("spoiler", player)
-        self.assertIn("# spoilers (the player cannot know these in the game): SOLDIER.ap_hidden",
-                      xq.roster_text(top=3, log_path=self.path, visibility="all"))
+        self.assertIn("# not shown in the game UI (may differ from the screen; see FORMAT.md): SOLDIER.ap_hidden",
+                      player)
 
 
 def briefing_export(seq=1, extra_threats=(), extra_soldiers=(), events=None):
@@ -662,8 +666,7 @@ class BriefingTest(TempLogs):
         self.assertTrue(out.startswith(f"# briefing v=1 | export seq=1 v={V} date=2035-03-01T07:00 screen=UIFacilityGrid"))
         self.assertIn("| after: none | top=20 visibility=player", out.splitlines()[0])
         self.assertEqual(self.lines(out, "B_CLOCK"), [
-            "B_CLOCK|h=20|days=1|kind=covert|action_id=80|what=Edu",
-            "B_CLOCK|h=30|days=2|kind=mission_expires|mission_id=71|what=Ops",
+            "B_CLOCK|h=20|days=1|kind=covert|action_id=80|what=Edu",   # expires_h is a spoiler
             "B_CLOCK|h=100|days=5|kind=month_end|what=空投补给（月末）|rules=" + xq.MONTH_END_RULES + "|est=1",
             "B_CLOCK|weeks=2|kind=new_facility|what=新外星设施",
             "B_CLOCK|weeks=4|kind=retaliation|what=报复行动"])
@@ -746,8 +749,8 @@ class BriefingTest(TempLogs):
         self.assertIn("B_CLOCK|h=200|days=9|kind=fortress_doom|what=要塞的下一格化身进度|spoiler=1", full)
         self.assertIn("B_CLOCK|h=99|days=5|kind=month_end|", full)
         self.assertNotIn("kind=month_end|what=空投补给（月末）|rules=" + xq.MONTH_END_RULES + "|spoiler=1", full)
-        self.assertIn("# spoilers (the player cannot know these in the game): AVATAR.facility_doom_h, "
-                      "AVATAR.fortress_doom_h", full)
+        self.assertIn("# spoilers (the player cannot know these in the game): MISSION.expires_h, "
+                      "AVATAR.facility_doom_h, AVATAR.fortress_doom_h", full)
         self.assertIn("visibility=all", full.splitlines()[0])
 
     def test_without_month_end(self):
@@ -757,9 +760,11 @@ class BriefingTest(TempLogs):
         self.assertIn("B_COVERT|kind=slot|busy_action_id=80|busy=Edu|h=20\n", out)
 
     def test_spoiler_fields_are_not_used_by_player(self):
-        # all: this export has no spoiler field that briefing uses, so no spoiler=1 anywhere
-        out = xq.briefing_text(log_path=self.launch(*briefing_export()), visibility="all")
-        self.assertNotIn("spoiler=1", out)
+        # all: the only spoiler field of this export that briefing uses is MISSION.expires_h
+        path = self.launch(*briefing_export())
+        out = xq.briefing_text(log_path=path, visibility="all")
+        self.assertEqual([l.split("|")[:2] for l in body(out) if "spoiler=1" in l], [["B_MISSION", "mission_id=71"]])
+        self.assertNotIn("spoiler", xq.briefing_text(log_path=path))
 
     def test_cli_and_bad_visibility(self):
         path = self.launch(*briefing_export())

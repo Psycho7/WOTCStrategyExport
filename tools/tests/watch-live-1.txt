@@ -1,9 +1,9 @@
 Log: Log file open, 12/16/26 09:00:00
 Init: Synthetic Launch.log for Watch-XseExport tests, live log before rotation
-[0050.00] XSE: XSE|BEGIN|v=10|seq=1|trigger=avenger_open|date=2035-05-10T06:00|history=3000|realtime=2|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
+[0050.00] XSE: XSE|BEGIN|v=11|seq=1|trigger=avenger_open|date=2035-05-10T06:00|history=3000|realtime=2|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
 [0050.00] XSE: XSE|CAMPAIGN|campaign=12/01/2026 10:00:00|difficulty=\u8001\u5175|difficulty_n=1|tactical_difficulty_n=1|strategy_difficulty_n=1|game_length_n=3|ironman=0|tutorial=0|xpack_narrative=1|integrated_dlc=1|second_wave=|second_wave_t=|narrative_dlc_t=|required_dlc_t=
 [0050.00] XSE: XSE|RESOURCES|supplies=200|intel=40
 [0050.01] XSE: XSE|END|seq=1|lines=4
-[0060.00] XSE: XSE|BEGIN|v=10|seq=2|trigger=geoscape_open|date=2035-05-10T06:30|history=3004|realtime=12|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIStrategyMap
+[0060.00] XSE: XSE|BEGIN|v=11|seq=2|trigger=geoscape_open|date=2035-05-10T06:30|history=3004|realtime=12|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIStrategyMap
 [0060.00] XSE: XSE|CAMPAIGN|campaign=12/01/2026 10:00:00|difficulty=\u8001\u5175|difficulty_n=1|tactical_difficulty_n=1|strategy_difficulty_n=1|game_length_n=3|ironman=0|tutorial=0|xpack_narrative=1|integrated_dlc=1|second_wave=|second_wave_t=|narrative_dlc_t=|required_dlc_t=
 [0060.00] XSE: XSE|RESOURCES|supplies=210|intel=40

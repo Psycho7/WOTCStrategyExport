@@ -170,8 +170,8 @@ try {
     Assert ($r.campaign -eq $CampaignA -and $r.load -eq 1 -and $r.load_kind -eq 'save' -and $r.seq -eq 2 -and $r.screen -eq 'UIFacilityGrid' -and $r.rewind -eq 0 -and $r.campaign_changed -eq 1) 'campaigns: timeline fields from BEGIN and CAMPAIGN'
     Assert ($timeline[3].load_kind -eq 'from_tactical' -and $timeline[3].load -eq 2) 'campaigns: back from tactical'
     Assert ($timeline[4].rewind -eq 1 -and $timeline[4].dup_of -eq $timeline[2].file -and $null -eq $timeline[4].file) 'campaigns: rewind to an earlier state recorded as a duplicate'
-    Assert ((Get-Archived 'latest.txt') -eq (Get-Archived "$CampaignDirA/latest.txt") -and (Get-Archived 'latest.txt').StartsWith('BEGIN|v=10|seq=6|')) 'campaigns: global and campaign latest.txt are the newest export'
-    Assert ((Get-Archived 'unknown-campaign/latest.txt').StartsWith('BEGIN|v=10|seq=1|')) 'campaigns: unknown-campaign/latest.txt'
+    Assert ((Get-Archived 'latest.txt') -eq (Get-Archived "$CampaignDirA/latest.txt") -and (Get-Archived 'latest.txt').StartsWith('BEGIN|v=11|seq=6|')) 'campaigns: global and campaign latest.txt are the newest export'
+    Assert ((Get-Archived 'unknown-campaign/latest.txt').StartsWith('BEGIN|v=11|seq=1|')) 'campaigns: unknown-campaign/latest.txt'
     $phase = Get-PhaseLines
     Assert ($phase[0] -eq 'phase=strategy' -and $phase[1].StartsWith("PHASE|phase=tactical|seq=4|campaign=$CampaignA|")) 'campaigns: export after PHASE means strategy, PHASE line kept'
 
@@ -194,7 +194,7 @@ try {
     $phase = Get-PhaseLines
     Assert ($timeline.Count -eq 8 -and $timeline[7].campaign_changed -eq 1 -and $timeline[7].file -like "$CampaignDirA/*") 'campaigns live: switch back to campaign A'
     Assert ($phase[0] -eq 'phase=strategy' -and $phase[1].Contains('seq=2')) 'campaigns live: export after PHASE means strategy again'
-    Assert ((Get-Archived "$CampaignDirB/latest.txt").StartsWith('BEGIN|v=10|seq=3|')) 'campaigns live: campaign B latest.txt kept when A exports'
+    Assert ((Get-Archived "$CampaignDirB/latest.txt").StartsWith('BEGIN|v=11|seq=3|')) 'campaigns live: campaign B latest.txt kept when A exports'
 
     # 9. Rotation with a PHASE as the old log's last line. The new process restarts seq at 1,
     #    and its first export repeats the content of the previous one.

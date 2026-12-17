@@ -1,5 +1,5 @@
 {
-  "version": 10,
+  "version": 11,
   "pairField": "seq",
   "records": {
     "BEGIN": {
@@ -41,8 +41,7 @@
       "scope": "block",
       "required": ["id", "name", "nick", "rank", "rank_n", "class", "class_t", "char_t", "status", "status_n", "status_unit", "hq_status", "mental", "mental_t", "will", "hp", "aim", "mob", "def", "dodge", "hack", "psi", "in_squad", "util_slots", "util_used", "pcs_slots", "armor"],
       "optional": ["grenade_slot", "ammo_slot", "heavy_slot", "comint", "comint_t", "ap", "ap_hidden", "can_rank_up", "perk_available", "will_abil", "will_gear", "aim_abil", "aim_gear", "hp_abil", "hp_gear", "mob_abil", "mob_gear", "hack_abil", "hack_gear", "armor_abil", "armor_gear", "dodge_abil", "dodge_gear", "psi_abil", "psi_gear", "captured", "captor", "captor_t", "captor_id", "rescue_action_id", "rescue_mission_id"],
-      "uiHidden": ["ap_hidden", "can_rank_up", "perk_available", "captured"],
-      "spoiler": ["ap_hidden"]
+      "uiHidden": ["def", "ap_hidden", "can_rank_up", "perk_available", "captured"]
     },
     "S_BOND": { "scope": "block", "required": ["id", "mate_id", "mate", "level"], "optional": [] },
     "S_BOND_AVAIL": { "scope": "block", "required": ["id", "mate_id", "mate", "next_level"], "optional": [] },
@@ -56,7 +55,6 @@
     "S_TRAIT": {
       "scope": "block",
       "uiHidden": ["perfect_missions"],
-      "spoiler": ["perfect_missions"],
       "required": ["id", "trait", "trait_t", "desc"],
       "optional": ["positive", "perfect_missions"]
     },
@@ -69,11 +67,17 @@
     },
     "S_PERK": {
       "scope": "block",
-      "uiHidden": ["ap_cost"],
+      "uiHidden": ["ap_cost", "rolled"],
+      "required": ["id", "rank_n", "branch", "abil", "abil_t", "ap_cost", "can_buy"],
+      "optional": ["prereq", "prereq_t", "rolled"]
+    },
+    "S_PERK_HIDDEN": {
+      "scope": "block",
+      "uiHidden": ["id", "rank_n", "branch", "abil", "abil_t", "ap_cost", "can_buy", "prereq", "prereq_t"],
       "required": ["id", "rank_n", "branch", "abil", "abil_t", "ap_cost", "can_buy"],
       "optional": ["prereq", "prereq_t"]
     },
-    "S_PERK_HIDDEN": {
+    "S_PERK_ROLLED": {
       "scope": "block",
       "uiHidden": ["id", "rank_n", "branch", "abil", "abil_t", "ap_cost", "can_buy", "prereq", "prereq_t"],
       "spoilerRecord": true,
@@ -106,18 +110,19 @@
     },
     "MISSION": {
       "scope": "block",
-      "uiHidden": ["squad_max"],
+      "uiHidden": ["squad_max", "expires_h"],
+      "spoiler": ["expires_h"],
       "required": ["id", "source", "source_t", "mission", "mission_t", "op", "region", "region_t", "difficulty", "reward", "can_launch", "squad_max"],
-      "optional": ["expires_h", "locked", "launch_block", "rank_limit", "max_soldiers"]
+      "optional": ["expires_h", "expiring", "locked", "launch_block", "rank_limit", "max_soldiers"]
     },
     "M_REWARD": { "scope": "block", "required": ["id", "reward", "reward_t"], "optional": [] },
-    "M_SITREP": { "scope": "block", "required": ["id"], "optional": ["hidden", "sitrep", "sitrep_t", "negative", "desc"] },
+    "M_SITREP": { "scope": "block", "required": ["id"], "optional": ["hidden", "sitrep", "sitrep_t", "negative", "desc"], "uiHidden": ["hidden"] },
     "M_DARKEVENT": { "scope": "block", "required": ["id", "hidden", "de", "de_t", "pre"], "optional": ["summary"] },
     "M_CHOSEN": { "scope": "block", "required": ["id", "chosen", "class", "chosen_t"], "optional": [] },
     "M_ENEMIES": {
       "scope": "block",
       "uiHidden": ["count", "types", "types_t", "unknown_types", "cached_fl", "cached_al"],
-      "spoiler": ["count", "types", "types_t", "unknown_types", "cached_fl", "cached_al"],
+      "spoiler": ["count", "types", "types_t", "unknown_types"],
       "required": ["id", "status"],
       "optional": [],
       "variants": {
@@ -129,7 +134,7 @@
         }
       }
     },
-    "RESEARCH": { "scope": "block", "required": ["science", "shadow_chamber"], "optional": ["tree_exhausted"], "uiHidden": ["tree_exhausted"] },
+    "RESEARCH": { "scope": "block", "required": ["science", "shadow_chamber"], "optional": ["tree_exhausted"], "uiHidden": ["science", "tree_exhausted"] },
     "R_PROJECT": {
       "scope": "block",
       "required": ["list", "tech", "tech_t", "paused", "hours", "pct"],
@@ -141,21 +146,21 @@
       "optional": ["days", "time", "instant", "meets_req", "req", "breakthrough", "inspired", "repeatable", "autopsy"]
     },
     "R_DONE": { "scope": "block", "required": ["tech", "tech_t"], "optional": ["times"] },
-    "PG": { "scope": "block", "required": ["rate", "discount_pct"], "optional": [] },
+    "PG": { "scope": "block", "required": ["rate", "discount_pct"], "optional": [], "uiHidden": ["rate"] },
     "PG_QUEUE": { "scope": "block", "required": ["pos", "tech", "tech_t", "hours"], "optional": ["days", "time", "instant", "pct"] },
     "PG_AVAIL": {
       "scope": "block",
       "required": ["list", "tech", "tech_t", "hours", "cost", "cost_t", "afford", "can_start", "paused", "priority", "tier", "summary"],
       "optional": ["days", "time", "instant", "meets_req", "req", "breakthrough", "inspired", "repeatable", "autopsy"]
     },
-    "ENGINEERING": { "scope": "block", "required": ["engineering"], "optional": ["tutorial_lock"] },
+    "ENGINEERING": { "scope": "block", "required": ["engineering"], "optional": ["tutorial_lock"], "uiHidden": ["engineering"] },
     "BUILD_QUEUE": { "scope": "block", "required": ["item", "item_t", "hours"], "optional": ["days", "time", "instant"] },
     "BUILD": {
       "scope": "block",
       "required": ["tab", "item", "item_t", "cat", "tier", "owned", "hours", "cost", "cost_t", "afford", "can_build", "req"],
       "optional": ["days", "time", "instant", "eng_discount_pct", "priority", "one_time"]
     },
-    "AVENGER": { "scope": "block", "required": ["construction_rate", "power"], "optional": ["instant_excavation"] },
+    "AVENGER": { "scope": "block", "required": ["construction_rate", "power"], "optional": ["instant_excavation", "at_id", "at_kind"], "uiHidden": ["construction_rate"] },
     "ROOM": {
       "scope": "block",
       "required": ["room_id", "map", "row", "state"],
@@ -182,7 +187,7 @@
       "required": ["unlock", "unlock_t", "summary"],
       "optional": ["purchased", "cost", "cost_t", "afford", "can_buy", "req", "classes_t"]
     },
-    "RES_NETWORK": { "scope": "block", "required": ["contacts", "contact_researched", "outpost_researched"], "optional": ["instant_contacts", "free_contact", "month_end_h"] },
+    "RES_NETWORK": { "scope": "block", "required": ["contacts", "contact_researched", "outpost_researched"], "optional": ["instant_contacts", "free_contact", "month_end_h"], "uiHidden": ["month_end_h"] },
     "CONTINENT": {
       "scope": "block",
       "required": ["continent_id", "continent", "continent_t"],
@@ -193,7 +198,8 @@
     "REGION": {
       "scope": "block",
       "required": ["region_id", "region", "region_t", "continent_id", "level", "linked"],
-      "optional": ["res_hq", "supply", "chosen", "chosen_t", "scan", "scan_hours", "scan_days", "next", "cost", "cost_t", "afford", "has_capacity", "next_days", "supply_after"]
+      "optional": ["res_hq", "supply", "chosen", "chosen_t", "scan", "scan_hours", "scan_days", "next", "cost", "cost_t", "afford", "has_capacity", "next_days", "supply_after"],
+      "uiHidden": ["scan_hours"]
     },
     "FACTION": {
       "scope": "block",
@@ -205,7 +211,8 @@
     "COVERT": {
       "scope": "block",
       "required": ["action_id", "status", "faction", "faction_t", "objective", "action", "action_t", "hours", "days", "location", "cost", "cost_t", "afford"],
-      "optional": ["new", "req_influence", "availability_unchecked", "bond_bonus", "reward", "reward_details", "can_begin", "risks", "risks_t", "ambush"]
+      "optional": ["new", "req_influence", "availability_unchecked", "bond_bonus", "reward", "reward_details", "can_begin", "risks", "risks_t", "ambush"],
+      "uiHidden": ["hours"]
     },
     "CA_STAFF": {
       "scope": "block",
@@ -217,7 +224,7 @@
       "scope": "block",
       "required": ["doom"],
       "optional": ["meter_hidden", "lose_timer", "new_facility_weeks", "retaliation_weeks", "accelerating", "facility_doom_h", "fortress_doom_h"],
-      "uiHidden": ["facility_doom_h", "fortress_doom_h"],
+      "uiHidden": ["accelerating", "facility_doom_h", "fortress_doom_h"],
       "spoiler": ["facility_doom_h", "fortress_doom_h"]
     },
     "DOOM_SOURCE": { "scope": "block", "required": ["mission_id", "source_t", "region", "doom"], "optional": [] },
@@ -233,13 +240,53 @@
     },
     "CHOSEN_TRAIT": { "scope": "block", "required": ["chosen_id", "kind", "slot"], "optional": ["hidden", "trait", "trait_t", "desc"] },
     "RULER": { "scope": "block", "required": ["ruler", "ruler_t", "seen"], "optional": ["defeated"] },
-    "EVENT": { "scope": "block", "required": ["pos", "text", "kind", "hours"], "optional": ["days", "paused", "prompt", "action_id", "action_t"] },
+    "EVENT": { "scope": "block", "required": ["pos", "text", "kind", "hours"], "optional": ["days", "paused", "prompt", "action_id", "action_t"], "uiHidden": ["hours"] },
     "RECRUIT": {
       "scope": "block",
       "required": ["id", "name", "country", "country_t", "cost", "cost_t", "afford", "will", "hp", "aim", "mob", "def", "dodge", "hack", "psi", "comint", "comint_t"],
       "optional": [],
       "uiHidden": ["will", "hp", "aim", "mob", "def", "dodge", "hack", "psi", "comint", "comint_t"],
-      "spoiler": ["will", "hp", "aim", "mob", "def", "dodge", "hack", "psi", "comint", "comint_t"]
+      "spoiler": ["will", "comint", "comint_t"]
+    },
+    "SCAN_SITE": {
+      "scope": "block",
+      "required": ["site_id", "kind"],
+      "optional": ["known", "name", "continent", "continent_id", "poi_t", "reward", "reward_t", "reward_amount", "despawn_h", "supplies", "next_supplies", "scans_done", "scans_total", "open", "faction_id", "faction_t", "mode", "mode_t", "class", "scan_h", "scan_days", "pct", "here"],
+      "uiHidden": ["reward_amount", "despawn_h", "next_supplies", "scans_done", "scans_total", "scan_h"],
+      "spoiler": ["reward_amount", "despawn_h"]
+    },
+    "BLACK_MARKET": {
+      "scope": "block",
+      "required": ["site_id", "state"],
+      "optional": ["continent", "continent_id", "scan_h", "scan_days", "pct", "here", "new_goods", "buy_discount_pct", "sell_bonus_pct", "appear_h"],
+      "uiHidden": ["scan_h", "buy_discount_pct", "sell_bonus_pct", "appear_h"],
+      "spoiler": ["appear_h"]
+    },
+    "BM_BUY": {
+      "scope": "block",
+      "uiHidden": ["name", "kind", "qty", "cost", "cost_t", "afford", "stale", "desc"],
+      "required": ["pos", "name", "kind", "reward_t", "cost", "cost_t", "afford", "desc"],
+      "optional": ["target_t", "qty", "stale"]
+    },
+    "BM_BUY_HIDDEN": {
+      "scope": "block",
+      "uiHidden": ["pos", "name", "kind", "reward_t", "target_t", "qty", "cost", "cost_t", "afford", "stale", "desc"],
+      "spoilerRecord": true,
+      "required": ["pos", "name", "kind", "reward_t", "cost", "cost_t", "afford", "desc"],
+      "optional": ["target_t", "qty", "stale"]
+    },
+    "BM_SELL": {
+      "scope": "block",
+      "uiHidden": ["item", "qty", "interest", "batch", "price", "price_pending"],
+      "required": ["item", "item_t", "qty"],
+      "optional": ["interest", "batch", "price", "price_pending"]
+    },
+    "BM_SELL_HIDDEN": {
+      "scope": "block",
+      "uiHidden": ["item", "item_t", "qty", "interest", "batch", "price", "price_pending"],
+      "spoilerRecord": true,
+      "required": ["item", "item_t", "qty"],
+      "optional": ["interest", "batch", "price", "price_pending"]
     },
     "END": { "scope": "block", "required": ["seq", "lines"], "optional": [] },
     "SKIP": {
@@ -272,7 +319,9 @@
     "covert_actions": ["COVERT"],
     "threats": ["DARK_EVENT", "CHOSEN", "RULER"],
     "events": ["EVENT"],
-    "recruits": ["RECRUIT"]
+    "recruits": ["RECRUIT"],
+    "scan_sites": ["SCAN_SITE"],
+    "black_market": ["BM_BUY", "BM_SELL"]
   },
   "refs": [
     { "from": "BEGIN.selected_mission", "to": ["MISSION.id"] },
@@ -285,6 +334,7 @@
     { "from": "S_TRAIT_PENDING.id", "to": ["SOLDIER.id"] },
     { "from": "S_PERK.id", "to": ["SOLDIER.id"] },
     { "from": "S_PERK_HIDDEN.id", "to": ["SOLDIER.id"] },
+    { "from": "S_PERK_ROLLED.id", "to": ["SOLDIER.id"] },
     { "from": "S_PSI_TRAIN.id", "to": ["SOLDIER.id"] },
     { "from": "S_PSI_NEXT.id", "to": ["SOLDIER.id"] },
     { "from": "S_PSI_HIDDEN.id", "to": ["SOLDIER.id"] },
@@ -309,6 +359,9 @@
     { "from": "CA_COST.action_id", "to": ["COVERT.action_id"] },
     { "from": "DOOM_SOURCE.mission_id", "to": ["MISSION.id"] },
     { "from": "CHOSEN_TRAIT.chosen_id", "to": ["CHOSEN.chosen_id"] },
-    { "from": "EVENT.action_id", "to": ["COVERT.action_id"] }
+    { "from": "EVENT.action_id", "to": ["COVERT.action_id"] },
+    { "from": "SCAN_SITE.continent_id", "to": ["CONTINENT.continent_id"] },
+    { "from": "SCAN_SITE.faction_id", "to": ["FACTION.faction_id"] },
+    { "from": "BLACK_MARKET.continent_id", "to": ["CONTINENT.continent_id"] }
   ]
 }

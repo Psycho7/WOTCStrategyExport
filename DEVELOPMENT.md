@@ -105,6 +105,9 @@ War of the Chosen SDK 装好后不能直接命令行编译，需要先改三处�
 | `UpdateSelectedMissionData`、`CacheSelectedMissionData` | 影子室的敌人信息在玩家打开任务界面时才生成，会掷随机数并提交游戏状态 | 只读游戏已经缓存的数据，没有缓存时输出 `status=not_cached` |
 | `Unit.HasSoldierAbility`，以及调用它的 `HasAvailablePerksToAssign`、`HasPurchasedPerkAtRank`、`MeetsAbilityPrerequisites` | native，不是 const，看不到函数体，没法确认没有副作用 | 晋升相关的判断（`perk_available`、`S_PERK`）和灵能训练的可选技能（`S_PSI_NEXT`，原版 `UIChoosePsiAbility.GetAbilities` 用它判断是否已学）改为查 `GetEarnedSoldierAbilities()`。注意 v8 的 `grenade_slot`、`ammo_slot`、`heavy_slot` 用的 `HasGrenadePocket` 等内部仍会调用它 |
 | `AlienHQ.GetFacilityDoomHours()` | 用 `SYNC_RAND` 掷下一段外星设施化身计时 | 只读 `FacilityDoomIntervalEndTime` / `FortressDoomIntervalEndTime` |
+| `Haven.GetScanIntelReward()` | 用 `SYNC_RAND` 掷派系总部扫描给的情报数 | 不导出这个数 |
+| `BlackMarket.UpdateBuyPrices()`、`BlackMarket.GetItemPrice()` | 给还没定价的物品用 `SYNC_RAND` 掷价格，并写进黑市状态 | 只读存好的价格表 `BuyPrices`；没有价格的物品标 `price_pending=1` |
+| `BlackMarket.UpdateTechRushItems()`、`BlackMarket.UpdateHuntChosenItems()` | 购买界面打开时调用：改货物列表和价格，再提交游戏状态 | 只读存着的 `ForSaleItems`；已经研究完或不能再加速的加速研究标 `stale=1`（用只读的 `Tech.CanBeRushed`） |
 | `UIChosenInfo`、`UIAdventOperations` 的初始化 | 打开界面时会提交一个事件状态（触发剧情语音），黑暗事件卡片在 `bChosenActionEvent` 时也会提交 | 只读数据，不调用界面函数。另外 `AlienHQ.bHasSeenDoomMeter` 由界面自己写，mod 不写 |
 
 打开下面这些界面时 history 序号也会增加。这是游戏自己提交的游戏状态，不是本 mod 造成的，导出发生在提交之后（详见 FORMAT.md 的"触发"）：
@@ -140,6 +143,10 @@ War of the Chosen SDK 装好后不能直接命令行编译，需要先改三处�
 | 被俘士兵（v10） | 营救士兵的隐秘行动详情、天选者情报界面的俘虏数 | 名字、军衔和 `SOLDIER captured=1`；`rescue_action_id` 指向那个隐秘行动 |
 | 新兵池（v10） | 招募界面 | 人数、名字、费用；属性要招募后在兵营对照 |
 | 天选者行动、月末、化身（v10） | 天选者情报界面、事件列表的空投补给、地球仪 | `action_t` 和行动名对得上；`month_end_h` 和事件列表天数一致；任务过期后 `accelerating=1` |
+| 扫描点（v11） | 地球仪底部的扫描栏、传闻和补给空投点的悬停提示、派系总部的扫描按钮、复仇者号所在位置 | 扫描点不多不少；每个的天数和进度条；传闻的奖励类型；补给空投点剩余的补给和天数（自己按整批算的）；`AVENGER` 的 `at_id` 指向复仇者号停的地方 |
+| 黑市（v11） | 黑市的购买和出售界面、扫描栏的黑市图标 | `BLACK_MARKET state`；购买：货物、数量、价格、买不买得起；出售：物品、数量、单价（自己算的：加成和上限）、感兴趣的物品；没进过黑市时是不是 `_HIDDEN` |
+| 晋升格子（v11） | 英雄的晋升界面、训练中心里普通兵种的晋升界面 | 界面上看得到的随机格子是 `S_PERK rolled=1`；看不到的随机格子是 `S_PERK_ROLLED`；按配置固定、看不到的是 `S_PERK_HIDDEN` |
+| 任务过期和科研树耗尽（v11） | 地球仪任务图标的"即将过期"标记、研究所"选择研究"列表 | `expiring=1` 和标记一致；`tree_exhausted=1` 时打开列表会出现随机抽的突破科研 |
 
 已知的近似：`FAC_BUILD` 的耗电按普通房间算（电力线圈房间里任何设施都不耗电）；建造天数按"没有指派工程师"算；`clear_hours` 按"当前已派人数，至少 1 人"算。
 
@@ -203,5 +210,15 @@ War of the Chosen SDK 装好后不能直接命令行编译，需要先改三处�
   - `S_PSI_NEXT`：暂停训练（`resume=1`）的情况没遇到过；灵能兵军衔到顶后训练会不会仍按升一级算；同层技能的顺序（排序函数照抄界面，没遇到同层的情况）。
   - 被俘士兵：ADVENT 俘虏（不是天选者抓走的）和 `rescue_mission_id` 没遇到过。
   - `facility_doom_h`、`fortress_doom_h`：没有和实际 +1 的时刻对照过；加速开始、结束时游戏会重算到点时间。`accelerating=1` 没遇到过（任务过期后才有）。
+- **v11**（整个版本都还没在游戏里对照过）：
+  - 派系总部的 scan_h、scan_days、pct：派系总部的扫描可以重复，界面上不显示时间，这几个值可能没有意义。
+  - 补给空投点的 scan_days 是游戏另算的整批补给天数，要和悬停提示对一下。
+  - 传闻的 `despawn_h` 没有和实际消失的时刻对照过。
+  - 天选者情报在找到要塞以后，打开购买界面时会被游戏下架（`UpdateHuntChosenItems`）。导出不标这种情况：判断要调用奖励模板的 `IsRewardAvailableFn`，所以不调。
+  - `BM_SELL` 的顺序：界面的 `Sort(SortByInterest)` 不是稳定排序，"其他已定价的"那部分顺序可能和界面不同；感兴趣的排在前面这一点是一致的。
+  - `BM_BUY` 的 pos 是游戏存的顺序。打开购买界面时游戏会把加速研究挪到列表末尾，所以顺序可能和界面不同。
+  - `rolled=1` 和 `S_PERK_ROLLED` 的分界，要在英雄晋升界面和训练中心里的普通兵种界面各对照一次。
+  - `new_goods=1` 对应的扫描栏提醒标记长什么样，还没截过图。
+  - `AVENGER` 的 `at_kind=haven`（不属于派系的据点，如开局地区）和 `region`、`mission` 都只从源码推出，没遇到过。
 - **其他**：
   - 不在编队里的士兵（疲惫、隐秘行动、羁绊、技能）。

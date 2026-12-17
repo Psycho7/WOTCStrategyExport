@@ -16,8 +16,8 @@
    - 有 `Checking DLC installation for ...\Mods\WOTCStrategyExport`，说明 mod 被扫描到了；
    - 有成对的 `XSE|BEGIN` / `XSE|END`；
    - 没有与 XSE 相关的 `Error:` 或 `Accessed None`。
-5. **验证**：用 `tools\Read-XseExport.ps1` 读出导出，和游戏界面截图逐项对照（见下文"验证方法"）。
-6. **更新文档**：改了输出就升 `XSE_Exporter.uc` 里的 `XSE_FORMAT_VERSION`，并更新 FORMAT.md。改 FORMAT.md 时必须同步改 `tools/XseExportSpec.json`，这是 `tools/Test-XseExport.ps1` 检查导出用的字段规范。
+5. **验证**：用 `tools\xse_query.py read` 或 `tools\Read-XseExport.ps1` 读出导出，和游戏界面截图逐项对照（见下文"验证方法"）。
+6. **更新文档**：改了输出就升 `XSE_Exporter.uc` 里的 `XSE_FORMAT_VERSION`，并更新 FORMAT.md。改 FORMAT.md 时必须同步改 `tools/XseExportSpec.json`，这是 `tools/Test-XseExport.ps1` 检查导出用的字段规范；查询工具也用它把子记录归到主记录下（`refs`），并标注界面不显示的字段（各记录的 `uiHidden`，和 FORMAT.md 里标"界面不显示"的字段一致）。
 
 ## 分支和提交
 
@@ -34,14 +34,17 @@
 
 ### CI
 
-GitHub Actions（`.github/workflows/script-tests.yml`）在 PR 和 `main` 上跑 `tools/tests` 里的两个测试，Windows 和 Ubuntu 各跑一遍：
+GitHub Actions（`.github/workflows/script-tests.yml`）在 PR 和 `main` 上跑 `tools/tests` 里的测试，Windows 和 Ubuntu 各跑一遍：
 
 ```powershell
 pwsh -File tools/tests/Invoke-CheckSamples.ps1     # 格式自检脚本和 XseExportSpec.json
 pwsh -File tools/tests/Test-WatchXseExport.ps1     # 归档脚本，约 40 秒
+python -m unittest discover -s tools/tests -p "test_*.py"   # 查询工具，含和 Read-XseExport.ps1 的一致性测试
 ```
 
-CI 不编译 mod，也不碰游戏：编译要用 War of the Chosen SDK，CI 里没有。所以 CI 通过只说明脚本没问题，改了 UnrealScript 仍要在本机编译、进游戏验证。改了 `tools/` 下的脚本，推送前先在本机跑一遍上面两个测试。
+Python 测试只用标准库；没装 `mcp` 包时，MCP 入口的冒烟测试会跳过。CI 里装了 `mcp`，本机要连它一起跑：`uv run --python 3.12 --with "mcp>=2,<3" python -m unittest discover -s tools/tests -p "test_*.py"`。
+
+CI 不编译 mod，也不碰游戏：编译要用 War of the Chosen SDK，CI 里没有。所以 CI 通过只说明脚本没问题，改了 UnrealScript 仍要在本机编译、进游戏验证。改了 `tools/` 下的脚本，推送前先在本机跑一遍上面的测试。
 
 ## SDK 修复
 

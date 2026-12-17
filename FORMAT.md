@@ -319,6 +319,7 @@ after_export: none
 - `get` 默认省略（`soldier` 全部返回）：`summary`、`desc` 字段，`infinite=1` 的 `INV`，`R_DONE`。省略了东西时，末尾有一行 `# omitted: summary×20, R_DONE×35 (--full to include)`。命令行用 `--full` 取回，MCP 工具用 `full=true`。
 - 返回的记录里出现了界面不显示的字段时，末尾有一行 `# not shown in the game UI …`，列出这些字段（`记录.字段`）。哪些字段算界面不显示，由 `XseExportSpec.json` 里各记录的 `uiHidden` 决定，和本文标"界面不显示"的字段一致；只表示可能和界面不同，具体差别看本文。剧透不列在这一行，见下面的 visibility。
 - 结果为空时有说明，不返回空文本：段名写错时列出全部段名；导出里没有这一段时说明；段里没有记录时说明（`SECTION` 行的 `status` 照常输出）；`soldier` 找不到人时说明。
+- `soldier` 依次按 id、完整的名字或绰号、名字或绰号的一部分（不分大小写）查找，前一种找到了就不再往下找；都找不到时，返回拼写最接近的士兵，前面有一行 `# no soldier with id or name '…'; the closest names:`。
 - `soldier squad` 返回 `in_squad=1` 的士兵。最上层不是编队界面（`screen` 不是 `UISquadSelect`）时，另有一行 `#` 说明：这时 `in_squad=1` 表示上一次出击的小队里还能出任务的人，见"SOLDIER 的 in_squad"。
 - 导出的格式版本在 `XseExportSpec.json` 里没有时，按最新版本的规则处理，并在第一行之后加一行 `# note`。
 

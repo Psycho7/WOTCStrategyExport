@@ -2,12 +2,15 @@
 """Read and query WOTCStrategyExport exports in Launch.log. Python 3.9+, standard library only.
 
 Usage:
-  python xse_query.py read [--all] [--raw]   latest complete export, decoded (same as Read-XseExport.ps1)
+  python xse_query.py read [--all] [--raw]   latest complete export, decoded (with --visibility all:
+                                             the same as Read-XseExport.ps1)
   python xse_query.py status                 which export is latest, and what the log says after it
   python xse_query.py get SECTION... [--full]
                                              sections of the latest export ("all" = every section)
   python xse_query.py soldier ID|NAME|squad  one soldier (or the squad) with sub-records merged
 
+read, get and soldier take --visibility: player (default: only what the player can know in the
+game), all, or spoiler (only what the player cannot know, with the id fields that place it).
 Every command takes --log-path PATH (a Launch.log, a Launch-backup-*.log, or the Logs folder).
 Without it: $XSE_LOG_DIR/Launch.log, else (Windows) <Documents>/my games/XCOM2 War of the
 Chosen/XComGame/Logs/Launch.log. When a Launch.log has no complete export (the game was
@@ -33,6 +36,7 @@ LOG_SUBDIR = Path("my games") / "XCOM2 War of the Chosen" / "XComGame" / "Logs"
 # Omitted unless full: long text fields, infinite (base) inventory items, completed research.
 OMIT_FIELDS = ("summary", "desc")
 OMIT_RECORDS = ("R_DONE",)
+VISIBILITY = ("player", "all", "spoiler")
 
 
 class XseError(Exception):
@@ -362,6 +366,34 @@ def group_section(section: Section, rules: Dict[str, Tuple[str, str, str]]) -> L
     return [(r, children.get(i, [])) for i, r in enumerate(recs) if i not in is_child]
 
 
+def _key_fields(spec: dict, rtype: str) -> set:
+    """Fields of this record type that refs use to link records (id, room_id, ...)."""
+    ends = [e for ref in spec.get("refs", []) for e in [ref["from"], *ref["to"]]]
+    return {e.split(".", 1)[1] for e in ends if e.split(".", 1)[0] == rtype}
+
+
+def visible_drop(spec: dict, r: Record, visibility: str) -> Optional[Tuple[str, ...]]:
+    """The fields of r to leave out for this visibility, or None to leave the whole record out.
+
+    The spec marks spoilers (what the player cannot know in the game) per field ("spoiler") or
+    per record type ("spoilerRecord"). "spoiler" keeps only spoilers plus the key and template
+    (*_t) fields that say what they belong to.
+    """
+    rule = spec.get("records", {}).get(r.type, {})
+    if visibility == "all":
+        return ()
+    if rule.get("spoilerRecord"):
+        return None if visibility == "player" else ()
+    spoiler = set(rule.get("spoiler", ()))
+    present = tuple(k for k, _ in r.fields if k in spoiler)
+    if visibility == "player":
+        return present
+    if not present:
+        return None
+    keep = spoiler | _key_fields(spec, r.type)
+    return tuple(k for k, _ in r.fields if k not in keep and not k.endswith("_t"))
+
+
 # ---------------------------------------------------------------------------- shared output parts
 
 def _source_lines(src: Source) -> List[str]:
@@ -388,32 +420,51 @@ class _Omitted:
         return f"# omitted: {parts} ({how} to include)"
 
 
-def _ui_hidden_line(ex: Export, shown: List[Record]) -> Optional[str]:
-    """Fields marked uiHidden in the spec that appear in this output."""
+def _marked_lines(ex: Export, shown: List[Tuple[Record, Sequence[str]]]) -> List[str]:
+    """Footers naming the spoilers and the other uiHidden fields that appear in this output."""
     recs = ex.spec.get("records", {})
-    found: List[str] = []
-    for r in shown:
-        hidden = recs.get(r.type, {}).get("uiHidden", [])
+    spoilers: List[str] = []
+    hidden: List[str] = []
+    for r, drop in shown:
+        rule = recs.get(r.type, {})
+        if rule.get("spoilerRecord"):
+            if r.type not in spoilers:
+                spoilers.append(r.type)
+            continue
         for k, _ in r.fields:
+            dest = spoilers if k in rule.get("spoiler", ()) else hidden if k in rule.get("uiHidden", ()) else None
             name = f"{r.type}.{k}"
-            if k in hidden and name not in found:
-                found.append(name)
-    if not found:
-        return None
-    return "# not shown in the game UI (may differ from the screen; see FORMAT.md): " + ", ".join(found)
+            if dest is not None and k not in drop and name not in dest:
+                dest.append(name)
+    out = []
+    if spoilers:
+        out.append("# spoilers (the player cannot know these in the game): " + ", ".join(spoilers))
+    if hidden:
+        out.append("# not shown in the game UI (may differ from the screen; see FORMAT.md): " + ", ".join(hidden))
+    return out
 
 
 # ---------------------------------------------------------------------------- commands
 
-def read_text(all_exports: bool = False, raw: bool = False, log_path: Optional[str] = None) -> str:
-    """The latest (or every) complete export, decoded: the output of Read-XseExport.ps1."""
+def read_text(all_exports: bool = False, raw: bool = False, log_path: Optional[str] = None,
+              visibility: str = "player") -> str:
+    """The latest (or every) complete export, decoded. With visibility "all" this is the output
+    of Read-XseExport.ps1; otherwise records and fields are left out as in get."""
     src = locate(log_path)
     out: List[str] = []
     if src.note:
         out += [src.note, ""]
     blocks = src.scan.blocks if all_exports else src.scan.blocks[-1:]
     for block in blocks:
-        out += [line if raw else decode(line) for line in block]
+        spec = load_spec(parse_record(block[0]).value("v"))[0]
+        for line in block:
+            r = parse_record(line)
+            drop = () if r.type in ("BEGIN", "SECTION", "END") else visible_drop(spec, r, visibility)
+            if drop is None:
+                continue
+            if drop:
+                line = "|".join([r.type] + [k if v is None else f"{k}={v}" for k, v in r.fields if k not in drop])
+            out.append(line if raw else decode(line))
         out.append("")
     return "\n".join(out) + "\n"
 
@@ -458,7 +509,7 @@ def status_text(log_path: Optional[str] = None) -> str:
 
 
 def get_text(sections: Sequence[str], full: bool = False, log_path: Optional[str] = None,
-             full_hint: str = "--full") -> str:
+             full_hint: str = "--full", visibility: str = "player") -> str:
     src = locate(log_path)
     ex = parse_export(src.scan.blocks[-1])
     known = list(ex.spec.get("sections", {}))
@@ -475,16 +526,21 @@ def get_text(sections: Sequence[str], full: bool = False, log_path: Optional[str
         return "\n".join(out) + "\n"
     rules = _child_rules(ex.spec)
     omitted = _Omitted()
-    shown: List[Record] = []
-    drop = () if full else OMIT_FIELDS
+    shown: List[Tuple[Record, Sequence[str]]] = []
+    full = full or visibility == "spoiler"   # spoilers are few: show them whole
 
-    def emit(r: Record) -> None:
+    def emit(r: Record) -> bool:
+        drop = visible_drop(ex.spec, r, visibility)
+        if drop is None:
+            return False
         if not full:
             for f in OMIT_FIELDS:
-                if r.get(f) is not None:
+                if r.get(f) is not None and f not in drop:
                     omitted.add(f)
+            drop += OMIT_FIELDS
         out.append(r.render(drop))
-        shown.append(r)
+        shown.append((r, drop))
+        return True
 
     for name in wanted:
         if name not in known and name not in ex.sections:
@@ -503,18 +559,17 @@ def get_text(sections: Sequence[str], full: bool = False, log_path: Optional[str
             if not full and main.type == "INV" and main.get("infinite") == "1":
                 omitted.add("INV infinite=1")
                 continue
-            emit(main)
-            n += 1
+            n += emit(main)
             for k in (merge_abilities(main, kids) if main.type == "SOLDIER" else kids):
-                emit(k)
+                n += emit(k)
         if not sec.records:
             status = sec.header.value("status")
             out.append(f"# section '{name}' is empty" + (f" (status={status})" if status else ""))
         elif n == 0:
-            out.append(f"# every record of section '{name}' was omitted")
-    for line in (omitted.line(full_hint), _ui_hidden_line(ex, shown)):
-        if line:
-            out.append(line)
+            out.append(f"# no spoilers in section '{name}'" if visibility == "spoiler"
+                       else f"# every record of section '{name}' was omitted")
+    line = omitted.line(full_hint)
+    out += ([line] if line else []) + _marked_lines(ex, shown)
     return "\n".join(out) + "\n"
 
 
@@ -537,7 +592,7 @@ def merge_abilities(main: Record, kids: List[Record]) -> List[Record]:
     return [merged] + rest
 
 
-def soldier_text(who: str, log_path: Optional[str] = None) -> str:
+def soldier_text(who: str, log_path: Optional[str] = None, visibility: str = "player") -> str:
     src = locate(log_path)
     ex = parse_export(src.scan.blocks[-1])
     out = _source_lines(src) + [_export_line(ex)]
@@ -562,14 +617,16 @@ def soldier_text(who: str, log_path: Optional[str] = None) -> str:
             chosen = [(m, k) for m, k in groups if key in (m.value("name"), m.value("nick"))]
         if not chosen:
             out.append(f"# no soldier with id or name '{key}'")
-    shown: List[Record] = []
+    shown: List[Tuple[Record, Sequence[str]]] = []
     for main, kids in chosen:
         for r in [main] + merge_abilities(main, kids):
-            out.append(r.render())
-            shown.append(r)
-    hidden = _ui_hidden_line(ex, shown)
-    if hidden:
-        out.append(hidden)
+            drop = visible_drop(ex.spec, r, visibility)
+            if drop is not None:
+                out.append(r.render(drop))
+                shown.append((r, drop))
+    if chosen and not shown:
+        out.append("# no spoilers for this soldier")
+    out += _marked_lines(ex, shown)
     return "\n".join(out) + "\n"
 
 
@@ -578,16 +635,19 @@ def soldier_text(who: str, log_path: Optional[str] = None) -> str:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--log-path", help="a Launch.log, a Launch-backup-*.log, or the Logs folder")
+    vis = argparse.ArgumentParser(add_help=False)
+    vis.add_argument("--visibility", choices=VISIBILITY, default="player",
+                     help="player (default): what the player can know; all; spoiler: only what the player cannot know")
     p = argparse.ArgumentParser(description="Read WOTCStrategyExport exports from Launch.log.")
     sub = p.add_subparsers(dest="cmd", required=True)
-    r = sub.add_parser("read", parents=[common], help="latest complete export, decoded")
+    r = sub.add_parser("read", parents=[common, vis], help="latest complete export, decoded")
     r.add_argument("--all", action="store_true", help="every export in the log")
     r.add_argument("--raw", action="store_true", help="do not decode \\uXXXX escapes")
     sub.add_parser("status", parents=[common], help="which export is latest and what came after it")
-    g = sub.add_parser("get", parents=[common], help="sections of the latest export")
+    g = sub.add_parser("get", parents=[common, vis], help="sections of the latest export")
     g.add_argument("sections", nargs="+", help="section names, or 'all'")
     g.add_argument("--full", action="store_true", help="do not omit long text, base items, completed research")
-    s = sub.add_parser("soldier", parents=[common], help="one soldier, or 'squad'")
+    s = sub.add_parser("soldier", parents=[common, vis], help="one soldier, or 'squad'")
     s.add_argument("who", help="soldier id, name or nickname, or 'squad'")
     args = p.parse_args(argv)
 
@@ -595,13 +655,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     try:
         if args.cmd == "read":
-            text = read_text(args.all, args.raw, args.log_path)
+            text = read_text(args.all, args.raw, args.log_path, args.visibility)
         elif args.cmd == "status":
             text = status_text(args.log_path)
         elif args.cmd == "get":
-            text = get_text(args.sections, args.full, args.log_path)
+            text = get_text(args.sections, args.full, args.log_path, visibility=args.visibility)
         else:
-            text = soldier_text(args.who, args.log_path)
+            text = soldier_text(args.who, args.log_path, args.visibility)
     except XseError as e:
         print(str(e))
         return 1

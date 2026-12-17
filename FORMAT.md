@@ -92,7 +92,7 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 
 显示名的转义规则：非 ASCII 字符转成 `\uXXXX`，`\` 转成 `\\`，`|` 转成 `\u007C`，`=` 转成 `\u003D`，换行转成 `\n`，其他控制字符（码位小于 32）和 DEL（127）也转成 `\uXXXX`，CR 直接丢掉。HTML 和颜色标签会被去掉。模板名（`*_t=`）从不转义。显示名都按这个规则转义，只有 `ENCTEST` 的 `raw` 例外。
 
-标"界面不显示"的字段是游戏界面上看不到、或者可能比界面多的信息，旁边写了和界面的差别。要不要用、怎样避免剧透，由读取导出的一方决定。
+标"界面不显示"的字段是游戏界面上看不到、或者可能比界面多的信息，旁边写了和界面的差别。其中玩家在游戏里任何界面都无从得知的另标"剧透"，查询工具默认不返回，见"查询工具"的 visibility。
 
 | 记录 | 含义 |
 |---|---|
@@ -106,8 +106,8 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 | `S_BOND` | 当前羁绊：id（士兵）、mate、mate_id、level |
 | `S_BOND_AVAIL` | 可以建立的羁绊：id（士兵）、mate、mate_id、next_level。游戏只在一对士兵中的一方记"可以结羁绊"，所以通常只有其中一人有这一行，另一人身上没有反向的记录；要知道某个士兵能和谁结羁绊，两个方向都要找（`id` 或 `mate_id` 是他） |
 | `S_ABIL` | 已获得的技能：id（士兵）、abil、abil_t |
-| `S_TRAIT` | 性格特质：id（士兵）、trait、trait_t、desc、`positive=1`（正面特质；原版不会给）。军械库特质列表里的全部条目。新兵（rank_n=0）的特质列表界面不显示。负面特质另有 perfect_missions（带着这个特质完成的完美任务数，用于自然痊愈，界面不显示） |
-| `S_TRAIT_PENDING` | 整条界面不显示：任务中满足了条件、还没获得的特质，任务后获得负面特质时先从这些里抽。id（士兵）、trait、trait_t、desc、`positive=1` |
+| `S_TRAIT` | 性格特质：id（士兵）、trait、trait_t、desc、`positive=1`（正面特质；原版不会给）。军械库特质列表里的全部条目。新兵（rank_n=0）的特质列表界面不显示。负面特质另有 perfect_missions（带着这个特质完成的完美任务数，用于自然痊愈；剧透） |
+| `S_TRAIT_PENDING` | 整条是剧透：任务中满足了条件、还没获得的特质，任务后获得负面特质时先从这些里抽。id（士兵）、trait、trait_t、desc、`positive=1` |
 | `S_ITEM` | 已装备物品：id（士兵）、slot、item、item_t（外观用的副手物品 `item` 为空）；能装配件的武器另有 upg_slots（配件槽总数）、upg_used（已装配件数，可能大于 upg_slots，多出的在界面上是锁住的）；装了配件的另有 upgrades、upgrades_t |
 | `STAFF` | 工程师或科学家：id、name、type、char_t、skill、status（`available` / `busy`，和员工槽下拉列表的判断相同）+ status_text（界面上的文字）、location 和 slot_t（分配了员工槽时才有）、room_id（对应 `ROOM`，能找到房间时才有），沈和泰根标 `head=1`（他们不在人员列表里，也不能指派，忽略其 status），`injured=1` |
 | `MISSION` | 只导出地球仪上可见的任务（`Available`）：id、source、source_t、mission、mission_t、op、region、region_t、difficulty（文字）、reward、can_launch（任务界面上能点"执行任务"：没有被锁定，也满足任务来源和情境的出击条件）；任务界面显示"任务已锁定"时另有 `locked=1`；会过期的另有 expires_h，有不能出击的原因时另有 launch_block，有军衔限制时另有 rank_limit，限定人数时另有 max_soldiers；squad_max（出击人数上限。界面不显示：进编队界面才看得到，编队界面最多画 6 个格子；任务来源隐藏情境时，减员情境也会反映在这里） |
@@ -115,7 +115,7 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 | `M_SITREP` | id（任务）、sitrep、sitrep_t、negative、desc。任务来源隐藏情境时，任务有情境就只输出一行 id + `hidden=1` |
 | `M_DARKEVENT` | 可反制的黑暗事件：id（任务）、hidden（0/1）、de、de_t、pre（游击任务界面上的黑暗事件文字）；不隐藏的另有 summary。隐藏的：`hidden=1`、`de_t=HIDDEN`，de 为界面上的秘密标题 |
 | `M_CHOSEN` | 控制该地区的天选者：id、chosen（名字）、class（兵种称号）、chosen_t。只在天选者已处于活动状态、遇到过 XCOM 且未被击败时输出（和任务界面规则相同） |
-| `M_ENEMIES` | 影子室信息：id、status（`no_shadow_chamber` / `not_cached` = 游戏还没生成这个任务的影子室数据，先打开那个任务的界面 / `ok`）。`ok` 时另有：shadow_count、shadow_crew（影子室面板上显示的两段文字：敌人数量、敌人类型列表，没见过的类型显示为"未知"）、count（敌人数量，通常和 shadow_count 相同，可能和面板不同）、types / types_t（导出时 XCOM 已见过的类型，界面不显示：可能比面板上显示了名字的多）、unknown_types（导出时还没见过的类型数）、cached_fl（界面不显示：写缓存时的原力等级，即外星人的整体强度）、cached_al（界面不显示：生成敌人阵容用的内部难度。它不等于 `MISSION` 的 `difficulty`：多了战役难度修正，有上限，"武力展示"生效时再加 1）。cached_fl、cached_al 都是写缓存那一刻的值，和同一行的类型、数量出自同一份缓存。见下文"影子室数据" |
+| `M_ENEMIES` | 影子室信息：id、status（`no_shadow_chamber` / `not_cached` = 游戏还没生成这个任务的影子室数据，先打开那个任务的界面 / `ok`）。`ok` 时另有：shadow_count、shadow_crew（影子室面板上显示的两段文字：敌人数量、敌人类型列表，没见过的类型显示为"未知"）、count（敌人数量，通常和 shadow_count 相同，可能和面板不同）、types / types_t（导出时 XCOM 已见过的类型，界面不显示：可能比面板上显示了名字的多）、unknown_types（导出时还没见过的类型数）、cached_fl（界面不显示：写缓存时的原力等级，即外星人的整体强度）、cached_al（界面不显示：生成敌人阵容用的内部难度。它不等于 `MISSION` 的 `difficulty`：多了战役难度修正，有上限，"武力展示"生效时再加 1）。cached_fl、cached_al 都是写缓存那一刻的值，和同一行的类型、数量出自同一份缓存。剧透：count、types、types_t、unknown_types、cached_fl、cached_al。见下文"影子室数据" |
 | `RESEARCH` | science（含实验室加成的科研值）、shadow_chamber 0/1；如果下次打开研究列表时游戏会随机抽突破科研，标 `tree_exhausted=1`（界面不显示，是导出器按游戏的筛选逻辑推算的） |
 | `R_PROJECT` | 进行中或暂停的研究：list（`labs`/`shadow`）、tech、tech_t、paused、hours/days/time、pct、flags |
 | `R_AVAIL` | 研究列表中的一项（UIChooseResearch）：list（`labs` / `shadow`）、tech、tech_t、时间字段、费用字段、can_start、meets_req、req、paused、priority、tier、flags、summary。暂停的项目和已完成的非重复科研没有 meets_req 和 req，费用为空，`can_start=1` |
@@ -253,13 +253,14 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 
 ## 读取导出
 
-两个读取脚本的输出相同，测试里逐字节对照。`xse_query.py` 只用 Python 3.9+ 标准库，没有 pwsh 的环境也能用。
+`xse_query.py read --visibility all` 和 `Read-XseExport.ps1` 的输出相同，测试里逐字节对照。`read` 默认不含剧透，规则和查询命令一样（见"查询工具"的 visibility）；`Read-XseExport.ps1` 不过滤。`xse_query.py` 只用 Python 3.9+ 标准库，没有 pwsh 的环境也能用。
 
 ```
 python tools/xse_query.py read                        # 最新一次导出，已解码
 python tools/xse_query.py read --all                  # 这个日志里的全部导出
 python tools/xse_query.py read --log-path <文件>      # 读别的日志，如某个 Launch-backup-*.log
 python tools/xse_query.py read --raw                  # 不解码 \uXXXX
+python tools/xse_query.py read --visibility all       # 包括剧透
 
 pwsh -File tools\Read-XseExport.ps1                   # 最新一次导出，已解码
 pwsh -File tools\Read-XseExport.ps1 -All              # 这个日志里的全部导出
@@ -284,6 +285,7 @@ pwsh -File tools\Read-XseExport.ps1 -Raw              # 不解码 \uXXXX
 ```
 python tools/xse_query.py status                      # 最新导出是哪一份，之后日志里又记了什么
 python tools/xse_query.py get <段名>... [--full]       # 按段取；段名见"段和计数"，all = 全部
+                                                      # read、get、soldier 都可以加 --visibility all|spoiler
 python tools/xse_query.py soldier <id|名字|绰号|squad> # 一个士兵（或小队里的每个士兵）合在一起
 uv run tools/xse_mcp.py                               # MCP 服务器（stdio），uv 第一次运行时自动安装依赖
 ```
@@ -311,10 +313,22 @@ after_export: none
 - 士兵的技能合成一行 `S_ABILS|id=<士兵>|abil=<显示名,…>|abil_t=<模板名,…>`，两个列表顺序一致，放在这个士兵的 `SOLDIER` 之后。显示名里的英文逗号写成 `,`。这一行是查询工具生成的，导出里没有。
 - 字段值已解码，只有三种字符保留转义，以免一条记录被拆开：`\` 写成 `\\`，`|` 写成 `|`，换行和其他控制字符写成 `\n` 或 `\uXXXX`。`read` 命令不受影响，仍和 `Read-XseExport.ps1` 一样全部解码。
 - 默认省略：`summary`、`desc` 字段，`infinite=1` 的 `INV`，`R_DONE`。省略了东西时，末尾有一行 `# omitted: summary×20, R_DONE×35 (--full to include)`。命令行用 `--full` 取回，MCP 工具用 `full=true`。
-- 返回的记录里出现了界面不显示的字段时，末尾有一行 `# not shown in the game UI …`，列出这些字段（`记录.字段`）。哪些字段算界面不显示，由 `XseExportSpec.json` 里各记录的 `uiHidden` 决定，和本文标"界面不显示"的字段一致；只表示可能和界面不同，具体差别看本文。
+- 返回的记录里出现了界面不显示的字段时，末尾有一行 `# not shown in the game UI …`，列出这些字段（`记录.字段`）。哪些字段算界面不显示，由 `XseExportSpec.json` 里各记录的 `uiHidden` 决定，和本文标"界面不显示"的字段一致；只表示可能和界面不同，具体差别看本文。剧透不列在这一行，见下面的 visibility。
 - 结果为空时有说明，不返回空文本：段名写错时列出全部段名；导出里没有这一段时说明；段里没有记录时说明（`SECTION` 行的 `status` 照常输出）；`soldier` 找不到人时说明。
 - `soldier squad` 返回 `in_squad=1` 的士兵。最上层不是编队界面（`screen` 不是 `UISquadSelect`）时，另有一行 `#` 说明：这时 `in_squad=1` 表示上一次出击的小队里还能出任务的人，见"SOLDIER 的 in_squad"。
 - 导出的格式版本在 `XseExportSpec.json` 里没有时，按最新版本的规则处理，并在第一行之后加一行 `# note`。
+
+### visibility（剧透）
+
+`read`、`get`、`soldier` 都有这个参数（命令行 `--visibility`，MCP 工具 `visibility`），决定返回不返回剧透，也就是本文标"剧透"、`XseExportSpec.json` 里标 `spoiler`（字段）或 `spoilerRecord`（整条记录）的信息：
+
+- `player`（默认）：去掉剧透字段和剧透记录，只返回玩家在游戏里能知道的。输出里不提去掉了什么，以免数量本身透露信息。
+- `all`：全部返回。出现了剧透时，末尾有一行 `# spoilers (the player cannot know these in the game): …`，列出剧透字段（`记录.字段`）和剧透记录（记录类型）。
+- `spoiler`：只返回剧透。有剧透字段的记录只保留剧透字段、`refs` 用到的关联字段（如 `id`）和模板名（`*_t`）；剧透记录整条返回；没有剧透的记录不返回。`summary`、`desc` 不省略。
+
+`read` 去掉剧透记录后，`END` 的 `lines` 会比实际输出的行数多。
+
+这只是读取方的选择，不是隔离：日志里什么都有，读取方随时可以改用 `all`。
 
 ### 注册 MCP 服务器
 

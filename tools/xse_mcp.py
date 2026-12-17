@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import Field
 from mcp.server import MCPServer
@@ -38,9 +38,17 @@ mcp = MCPServer(
 )
 
 
-def _run(fn, *args) -> str:
+Visibility = Annotated[
+    Literal["player", "all", "spoiler"],
+    Field(description="player (default): only what the player can know in the game. all: also "
+                      "spoilers, named in the last lines. spoiler: only the spoilers, with the id "
+                      "fields that place them. Ask for spoilers only when the player wants them."),
+]
+
+
+def _run(fn, *args, **kwargs) -> str:
     try:
-        return fn(*args)
+        return fn(*args, **kwargs)
     except xq.XseError as e:
         return f"# error: {e}"
 
@@ -58,20 +66,22 @@ def get(
     sections: Annotated[list[str], Field(description=f"Section names, or 'all'. Sections: {SECTIONS}")],
     full: Annotated[bool, Field(description="Also return what is omitted by default: summary and desc "
                                             "fields, infinite inventory items, completed research")] = False,
+    visibility: Visibility = "player",
 ) -> str:
     """Sections of the latest export. Each record is followed by its sub-records; a soldier's
     abilities are merged into one S_ABILS line. The last lines say what was omitted and which
     fields the game UI does not show."""
-    return _run(xq.get_text, sections, full, None, "full=true")
+    return _run(xq.get_text, sections, full, None, "full=true", visibility)
 
 
 @mcp.tool(structured_output=False, annotations=READ_ONLY)
 def soldier(
     who: Annotated[str, Field(description="Soldier id, name or nickname, or 'squad' for every soldier "
                                           "with in_squad=1")],
+    visibility: Visibility = "player",
 ) -> str:
-    """One soldier (or the squad) with stats, abilities, equipment and bonds together."""
-    return _run(xq.soldier_text, who)
+    """One soldier (or the squad) with stats, abilities, equipment, traits and bonds together."""
+    return _run(xq.soldier_text, who, None, visibility)
 
 
 if __name__ == "__main__":

@@ -283,6 +283,60 @@ class CommandLineTest(TempLogs):
 
 
 @unittest.skipUnless(shutil.which("pwsh"), "pwsh not installed")
+def spoiler_export(seq=1):
+    """A v8 export with a spoiler field (M_ENEMIES), a spoiler record and a spoiler field on a soldier."""
+    body = [
+        BEGIN.format(seq=seq, screen="UIMission_GOps").replace("v=7", "v=8"),
+        "SECTION|name=soldiers|count=1",
+        "SOLDIER|id=1|name=Ann|nick=|in_squad=1",
+        "S_TRAIT|id=1|trait=Fear|trait_t=FearOfFire|perfect_missions=2|desc=d",
+        "S_TRAIT_PENDING|id=1|trait=Cautious|trait_t=Trait_Cautious|desc=d",
+        "SECTION|name=missions|count=1",
+        "MISSION|id=4|source=GOPS|squad_max=5",
+        "M_ENEMIES|id=4|status=ok|count=6|types=T|types_t=AdvTrooperM1|unknown_types=1|cached_fl=2"
+        "|cached_al=1|shadow_count=6|shadow_crew=T, ?",
+    ]
+    body.append(f"END|seq={seq}|lines={len(body) + 1}")
+    return body
+
+
+class VisibilityTest(TempLogs):
+    def setUp(self):
+        super().setUp()
+        self.path = self.launch(*spoiler_export())
+
+    def test_player_by_default(self):
+        out = xq.get_text(["soldiers", "missions"], full=True, log_path=self.path)
+        self.assertIn("S_TRAIT|id=1|trait=Fear|trait_t=FearOfFire|desc=d", out)
+        self.assertIn("M_ENEMIES|id=4|status=ok|shadow_count=6|shadow_crew=T, ?", out)
+        self.assertNotIn("S_TRAIT_PENDING", out)
+        self.assertNotIn("spoiler", out)  # the footers never hint at what was left out
+        self.assertIn("# not shown in the game UI (may differ from the screen; see FORMAT.md): MISSION.squad_max", out)
+        self.assertNotIn("PENDING", xq.soldier_text("1", log_path=self.path))
+        self.assertNotIn("types=", xq.read_text(log_path=self.path))
+
+    def test_all(self):
+        out = xq.get_text(["soldiers", "missions"], full=True, log_path=self.path, visibility="all")
+        self.assertIn("S_TRAIT_PENDING|id=1|", out)
+        self.assertIn("|perfect_missions=2|", out)
+        self.assertIn("# spoilers (the player cannot know these in the game): S_TRAIT.perfect_missions, "
+                      "S_TRAIT_PENDING, M_ENEMIES.count, M_ENEMIES.types", out)
+        self.assertEqual(xq.read_text(log_path=self.path, visibility="all"),
+                         "\n".join(xq.decode(b) for b in spoiler_export()) + "\n\n")
+
+    def test_spoiler_only(self):
+        out = xq.get_text(["soldiers", "missions"], log_path=self.path, visibility="spoiler").splitlines()
+        self.assertEqual(out[2:6], [
+            "S_TRAIT|id=1|trait_t=FearOfFire|perfect_missions=2",
+            "S_TRAIT_PENDING|id=1|trait=Cautious|trait_t=Trait_Cautious|desc=d",
+            "SECTION|name=missions|count=1",
+            "M_ENEMIES|id=4|count=6|types=T|types_t=AdvTrooperM1|unknown_types=1|cached_fl=2|cached_al=1",
+        ])
+        self.assertNotIn("SOLDIER|", "\n".join(out))
+        self.assertIn("# no spoilers for this soldier", xq.soldier_text("1", log_path=self.launch(*export())
+                                                                         , visibility="spoiler"))
+
+
 class SameAsPowerShellTest(unittest.TestCase):
     """read gives the same text as Read-XseExport.ps1 for every synthetic log in tools/tests."""
 
@@ -300,7 +354,7 @@ class SameAsPowerShellTest(unittest.TestCase):
             for all_exports in (False, True):
                 with self.subTest(log=log.name, all=all_exports):
                     try:
-                        mine = xq.read_text(all_exports, log_path=str(log)).rstrip("\n")
+                        mine = xq.read_text(all_exports, log_path=str(log), visibility="all").rstrip("\n")
                     except xq.XseError as e:
                         mine = str(e)
                     self.assertEqual(mine, self.pwsh(log, all_exports))

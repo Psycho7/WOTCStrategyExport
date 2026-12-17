@@ -62,7 +62,8 @@
         "M_CHOSEN": { "scope": "block", "required": ["id", "chosen", "class", "chosen_t"], "optional": [] },
         "M_ENEMIES": {
           "scope": "block",
-          "uiHidden": ["types", "types_t", "cached_fl", "cached_al"],
+          "uiHidden": ["count", "types", "types_t", "unknown_types", "cached_fl", "cached_al"],
+          "spoiler": ["count", "types", "types_t", "unknown_types", "cached_fl", "cached_al"],
           "required": ["id", "status"],
           "optional": [],
           "variants": {
@@ -268,12 +269,14 @@
         "S_TRAIT": {
           "scope": "block",
           "uiHidden": ["perfect_missions"],
+          "spoiler": ["perfect_missions"],
           "required": ["id", "trait", "trait_t", "desc"],
           "optional": ["positive", "perfect_missions"]
         },
         "S_TRAIT_PENDING": {
           "scope": "block",
           "uiHidden": ["id", "trait", "trait_t", "desc", "positive"],
+          "spoilerRecord": true,
           "required": ["id", "trait", "trait_t", "desc"],
           "optional": ["positive"]
         },
@@ -295,7 +298,8 @@
         "M_CHOSEN": { "scope": "block", "required": ["id", "chosen", "class", "chosen_t"], "optional": [] },
         "M_ENEMIES": {
           "scope": "block",
-          "uiHidden": ["types", "types_t", "cached_fl", "cached_al"],
+          "uiHidden": ["count", "types", "types_t", "unknown_types", "cached_fl", "cached_al"],
+          "spoiler": ["count", "types", "types_t", "unknown_types", "cached_fl", "cached_al"],
           "required": ["id", "status"],
           "optional": [],
           "variants": {

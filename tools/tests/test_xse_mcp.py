@@ -57,6 +57,8 @@ class McpTest(unittest.TestCase):
         self.assertIn("# omitted: summary×1, R_DONE×1 (full=true to include)", get.content[0].text)
         self.assertIn("R_DONE|tech=D|tech_t=D1", missing.content[0].text)
         self.assertIn("S_ABILS|id=1|", soldier.content[0].text)
+        self.assertIn("visibility", tools["get"].input_schema["properties"])
+        self.assertIn("visibility", tools["soldier"].input_schema["properties"])
 
     def test_error_is_text(self):
         (self.dir / "Launch.log").write_bytes(b"no exports\r\n")

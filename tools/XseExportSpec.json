@@ -267,9 +267,15 @@
         "S_ABIL": { "scope": "block", "required": ["id", "abil", "abil_t"], "optional": [] },
         "S_TRAIT": {
           "scope": "block",
-          "uiHidden": ["pending", "perfect_missions"],
+          "uiHidden": ["perfect_missions"],
           "required": ["id", "trait", "trait_t", "desc"],
-          "optional": ["positive", "perfect_missions", "pending"]
+          "optional": ["positive", "perfect_missions"]
+        },
+        "S_TRAIT_PENDING": {
+          "scope": "block",
+          "uiHidden": ["id", "trait", "trait_t", "desc", "positive"],
+          "required": ["id", "trait", "trait_t", "desc"],
+          "optional": ["positive"]
         },
         "S_ITEM": { "scope": "block", "required": ["id", "slot", "item", "item_t"], "optional": ["upgrades", "upgrades_t", "upg_slots", "upg_used"] },
         "STAFF": {
@@ -433,6 +439,7 @@
         { "from": "S_BOND_AVAIL.id", "to": ["SOLDIER.id"] },
         { "from": "S_ABIL.id", "to": ["SOLDIER.id"] },
         { "from": "S_TRAIT.id", "to": ["SOLDIER.id"] },
+        { "from": "S_TRAIT_PENDING.id", "to": ["SOLDIER.id"] },
         { "from": "S_ITEM.id", "to": ["SOLDIER.id"] },
         { "from": "STAFF.room_id", "to": ["ROOM.room_id"] },
         { "from": "M_REWARD.id", "to": ["MISSION.id"] },

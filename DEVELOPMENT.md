@@ -167,7 +167,7 @@ War of the Chosen SDK 装好后不能直接命令行编译，需要先改三处�
 - **装备和特质**（v8）：
   - 刚换过护甲、还没打开过军械库的士兵：`util_slots` 是否已经更新。Highlander 的装备界面每次打开前都会重算格数，导出读的是存着的值。
   - 死神学了战术装具（`TacticalRigging`）后是否显示 1 格。
-  - `S_TRAIT pending=1`：存档里有没有士兵带着还没获得的特质。
+  - `S_TRAIT_PENDING`：存档里有没有士兵带着还没获得的特质。
   - 原版不会出现、但代码已写的：`ammo_slot=1`、`positive=1`、加了 `bExtraWeaponUpgrade` 的配件槽（只有从原版存档转过来的战役可能有）。
 - **任务**：买过"额外士兵"情报选项并打完那个任务后，其他任务的 `squad_max` 会不会多 1（取决于 `ExtraSoldier_Intel` 标签什么时候清掉）。
 - **其他**：

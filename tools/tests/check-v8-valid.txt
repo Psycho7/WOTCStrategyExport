@@ -15,7 +15,7 @@
 [0002.00] XSE: XSE|S_BOND|id=101|mate_id=102|mate=Test Soldier B|level=1
 [0002.00] XSE: XSE|S_ABIL|id=101|abil=Phantom|abil_t=Phantom
 [0002.00] XSE: XSE|S_TRAIT|id=101|trait=Fear of Fire|trait_t=FearOfFire|perfect_missions=2|desc=Panics near fire
-[0002.00] XSE: XSE|S_TRAIT|id=101|trait=Cautious|trait_t=Trait_Cautious|pending=1|desc=Hides
+[0002.00] XSE: XSE|S_TRAIT_PENDING|id=101|trait=Cautious|trait_t=Trait_Cautious|desc=Hides
 [0002.00] XSE: XSE|S_ITEM|id=101|slot=eInvSlot_PrimaryWeapon|item=Rifle|item_t=AssaultRifle_CV|upg_slots=2|upg_used=1|upgrades=Scope|upgrades_t=AimUpgrade_Bsc
 [0002.00] XSE: XSE|SOLDIER|id=102|name=Test Soldier B|nick=Tester|rank=Rookie|rank_n=0|class=Rookie|class_t=Rookie|char_t=Soldier|status=Available|status_n=|status_unit=|hq_status=eStatus_Active|mental=Ready|mental_t=eMentalState_Ready|will=40/40|hp=4/4|aim=65|mob=12|def=0|dodge=0|hack=0|psi=0|in_squad=0|util_slots=1|util_used=0|ammo_slot=1|pcs_slots=0
 [0002.00] XSE: XSE|S_BOND_AVAIL|id=102|mate_id=101|mate=Test Soldier A|next_level=2

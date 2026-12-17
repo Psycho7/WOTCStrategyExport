@@ -2073,7 +2073,8 @@ function ExportSoldierAbilities(XComGameState_Unit Unit)
 }
 
 // AcquiredTraits as the armory trait list shows them (UIUtilities_Strategy
-// .PopulateAbilitySummary_Traits), then PendingTraits that are not acquired yet.
+// .PopulateAbilitySummary_Traits), then PendingTraits that are not acquired yet
+// (S_TRAIT_PENDING).
 function ExportSoldierTraits(XComGameState_Unit Unit)
 {
 	local X2EventListenerTemplateManager TraitMgr;
@@ -2111,11 +2112,11 @@ function ExportSoldierTraits(XComGameState_Unit Unit)
 		Trait = X2TraitTemplate(TraitMgr.FindEventListenerTemplate(TraitName));
 		if (Trait == none)
 			continue;
-		Emit("S_TRAIT|id=" $ Unit.ObjectID
+		// A record of its own, so a reader that drops spoilers drops the whole line
+		Emit("S_TRAIT_PENDING|id=" $ Unit.ObjectID
 			$ "|trait=" $ Esc(Trait.TraitFriendlyName)
 			$ "|trait_t=" $ TraitName
 			$ (Trait.bPositiveTrait ? "|positive=1" : "")
-			$ "|pending=1"
 			$ "|desc=" $ Esc(Trait.TraitDescription));
 	}
 }

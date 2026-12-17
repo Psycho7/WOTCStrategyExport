@@ -106,7 +106,8 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 | `S_BOND` | 当前羁绊：id（士兵）、mate、mate_id、level |
 | `S_BOND_AVAIL` | 可以建立的羁绊：id（士兵）、mate、mate_id、next_level。游戏只在一对士兵中的一方记"可以结羁绊"，所以通常只有其中一人有这一行，另一人身上没有反向的记录；要知道某个士兵能和谁结羁绊，两个方向都要找（`id` 或 `mate_id` 是他） |
 | `S_ABIL` | 已获得的技能：id（士兵）、abil、abil_t |
-| `S_TRAIT` | 性格特质：id（士兵）、trait、trait_t、desc、`positive=1`（正面特质；原版不会给）。先是军械库特质列表里的全部条目，再是 `pending=1` 的。新兵（rank_n=0）的特质列表界面不显示。负面特质另有 perfect_missions（带着这个特质完成的完美任务数，用于自然痊愈，界面不显示）。`pending=1`（界面不显示）：任务中满足了条件、还没获得的特质，任务后获得负面特质时先从这些里抽 |
+| `S_TRAIT` | 性格特质：id（士兵）、trait、trait_t、desc、`positive=1`（正面特质；原版不会给）。军械库特质列表里的全部条目。新兵（rank_n=0）的特质列表界面不显示。负面特质另有 perfect_missions（带着这个特质完成的完美任务数，用于自然痊愈，界面不显示） |
+| `S_TRAIT_PENDING` | 整条界面不显示：任务中满足了条件、还没获得的特质，任务后获得负面特质时先从这些里抽。id（士兵）、trait、trait_t、desc、`positive=1` |
 | `S_ITEM` | 已装备物品：id（士兵）、slot、item、item_t（外观用的副手物品 `item` 为空）；能装配件的武器另有 upg_slots（配件槽总数）、upg_used（已装配件数，可能大于 upg_slots，多出的在界面上是锁住的）；装了配件的另有 upgrades、upgrades_t |
 | `STAFF` | 工程师或科学家：id、name、type、char_t、skill、status（`available` / `busy`，和员工槽下拉列表的判断相同）+ status_text（界面上的文字）、location 和 slot_t（分配了员工槽时才有）、room_id（对应 `ROOM`，能找到房间时才有），沈和泰根标 `head=1`（他们不在人员列表里，也不能指派，忽略其 status），`injured=1` |
 | `MISSION` | 只导出地球仪上可见的任务（`Available`）：id、source、source_t、mission、mission_t、op、region、region_t、difficulty（文字）、reward、can_launch（任务界面上能点"执行任务"：没有被锁定，也满足任务来源和情境的出击条件）；任务界面显示"任务已锁定"时另有 `locked=1`；会过期的另有 expires_h，有不能出击的原因时另有 launch_block，有军衔限制时另有 rank_limit，限定人数时另有 max_soldiers；squad_max（出击人数上限。界面不显示：进编队界面才看得到，编队界面最多画 6 个格子；任务来源隐藏情境时，减员情境也会反映在这里） |
@@ -157,7 +158,7 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 |---|---|---|---|
 | resources | `RESOURCES`（总是 1） | | |
 | inventory | `INV` | | |
-| soldiers | `SOLDIER` | `S_BOND`、`S_BOND_AVAIL`、`S_ABIL`、`S_TRAIT`、`S_ITEM` | |
+| soldiers | `SOLDIER` | `S_BOND`、`S_BOND_AVAIL`、`S_ABIL`、`S_TRAIT`、`S_TRAIT_PENDING`、`S_ITEM` | |
 | staff | `STAFF` | | |
 | missions | `MISSION` | `M_REWARD`、`M_SITREP`、`M_DARKEVENT`、`M_CHOSEN`、`M_ENEMIES` | |
 | research | `R_AVAIL` + `R_DONE` | `RESEARCH`、`R_PROJECT` | |
@@ -345,7 +346,7 @@ Claude 桌面应用：在 `claude_desktop_config.json` 的 `mcpServers` 里加�
 - `BEGIN`：`v=8`。
 - `RESOURCES`：新增 modular_weapons、reuse_upgrades、reuse_pcs、can_cure_traits。
 - `SOLDIER`：新增 util_slots、util_used、pcs_slots，以及 `grenade_slot=1`、`ammo_slot=1`、`heavy_slot=1`。
-- 新记录 `S_TRAIT`：士兵的性格特质，在 soldiers 段，不计入 count。
+- 新记录 `S_TRAIT`、`S_TRAIT_PENDING`：士兵的性格特质和待定特质，在 soldiers 段，不计入 count。
 - `S_ITEM`、`INV`：能装配件的武器新增 upg_slots、upg_used。`INV` 改为对所有武器输出这两项，不只是改装过的。
 - `MISSION`：新增 squad_max。
 - 新段 gts（在 facilities 之后）和新记录 `GTS_UNLOCK`。

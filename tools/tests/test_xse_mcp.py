@@ -42,7 +42,7 @@ class McpTest(TempLogs):
             ("get", {"sections": ["all"], "ids": ["2"]}),
             ("explain", {"names": ["M_ENEMIES.cached_fl"]}),
         ])
-        self.assertEqual(sorted(tools), ["explain", "get", "roster", "soldier", "status"])
+        self.assertEqual(sorted(tools), ["briefing", "explain", "get", "roster", "soldier", "status"])
         self.assertTrue(all(t.annotations.read_only_hint for t in tools.values()))
         for r in (status, get, missing, soldier, one, explain):
             self.assertFalse(r.is_error)
@@ -57,6 +57,14 @@ class McpTest(TempLogs):
         self.assertIn("M_ENEMIES: cached_fl（", explain.content[0].text)
         for name in ("get", "soldier"):
             self.assertIn("visibility", tools[name].input_schema["properties"])
+
+    def test_briefing(self):
+        _, (player, full) = self.call([("briefing", {"top": 1}),
+                                       ("briefing", {"visibility": "all"})])
+        self.assertFalse(player.is_error)
+        self.assertIn("top=1 visibility=player", player.content[0].text)
+        self.assertIn("B_RES|supplies=100|intel=5", player.content[0].text)
+        self.assertIn("top=20 visibility=all", full.content[0].text)
 
     def test_error_is_text(self):
         (self.dir / "Launch.log").write_bytes(b"no exports\r\n")

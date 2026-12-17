@@ -717,6 +717,7 @@ class Visible:
 
     def __init__(self, ex, visibility):
         self.ex, self.visibility, self.marks = ex, visibility, ({}, {})
+        self.spoiler_uses = 0   # how many spoiler values were used: a line built in between marks spoiler=1
 
     def fields(self, r):
         """{field: decoded value} of r as visibility allows, or None when r is left out."""
@@ -729,6 +730,7 @@ class Visible:
         rule = self.ex.spec["records"].get(rtype, {})
         if rule.get("spoilerRecord") or key in rule.get("spoiler", ()):
             self.marks[0][rtype if rule.get("spoilerRecord") else f"{rtype}.{key}"] = None
+            self.spoiler_uses += 1
         elif key in rule.get("uiHidden", ()):
             self.marks[1][f"{rtype}.{key}"] = None
 
@@ -848,6 +850,746 @@ def roster_text(top=20, log_path=None, visibility="player") -> str:
     return "\n".join(out + _footer(vis.marks)) + "\n"
 
 
+# ---------------------------------------------------------------------------------------------
+# Strategic briefing (FORMAT.md, 战略概览): facts from one export, and values computed from them by
+# the game's rules (marked est=1). No advice, priorities or thresholds.
+# ---------------------------------------------------------------------------------------------
+
+BRIEFING_VERSION = 1
+# Fields that are spoilers whatever the spec of the export says (v10 adds them to the spec)
+BRIEFING_SPOILERS = {("AVATAR", "facility_doom_h"), ("AVATAR", "fortress_doom_h")}
+
+# What an empty staff slot does when filled (FORMAT.md, 战略概览; KB strategy/base-facilities.md §7)
+SLOT_EFFECTS = {
+    "ResCommsStaffSlot": "联络容量 +2",
+    "ResCommsBetterStaffSlot": "联络容量 +4",
+    "ProvingGroundStaffSlot": "试验场速率翻倍",
+    "ResistanceRingStaffSlot": "隐秘行动时间 -33%",
+    "AWCScientistStaffSlot": "医务室治疗速率翻倍",
+    "PsiChamberScientistStaffSlot": "灵能训练时间减半",
+    "WorkshopStaffSlot": "2 个小精灵给相邻房间",
+    "LaboratoryStaffSlot": "该科学家的科研贡献 5→10",
+    "PowerRelayStaffSlot": "电力 +5",
+    "UFODefenseStaffSlot": "防御矩阵炮台升为 Mk2",
+    "BuildStaffSlot": "挖掘或建造",
+    "InfirmarySoldierStaffSlot": "移除 1 个负面特质（5 天）",
+    "OTSStaffSlot": "新兵训练成指定兵种（5 天）",
+    "RecoveryCenterBondStaffSlot": "2、3 级羁绊训练",
+    "AWCSoldierStaffSlot": "洗点（5 天）",
+    "PsiChamberSoldierStaffSlot": "新兵转灵能兵，或灵能兵训练技能",
+    "SparkStaffSlot": "SPARK 修理",
+}
+CHOSEN_LEVELS = ((24, "开始"), (49, "破坏者"), (74, "哨兵"), (99, "收藏家"), (100, "突袭者"))
+CHOSEN_LEVEL_EFFECTS = {"哨兵": "宿敌派系隐秘行动风险几率 +25", "收藏家": "战斗中绑架几率 ×2",
+                        "突袭者": "可执行复仇者号突袭"}
+# Monthly actions the rival faction's "counter Chosen activity" covert action cancels when it starts
+# before they fire: the timed ones (KB enemies/chosen.md §5)
+CHOSEN_COUNTERABLE = {"ChosenAction_Retribution", "ChosenAction_Sabotage", "ChosenAction_AvengerAssault"}
+CHOSEN_NOT_COUNTERABLE = {"ChosenAction_Training", "ChosenAction_DarkEvent"}
+HUNT_STEPS = {"CovertAction_RevealChosenMovements": "I", "CovertAction_RevealChosenStrengths": "II",
+              "CovertAction_RevealChosenStronghold": "III"}
+MONTH_END_RULES = "隐秘行动刷新、天选者结算本月行动并选下月行动、已见面的天选者知识 +4、抽黑暗事件、新兵池补充、可换命令卡"
+
+
+class _BLine:
+    """One B_ record: fields in order, empty values left out, spoiler=1 when a spoiler was used."""
+
+    def __init__(self, vis, rtype):
+        self.vis, self.parts, self.start = vis, [rtype], vis.spoiler_uses
+
+    def add(self, key, value):
+        if value is None or value == "" or value == []:
+            return self
+        if isinstance(value, (list, tuple)):
+            value = ",".join(str(v) for v in value)
+        self.parts.append(f"{key}={_pv(str(value))}")
+        return self
+
+    def text(self):
+        if self.vis.spoiler_uses > self.start:
+            self.parts.append("spoiler=1")
+        return "|".join(self.parts)
+
+
+class _Briefing:
+    def __init__(self, log, ex, visibility, top):
+        self.log, self.ex, self.top = log, ex, top
+        self.vis = Visible(ex, visibility)
+        self.all = visibility == "all"
+        v = ex.begin.value("v")
+        self.v = int(v) if v.isdigit() else 0
+        self.out, self.missing = [], []
+        self.groups = {name: group_section(recs, ex.spec) for name, (_, recs) in ex.sections.items()}
+
+    # --- reading -------------------------------------------------------------------------------
+    def recs(self, rtype):
+        """Visible fields of every record of this type, in export order."""
+        rows = []
+        for _, recs in self.ex.sections.values():
+            for r in recs:
+                if r.type == rtype:
+                    f = self.vis.fields(r)
+                    if f is not None:
+                        rows.append(f)
+        return rows
+
+    def one(self, rtype):
+        rows = self.recs(rtype)
+        return rows[0] if rows else None
+
+    def line(self, rtype):
+        return _BLine(self.vis, rtype)
+
+    def spoil(self, f, key):
+        """f[key], counted as a spoiler even when the export's spec does not mark it (BRIEFING_SPOILERS)."""
+        value = f.use(key)
+        if (f.type, key) in BRIEFING_SPOILERS:
+            self.vis.marks[0][f"{f.type}.{key}"] = None
+            self.vis.spoiler_uses += 1
+        return value
+
+    def need(self, item, what, need="v10"):
+        """A fact the export does not have: said once, at the end."""
+        self.missing.append(self.line("B_MISSING").add("item", item).add("what", what).add("need", need).text())
+
+    def soldiers(self):
+        """(fields, sub-record fields by type) of the soldiers in the barracks, in roster order."""
+        out = []
+        for main, kids in roster_order(soldier_groups(self.ex)):
+            s = self.vis.fields(main)
+            if s is None:
+                continue
+            sub = {}
+            for k in kids:
+                kf = self.vis.fields(k)
+                if kf is not None:
+                    sub.setdefault(k.type, []).append(kf)
+            out.append((s, sub))
+        return out
+
+    def captured(self):
+        return [f for f in self.recs("SOLDIER") if f.get("captured") == "1"]
+
+    # --- header --------------------------------------------------------------------------------
+    def header(self):
+        ex, log = self.ex, self.log
+        parts = [f"# briefing v={BRIEFING_VERSION} | export seq={ex.begin.value('seq')} v={ex.begin.value('v')} "
+                 f"date={ex.begin.value('date')} screen={ex.begin.value('screen')}"]
+        if ex.begin.get("selected_mission") is not None:
+            parts[0] += f" selected_mission={ex.begin.value('selected_mission')}"
+        if log.opened and log.begin_secs and log.begin_secs[-1] is not None:
+            t = log.opened + timedelta(seconds=log.begin_secs[-1])
+            mins = max(0, int((datetime.now() - t).total_seconds() // 60))
+            parts.append(f"exported {t:%Y-%m-%d %H:%M} ({mins} min ago)" if mins < 120
+                         else f"exported {t:%Y-%m-%d %H:%M} ({mins // 60} h {mins % 60} min ago)")
+        if log.after:
+            last = parse_record(log.after[-1])
+            parts.append("after: " + (f"PHASE (tactical) seq={last.value('seq')}" if last.type == "PHASE"
+                                      else f"SKIP {last.value('reason')}"))
+        else:
+            parts.append("after: none")
+        parts.append(f"top={self.top} visibility={'all' if self.all else 'player'}")
+        out = [log.note] if log.note else []
+        out.append(" | ".join(parts))
+        if ex.spec_note:
+            out.append(ex.spec_note)
+        if log.after and parse_record(log.after[-1]).type == "PHASE":
+            out.append("# warning: the game entered the tactical layer after this export: it is out of date")
+        if log.open_block:
+            out.append("# warning: an export has started but not finished; ask again in a moment")
+        out += _gap_note(ex)
+        return out
+
+    # --- topics --------------------------------------------------------------------------------
+    def resources(self):
+        r, res, eng = self.one("RESOURCES"), self.one("RESEARCH"), self.one("ENGINEERING")
+        if r is None:
+            return
+        b = self.line("B_RES")
+        for key, src in (("supplies", "supplies"), ("monthly", "monthly_supplies"), ("intel", "intel"),
+                         ("alloys", "alloys"), ("elerium", "elerium"), ("cores", "elerium_cores"),
+                         ("ap", "ability_points"), ("contacts", "contacts"), ("power", "power"),
+                         ("power_state", "power_state")):
+            b.add(key, r.use(src, None))
+        b.add("science", res.use("science", None) if res else None)
+        b.add("engineering", eng.use("engineering", None) if eng else None)
+        b.add("scientists", r.use("scientists", None)).add("engineers", r.use("engineers", None))
+        self.out.append(b.text())
+
+    def month_end(self):
+        """(hours to the end-of-month supply drop, est)"""
+        net = self.one("RES_NETWORK")
+        if net is not None and net.get("month_end_h"):
+            return _int(net.use("month_end_h")), False
+        for e in self.recs("EVENT"):
+            if "空投补给" in e.get("text", "") and _int(e.get("hours"), -1) >= 0:
+                return _int(e.get("hours")), True
+        return None, False
+
+    def clock(self):
+        rows = []   # (hours or None, line)
+        me_h, me_est = self.month_end()
+        for e in self.recs("EVENT"):
+            h = _int(e.get("hours"), -1)
+            if "空投补给" in e.get("text", "") and e.get("kind") == "resistance":
+                continue   # the month end line below
+            kind = e.get("kind")
+            if e.get("action_id"):
+                kind = "covert"
+            b = self.line("B_CLOCK").add("h", e.use("hours") if h >= 0 else None)
+            b.add("days", e.use("days", None)).add("kind", kind).add("action_id", e.use("action_id", None))
+            b.add("paused", "1" if e.get("paused") == "1" else None)
+            b.add("prompt", "1" if e.get("prompt") == "1" else None).add("what", e.use("text"))
+            rows.append((h if h >= 0 else None, b.text()))
+        if me_h is not None:
+            b = self.line("B_CLOCK").add("h", me_h).add("days", -(-me_h // 24)).add("kind", "month_end")
+            b.add("what", "空投补给（月末）").add("rules", MONTH_END_RULES).add("est", "1" if me_est else None)
+            rows.append((me_h, b.text()))
+        else:
+            self.need("month_end", "月末（补给空投）的时间：事件列表里没有空投补给，导出里也没有 month_end_h")
+        groups = self.groups.get("missions", [])
+        for main, kids in groups:
+            m = self.vis.fields(main)
+            if m is None or main.type != "MISSION" or not m.get("expires_h"):
+                continue
+            h = _int(m.use("expires_h"), -1)
+            b = self.line("B_CLOCK").add("h", h).add("days", -(-h // 24) if h >= 0 else None)
+            b.add("kind", "mission_expires").add("mission_id", m.use("id")).add("what", m.use("mission"))
+            rows.append((h if h >= 0 else None, b.text()))
+        av = self.one("AVATAR")
+        if av is not None:
+            for key, kind, what in (("new_facility_weeks", "new_facility", "新外星设施"),
+                                    ("retaliation_weeks", "retaliation", "报复行动")):
+                if av.get(key) is not None:
+                    w = _int(av.use(key))
+                    rows.append((w * 168 + 1, self.line("B_CLOCK").add("weeks", w).add("kind", kind)
+                                 .add("what", what + ("（即将）" if w == 0 else "")).text()))
+            if self.all:
+                for key, kind, what in (("facility_doom_h", "facility_doom", "外星设施的下一格化身进度（所有设施共用一个计时器）"),
+                                        ("fortress_doom_h", "fortress_doom", "要塞的下一格化身进度")):
+                    if av.get(key) is not None:
+                        b = self.line("B_CLOCK")
+                        h = _int(self.spoil(av, key))
+                        rows.append((h, b.add("h", h).add("days", -(-h // 24)).add("kind", kind).add("what", what).text()))
+        rows.sort(key=lambda x: (x[0] is None, x[0] if x[0] is not None else 0))
+        self.out += [r for _, r in rows]
+
+    def idle(self):
+        projects = self.recs("R_PROJECT")
+        labs = [p for p in projects if p.get("list") == "labs" and p.get("paused") != "1"]
+        if not labs:
+            b = self.line("B_IDLE").add("kind", "research")
+            b.add("can_start", sum(1 for a in self.recs("R_AVAIL") if a.get("list") == "labs" and a.get("can_start") == "1"))
+            shadow = [p for p in projects if p.get("list") == "shadow" and p.get("paused") != "1"]
+            b.add("shadow_project", shadow[0].use("tech") if shadow else None)
+            self.out.append(b.text())
+        if "proving_ground" in self.ex.sections:
+            header = self.ex.sections["proving_ground"][0]
+            if header.value("status") != "no_facility" and not self.recs("PG_QUEUE"):
+                pg = self.recs("PG_AVAIL")
+                r = self.one("RESOURCES")
+                b = self.line("B_IDLE").add("kind", "proving_ground")
+                b.add("cores", r.use("elerium_cores", None) if r else None)
+                b.add("can_start", sum(1 for a in pg if a.get("can_start") == "1"))
+                self.out.append(b.text())
+        covert = self.recs("COVERT")
+        if covert and not any(c.get("status") == "in_progress" for c in covert):
+            b = self.line("B_IDLE").add("kind", "covert")
+            b.add("can_begin", sum(1 for c in covert if c.get("can_begin") == "1"))
+            self.out.append(b.text())
+        for s in self.recs("STAFF"):
+            if s.get("status") == "available" and s.get("head") != "1" and s.get("type") == "engineer":
+                self.out.append(self.line("B_IDLE").add("kind", "engineer").add("unit_id", s.use("id"))
+                                .add("unit", s.use("name")).add("injured", s.use("injured", None)).text())
+        rooms = {r.get("room_id"): r for r in self.recs("ROOM")}
+        slots = {}
+        for s in self.recs("R_STAFF"):
+            if s.get("empty") != "1" or s.get("locked") == "1" or s.get("ui_hidden") == "1":
+                continue
+            slots.setdefault((s.get("room_id"), s.get("slot_t"), s.get("type"), s.get("kind")), []).append(s)
+        for (room_id, slot_t, stype, kind), ss in slots.items():
+            room = rooms.get(room_id, {})
+            name = room.get("facility") or room.get("feature")
+            b = self.line("B_IDLE").add("kind", "slot").add("room_id", room_id).add("place", name)
+            b.add("state", room.get("state") if kind == "build" else None)
+            b.add("slot_t", slot_t).add("type", stype).add("empty", len(ss))
+            b.add("effect", SLOT_EFFECTS.get(slot_t))
+            self.out.append(b.text())
+
+    def missions(self):
+        doom = {d.get("mission_id"): d.get("doom") for d in self.recs("DOOM_SOURCE")}
+        sel = self.ex.begin.value("selected_mission")
+        for main, kids in self.groups.get("missions", []):
+            m = self.vis.fields(main)
+            if m is None or main.type != "MISSION":
+                continue
+            sub = [(k.type, self.vis.fields(k)) for k in kids]
+            b = self.line("B_MISSION").add("mission_id", m.use("id")).add("mission", m.use("mission"))
+            b.add("source_t", m.use("source_t")).add("region", m.use("region")).add("difficulty", m.use("difficulty"))
+            b.add("expires_h", m.use("expires_h", None)).add("can_launch", m.use("can_launch", None))
+            b.add("locked", m.use("locked", None)).add("launch_block", m.use("launch_block", None))
+            b.add("rank_limit", m.use("rank_limit", None)).add("squad_max", m.use("squad_max", None))
+            b.add("reward", m.use("reward", None)).add("doom", doom.get(m.get("id")))
+            for t, f in sub:
+                if f is None:
+                    continue
+                if t == "M_CHOSEN":
+                    b.add("chosen", f.use("chosen")).add("chosen_t", f.use("chosen_t"))
+                elif t == "M_DARKEVENT":
+                    b.add("de", f.use("de")).add("de_t", f.use("de_t"))
+            b.add("selected", "1" if sel and sel == m.get("id") else None)
+            self.out.append(b.text())
+
+    def gear(self):
+        for bld in self.recs("BUILD"):
+            if bld.get("one_time") == "1" and bld.get("item_t", "").endswith("_Schematic"):
+                self.out.append(self.line("B_SCHEM").add("item", bld.use("item")).add("item_t", bld.use("item_t"))
+                                .add("cost", bld.use("cost", None)).add("afford", bld.use("afford", None))
+                                .add("can_build", bld.use("can_build", None)).add("req", bld.use("req", None)).text())
+        soldiers = self.soldiers()
+        for slot, name in (("eInvSlot_PrimaryWeapon", "primary"), ("eInvSlot_SecondaryWeapon", "secondary"),
+                           ("eInvSlot_Armor", "armor")):
+            who = {}
+            for s, sub in soldiers:
+                for it in sub.get("S_ITEM", []):
+                    if it.get("slot") == slot:
+                        who.setdefault(it.use("item_t"), []).append(s.get("id"))
+            if who:
+                items = sorted(who.items(), key=lambda kv: (-len(kv[1]), kv[0]))
+                self.out.append(self.line("B_GEAR").add("slot", name)
+                                .add("items", ";".join(f"{t}:{' '.join(ids)}" for t, ids in items)).text())
+
+    def gts(self):
+        if "gts" not in self.ex.sections:
+            return
+        header, _ = self.ex.sections["gts"]
+        if header.value("status") == "no_facility":
+            self.out.append(self.line("B_GTS").add("status", "no_facility").text())
+            return
+        classes = Counter(s.get("class_t") for s, _ in self.soldiers())
+        for u in self.recs("GTS_UNLOCK"):
+            if u.get("purchased") == "1":
+                continue
+            b = self.line("B_GTS").add("unlock", u.use("unlock")).add("unlock_t", u.use("unlock_t"))
+            b.add("cost", u.use("cost", None)).add("can_buy", u.use("can_buy", None)).add("req", u.use("req", None))
+            if u.get("classes_t"):
+                cls = u.use("classes_t").split(",")
+                b.add("classes_t", cls).add("soldiers_of_class", sum(classes[c] for c in cls))
+            self.out.append(b.text())
+
+    def soldiers_topics(self):
+        soldiers = self.soldiers()
+        cats = Counter()
+        unavail = []
+        for s, sub in soldiers:
+            hq, mental = s.get("hq_status"), s.get("mental_t")
+            why = ("injured" if hq == "eStatus_Healing" else "covert" if hq == "eStatus_CovertAction"
+                   else "training" if hq in ("eStatus_Training", "eStatus_PsiTraining", "eStatus_PsiTesting")
+                   else "on_mission" if hq == "eStatus_OnMission" else "other" if hq != "eStatus_Active"
+                   else "shaken" if mental == "eMentalState_Shaken" else "tired" if mental == "eMentalState_Tired"
+                   else "ready")
+            cats[why] += 1
+            if why != "ready":
+                unavail.append((s, why))
+        b = self.line("B_SQUAD")
+        gts = {u.get("unlock_t"): u for u in self.recs("GTS_UNLOCK")}
+        if "SquadSizeIUnlock" in gts:
+            b.add("max", 4 + sum(1 for k in ("SquadSizeIUnlock", "SquadSizeIIUnlock")
+                                 if gts.get(k, {}).get("purchased") == "1")).add("max_from", "gts")
+        else:
+            sq = [_int(m.use("squad_max")) for m in self.recs("MISSION") if m.get("squad_max")]
+            b.add("max", max(sq) if sq else None).add("max_from", "missions" if sq else None)
+        b.add("soldiers", len(soldiers))
+        for k in ("ready", "tired", "shaken", "injured", "covert", "training", "on_mission", "other"):
+            b.add(k, cats[k] or None)
+        self.out.append(b.text())
+        for s, why in unavail:
+            self.out.append(self.line("B_UNAVAIL").add("id", s.use("id")).add("name", s.use("name"))
+                            .add("rank", s.use("rank")).add("class", s.use("class")).add("why", why)
+                            .add("status", s.use("status", None)).add("status_n", s.use("status_n", None))
+                            .add("status_unit", s.use("status_unit", None)).add("mental", s.use("mental", None))
+                            .add("will", s.use("will", None)).text())
+        for s, _ in soldiers:
+            if s.get("can_rank_up") == "1" or s.get("perk_available") == "1":
+                self.out.append(self.line("B_PROMO").add("id", s.use("id")).add("name", s.use("name"))
+                                .add("rank", s.use("rank")).add("class", s.use("class"))
+                                .add("can_rank_up", s.use("can_rank_up", None))
+                                .add("perk_available", s.use("perk_available", None)).text())
+        names = {s.get("id"): s.get("name") for s, _ in soldiers}
+        for s, sub in soldiers:
+            for c in sub.get("S_COHESION", []):
+                if c.get("ready") == "1" and c.get("mate_id") in names:
+                    self.out.append(self.line("B_BOND").add("id", s.use("id")).add("name", s.use("name"))
+                                    .add("mate_id", c.use("mate_id")).add("mate", c.use("mate"))
+                                    .add("next_level", _int(c.use("level")) + 1).text())
+        self.psi(soldiers)
+        self.upgrades(soldiers)
+        self.pcs(soldiers)
+
+    def psi(self, soldiers):
+        rooms = [r for r in self.recs("ROOM") if r.get("facility_t") == "PsiChamber"]
+        if not rooms:
+            self.out.append(self.line("B_PSI").add("kind", "lab").add("status", "no_facility").text())
+            return
+        for r in rooms:
+            for s in self.recs("R_STAFF"):
+                if s.get("room_id") == r.get("room_id") and s.get("slot_t") == "PsiChamberSoldierStaffSlot":
+                    b = self.line("B_PSI").add("kind", "slot").add("room_id", r.get("room_id")).add("slot", s.use("slot"))
+                    b.add("state", "locked" if s.get("locked") == "1" else "empty" if s.get("empty") == "1" else "busy")
+                    b.add("unit_id", s.use("unit_id", None)).add("unit", s.use("unit", None))
+                    self.out.append(b.text())
+        has_next = self.v >= 10
+        psi_recs = {}   # by soldier id: found by id, so a spec without refs for them still works
+        for t in ("S_PSI_NEXT", "S_PSI_TRAIN"):
+            for f in self.recs(t):
+                psi_recs.setdefault((t, f.get("id")), []).append(f)
+        for s, _ in soldiers:
+            sub = {t: psi_recs.get((t, s.get("id")), []) for t in ("S_PSI_NEXT", "S_PSI_TRAIN")}
+            psi_op = s.get("class_t") == "PsiOperative"
+            if not psi_op and not (s.get("class_t") == "Rookie" and s.get("rank_n") == "0"):
+                continue
+            b = self.line("B_PSI").add("kind", "psi_op" if psi_op else "rookie").add("id", s.use("id"))
+            b.add("name", s.use("name")).add("rank", s.use("rank")).add("status", s.use("status", None))
+            if psi_op:
+                train = sub.get("S_PSI_TRAIN", [])
+                if train:
+                    t = train[0]
+                    b.add("training", t.use("abil")).add("training_t", t.use("abil_t"))
+                    b.add("training_h", t.use("hours", None)).add("training_paused", t.use("paused", None))
+                nxt = sorted(sub.get("S_PSI_NEXT", []), key=lambda x: _int(x.get("pos")))
+                if nxt:
+                    b.add("next", [f"{x.use('abil')}({x.use('abil_t')},rank{x.use('rank_n')},{x.use('days')}d)"
+                                   for x in nxt])
+                elif has_next:
+                    b.add("next", "none")
+                else:
+                    b.add("next", "需 v10 导出")
+            self.out.append(b.text())
+
+    def upgrades(self, soldiers):
+        r = self.one("RESOURCES") or {}
+        idle = [i for i in self.recs("INV") if i.get("cat") == "Upgrade"]
+        b = self.line("B_UPGRADE").add("kind", "summary").add("idle", sum(_int(i.get("qty"), 1) for i in idle))
+        b.add("modular_weapons", r.use("modular_weapons", None) if r else None)
+        b.add("reuse_upgrades", r.use("reuse_upgrades", None) if r else None)
+        self.out.append(b.text())
+        for i in idle:
+            self.out.append(self.line("B_UPGRADE").add("kind", "idle").add("item", i.use("item"))
+                            .add("item_t", i.use("item_t")).add("qty", i.use("qty")).text())
+        for s, sub in soldiers:
+            for it in sub.get("S_ITEM", []):
+                if it.get("upg_slots") and _int(it.get("upg_used")) < _int(it.get("upg_slots")):
+                    self.out.append(self.line("B_UPGRADE").add("kind", "open_slot").add("item", it.use("item"))
+                                    .add("item_t", it.use("item_t"))
+                                    .add("upg", f"{it.use('upg_used', '0')}/{it.use('upg_slots')}")
+                                    .add("owner_id", s.use("id")).add("owner", s.use("name")).text())
+        for i in self.recs("INV"):
+            if i.get("infinite") != "1" and i.get("upg_slots") and _int(i.get("upg_used")) < _int(i.get("upg_slots")):
+                self.out.append(self.line("B_UPGRADE").add("kind", "open_slot").add("item", i.use("item"))
+                                .add("item_t", i.use("item_t"))
+                                .add("upg", f"{i.use('upg_used', '0')}/{i.use('upg_slots')}")
+                                .add("owner", "仓库").add("qty", i.use("qty")).text())
+
+    def pcs(self, soldiers):
+        r = self.one("RESOURCES") or {}
+        idle = [i for i in self.recs("INV") if i.get("cat") == "CombatSim"]
+        b = self.line("B_PCS").add("kind", "summary").add("idle", sum(_int(i.get("qty"), 1) for i in idle))
+        b.add("reuse_pcs", r.use("reuse_pcs", None) if r else None)
+        self.out.append(b.text())
+        for i in idle:
+            self.out.append(self.line("B_PCS").add("kind", "idle").add("item", i.use("item"))
+                            .add("item_t", i.use("item_t")).add("qty", i.use("qty")).text())
+        for s, sub in soldiers[:self.top]:
+            slots = _int(s.get("pcs_slots"))
+            used = sum(1 for it in sub.get("S_ITEM", []) if it.get("slot") == "eInvSlot_CombatSim")
+            if slots > used:
+                self.out.append(self.line("B_PCS").add("kind", "open_slot").add("id", s.use("id"))
+                                .add("name", s.use("name")).add("rank", s.use("rank"))
+                                .add("pcs", f"{used}/{s.use('pcs_slots')}").text())
+
+    # --- geoscape ------------------------------------------------------------------------------
+    def regions(self):
+        return {r.get("region_id"): r for r in self.recs("REGION")}
+
+    def contact_plan(self, regions):
+        """dist_to_outpost per region, unit intel price per link (est), and a function that finds
+        the cheapest chain of contacts to a region. KB strategy/geo-resistance.md §2."""
+        links = {rid: [x for x in r.get("linked", "").split(",") if x in regions] for rid, r in regions.items()}
+        outposts = [rid for rid, r in regions.items() if r.get("level") == "outpost" or r.get("res_hq") == "1"]
+        dist = {rid: 0 for rid in outposts}
+        queue = list(outposts)
+        while queue:
+            cur = queue.pop(0)
+            for n in links[cur]:
+                if n not in dist:
+                    dist[n] = dist[cur] + 1
+                    queue.append(n)
+        units = []
+        for rid, r in regions.items():
+            if r.get("next") == "contact" and dist.get(rid):
+                m = re.search(r"Intel:(\d+)", r.get("cost_t", ""))
+                if m:
+                    units.append(int(m[1]) / dist[rid])
+        unit = Counter(units).most_common(1)[0][0] if units else None
+
+        def cost(rid):
+            r = regions[rid]
+            if r.get("level") in ("contact", "outpost") or r.get("scan") == "contact":
+                return 0, True
+            m = re.search(r"Intel:(\d+)", r.get("cost_t", "")) if r.get("next") == "contact" else None
+            if m:
+                return int(m[1]), True
+            if unit is None:
+                return None, False
+            return round(unit * dist.get(rid, 5)), False   # no route to an outpost: LinkCostMax = 5
+
+        def path(target):
+            """[(region_id, intel, exact)] of the regions still to contact, cheapest total."""
+            start = [rid for rid, r in regions.items() if r.get("level") in ("contact", "outpost")]
+            if not start or target not in regions:
+                return None
+            best = {rid: (0, []) for rid in start}
+            frontier = list(start)
+            while frontier:   # small graph: relax until nothing improves
+                frontier.sort(key=lambda x: best[x][0])
+                cur = frontier.pop(0)
+                for n in links[cur]:
+                    c, exact = cost(n)
+                    if c is None:
+                        return None
+                    total = best[cur][0] + c
+                    if n not in best or total < best[n][0]:
+                        best[n] = (total, best[cur][1] + ([(n, c, exact)] if c else []))
+                        frontier.append(n)
+            return best.get(target, (None, None))[1]
+        return unit, path
+
+    def doom(self):
+        av = self.one("AVATAR")
+        if av is None:
+            return
+        sources = self.recs("DOOM_SOURCE")
+        missions = {m.get("id"): m for m in self.recs("MISSION")}
+        b = self.line("B_DOOM").add("doom", av.use("doom")).add("lose_timer", av.use("lose_timer", None))
+        b.add("meter_hidden", av.use("meter_hidden", None))
+        if av.get("accelerating") is not None:
+            b.add("accelerating", av.use("accelerating"))
+        elif self.v < 10:
+            self.need("avatar_accelerating", "化身计划是否在加速（有任务过期后、下一次完成战术任务前）")
+        fortress = sum(_int(d.get("doom")) for d in sources if d.get("source_t") == "MissionSource_Final")
+        b.add("fortress", fortress).add("facilities", sum(_int(d.get("doom")) for d in sources) - fortress)
+        b.add("new_facility_weeks", av.use("new_facility_weeks", None))
+        b.add("retaliation_weeks", av.use("retaliation_weeks", None))
+        b.add("remove_doom_actions", [f"{c.get('action_id')}:{c.get('status')}" for c in self.recs("COVERT")
+                                      if c.get("action_t") == "CovertAction_RemoveDoom"])
+        b.add("sabotage_card", "1" if any(o.get("card_t") == "ResCard_Sabotage" for o in self.recs("R_ORDER")) else None)
+        self.out.append(b.text())
+        if self.all and self.v < 10:
+            self.need("doom_timers", "下一格化身进度的时间（剧透）")
+        regions = self.regions()
+        by_t = {r.get("region_t"): rid for rid, r in regions.items()}
+        unit, path = self.contact_plan(regions)
+        net = self.one("RES_NETWORK")
+        free = None
+        if net is not None and "/" in net.get("contacts", ""):
+            used, cap = net.get("contacts").split("/")
+            free = _int(cap) - _int(used)
+        for d in sources:
+            mid = d.get("mission_id")
+            m = missions.get(mid, {})
+            b = self.line("B_DOOM_SRC").add("mission_id", d.use("mission_id")).add("source_t", d.use("source_t"))
+            b.add("region", d.use("region")).add("doom", d.use("doom"))
+            b.add("can_launch", m.use("can_launch", None) if m else None).add("locked", m.use("locked", None) if m else None)
+            rid = by_t.get(m.get("region_t")) if m else None
+            if rid and m.get("locked") == "1" and regions[rid].get("level") not in ("contact", "outpost"):
+                steps = path(rid)
+                if steps:
+                    names = [f"{regions[s].get('region')} {c}" for s, c, _ in steps]
+                    b.add("path", "→".join(names)).add("intel", sum(c for _, c, _ in steps))
+                    b.add("contacts_needed", len(steps)).add("contacts_free", free).add("est", "1")
+                elif steps is None:
+                    b.add("path", "unknown")
+            self.out.append(b.text())
+
+    def network(self):
+        net = self.one("RES_NETWORK")
+        if net is None:
+            return
+        regions = self.regions()
+        r = self.one("RESOURCES") or {}
+        b = self.line("B_NET").add("contacts", net.use("contacts", None))
+        if "/" in net.get("contacts", ""):
+            used, cap = net.get("contacts").split("/")
+            b.add("free", _int(cap) - _int(used))
+        b.add("intel", r.use("intel", None) if r else None).add("supplies", r.use("supplies", None) if r else None)
+        def opt(rg):
+            afford = "" if rg.get("afford") == "1" else " 不够"
+            cap = " 无容量" if rg.get("has_capacity") == "0" else ""
+            return f"{rg.get('region')} {rg.get('cost', '')}{afford}{cap} {rg.get('next_days', '')}d"
+        b.add("contact", [opt(rg) for rg in regions.values() if rg.get("next") == "contact"])
+        b.add("outpost", [opt(rg) for rg in regions.values() if rg.get("next") == "outpost"])
+        b.add("scanning", [f"{rg.get('region')} {rg.get('scan')} {rg.get('scan_hours')}h"
+                           for rg in regions.values() if rg.get("scan")])
+        cap = []
+        rooms = self.recs("ROOM")
+        if not any(x.get("facility_t") == "ResistanceComms" for x in rooms):
+            fb = [x for x in self.recs("FAC_BUILD") if x.get("facility_t") == "ResistanceComms"]
+            cap.append("反抗军通讯未建" + (f"（can_build={fb[0].get('can_build')}）" if fb else ""))
+        for s in self.recs("R_STAFF"):
+            if s.get("slot_t") in ("ResCommsStaffSlot", "ResCommsBetterStaffSlot") and s.get("empty") == "1" \
+                    and s.get("locked") != "1":
+                cap.append(f"{s.get('slot_t')} 空 {SLOT_EFFECTS[s.get('slot_t')]}")
+        for u in self.recs("R_UPGRADE"):
+            if u.get("upgrade_t") == "ResistanceComms_AdditionalCommStation" and u.get("status") != "installed":
+                cap.append(f"额外通讯站 {u.get('status')} can_build={u.get('can_build', '')}")
+        for card in self.recs("R_HAND"):
+            if card.get("card_t", "").startswith("ResCard_ResistanceRising"):
+                cap.append(f"手牌 {card.get('card_t')}")
+        for c in self.recs("COVERT"):
+            if c.get("action_t") == "CovertAction_ResistanceContact":
+                cap.append(f"隐秘行动 {c.get('action_id')} {c.get('status')}")
+        b.add("capacity_sources", cap)
+        self.out.append(b.text())
+
+    def chosen(self):
+        covert = self.recs("COVERT")
+        staff = {}
+        for s in self.recs("CA_STAFF"):
+            staff.setdefault(s.get("action_id"), []).append(s)
+        captured = self.captured()
+        missions = self.groups.get("missions", [])
+        any_action_t = False
+        for c in self.recs("CHOSEN"):
+            b = self.line("B_CHOSEN").add("chosen_id", c.use("chosen_id"))
+            if c.get("known") != "1":
+                self.out.append(b.add("known", "0").text())
+                continue
+            b.add("chosen", c.use("chosen")).add("class", c.use("class")).add("chosen_t", c.use("chosen_t"))
+            b.add("defeated", c.use("defeated", None))
+            k = _int(c.use("knowledge_pct", "0"))
+            level = next(name for top, name in CHOSEN_LEVELS if k <= top)
+            nxt = next(((top_prev + 1, name) for (top_prev, _), (_, name) in zip(CHOSEN_LEVELS, CHOSEN_LEVELS[1:])
+                        if k <= top_prev), None)
+            b.add("knowledge", k).add("level", level)
+            if nxt:
+                b.add("next_level", f"{nxt[1]}@{nxt[0]}").add("to_next", nxt[0] - k)
+            if c.get("defeated") != "1":
+                end = min(k + 4, 100)
+                end_level = next(name for top, name in CHOSEN_LEVELS if end <= top)
+                b.add("month_end", f"{end} {end_level}" + (f"（{CHOSEN_LEVEL_EFFECTS[end_level]}）"
+                                                          if end_level != level and end_level in CHOSEN_LEVEL_EFFECTS else ""))
+                b.add("est", "1")
+            b.add("action", c.use("action", None))
+            if c.get("action_t") is not None:
+                any_action_t = True
+                at = c.use("action_t")
+                b.add("action_t", at)
+                b.add("counter", "可挡" if at in CHOSEN_COUNTERABLE else "挡不了" if at in CHOSEN_NOT_COUNTERABLE
+                      else None)
+            rival = c.get("rival_faction_t")
+            counters = [f"{a.get('action_id')}:{a.get('status')}" for a in covert
+                        if a.get("action_t") == "CovertAction_CancelChosenActivity" and a.get("faction_t") == rival]
+            b.add("counter_actions", counters or ("none" if c.get("action_t") in CHOSEN_COUNTERABLE else None))
+            b.add("hunt_stage", c.use("hunt_stage", None))
+            hunt = []
+            for a in covert:
+                if a.get("action_t") in HUNT_STEPS and a.get("faction_t") == rival:
+                    ranks = [_int(s.get("min_rank")) for s in staff.get(a.get("action_id"), []) if s.get("min_rank")]
+                    hunt.append(f"{a.get('action_id')}:{HUNT_STEPS[a.get('action_t')]}:{a.get('status')}"
+                                + (f":rank>={max(ranks)}" if ranks else "") + f":{a.get('hours', '')}h")
+            b.add("hunt_actions", hunt)
+            for main, kids in missions:
+                if main.type == "MISSION" and main.value("source_t") == "MissionSource_ChosenStronghold" and any(
+                        k.type == "M_CHOSEN" and k.value("chosen_t") == c.get("chosen_t") for k in kids):
+                    m = self.vis.fields(main)
+                    b.add("stronghold", f"{m.get('id')} can_launch={m.get('can_launch', '')}"
+                                        + (" locked" if m.get("locked") == "1" else ""))
+            b.add("captured", c.use("captured", None))
+            b.add("captured_ids", [s.use("id") for s in captured if s.get("captor_id") == c.get("chosen_id")])
+            self.out.append(b.text())
+        rescue = [f"{a.get('action_id')}:{a.get('status')}" for a in covert if a.get("action_t") == "CovertAction_RescueSoldier"]
+        if rescue or captured:
+            b = self.line("B_CHOSEN").add("kind", "rescue").add("rescue_actions", rescue)
+            b.add("captured_ids", [f"{s.use('id')}:{s.use('captor_t', '')}" for s in captured])
+            self.out.append(b.text())
+        if not any_action_t and self.v < 10 and any(c.get("known") == "1" for c in self.recs("CHOSEN")):
+            self.need("chosen_action_t", "天选者本月行动的模板名（判断能不能用反击隐秘行动挡）")
+        if self.v < 10:
+            self.need("captured_soldiers", "被俘士兵的 id、属性和营救行动（现在只有 CHOSEN.captured 计数）")
+
+    def covert(self):
+        covert = self.recs("COVERT")
+        if not covert:
+            return
+        staff = {}
+        for s in self.recs("CA_STAFF"):
+            staff.setdefault(s.get("action_id"), []).append(s)
+        busy = [c for c in covert if c.get("status") == "in_progress"]
+        me_h, me_est = self.month_end()
+        b = self.line("B_COVERT").add("kind", "slot")
+        if busy:
+            h = _int(busy[0].get("hours"), -1)
+            b.add("busy_action_id", busy[0].use("action_id")).add("busy", busy[0].use("action")).add("h", h)
+            if me_h is not None and h >= 0:
+                b.add("month_end_h", me_h).add("free_before_month_end_h", max(0, me_h - h)).add("est", "1")
+        else:
+            b.add("busy", "none").add("month_end_h", me_h).add("est", "1" if me_est else None)
+        self.out.append(b.text())
+        for c in covert:
+            ranks = [_int(s.get("min_rank")) for s in staff.get(c.get("action_id"), [])
+                     if s.get("min_rank") and s.get("required") == "1"]
+            self.out.append(self.line("B_COVERT").add("action_id", c.use("action_id")).add("action", c.use("action"))
+                            .add("action_t", c.use("action_t")).add("faction", c.use("faction"))
+                            .add("status", c.use("status")).add("h", c.use("hours", None))
+                            .add("days", c.use("days", None)).add("can_begin", c.use("can_begin", None))
+                            .add("min_rank", max(ranks) if ranks else None).add("reward", c.use("reward", None))
+                            .add("risks", c.use("risks", None)).text())
+
+    def dark(self):
+        for d in self.recs("DARK_EVENT"):
+            self.out.append(self.line("B_DARK").add("de_id", d.use("de_id")).add("list", d.use("list"))
+                            .add("de", d.use("de")).add("de_t", d.use("de_t", None)).add("secret", d.use("secret", None))
+                            .add("reveal_cost", d.use("cost", None) if d.get("secret") == "1" else None)
+                            .add("chosen", d.use("chosen", None)).text())
+
+    def orders(self):
+        empty = [o for o in self.recs("R_ORDER") if o.get("empty") == "1"]
+        hand = self.recs("R_HAND")
+        if empty or hand:
+            self.out.append(self.line("B_ORDERS").add("empty_slots", len(empty))
+                            .add("hand", [h.use("card") for h in hand if h.get("card")]).text())
+
+    def build(self):
+        self.resources()
+        self.clock()
+        self.idle()
+        self.missions()
+        self.covert()
+        self.network()
+        self.doom()
+        self.chosen()
+        self.dark()
+        self.orders()
+        self.gear()
+        self.gts()
+        self.soldiers_topics()
+        self.need("scan_sites", "扫描点：传闻、补给空投点、复仇者号正在扫描什么", need="mod 新增（还没做）")
+        self.need("black_market", "黑市开没开", need="mod 新增（还没做）")
+        if self.v < 10:
+            self.need("psi_next", "灵能兵下一次训练可选的技能（S_PSI_NEXT）")
+        return self.header() + self.out + self.missing + [
+            "# est=1: computed from the export by the game's rules (FORMAT.md, 战略概览)"] + _footer(self.vis.marks)
+
+
+def briefing_text(top=20, log_path=None, visibility="player") -> str:
+    """The strategic briefing of the latest export (FORMAT.md, 战略概览)."""
+    if visibility not in ("player", "all"):
+        raise XseError(f"briefing: visibility must be player or all, not '{visibility}'")
+    log = locate(log_path)
+    ex = parse_export(log.blocks[-1])
+    return "\n".join(_Briefing(log, ex, visibility, max(0, int(top))).build()) + "\n"
+
+
 def main(argv=None) -> int:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--log-path", help="a Launch.log, a Launch-backup-*.log, or the Logs folder")
@@ -871,6 +1613,9 @@ def main(argv=None) -> int:
     ro = sub.add_parser("roster", parents=[common], help="soldiers by rank, one line each: main force and the rest")
     ro.add_argument("--top", type=int, default=20, help="how many soldiers are the main force (default 20)")
     ro.add_argument("--visibility", choices=("player", "all"), default="player")
+    br = sub.add_parser("briefing", parents=[common], help="strategic briefing: facts and rule-computed values")
+    br.add_argument("--top", type=int, default=20, help="how many soldiers are the main force (default 20)")
+    br.add_argument("--visibility", choices=("player", "all"), default="player")
     s = sub.add_parser("soldier", parents=[vis], help="one soldier, or 'squad'")
     s.add_argument("who", help="soldier id, name or nickname (or part of one), or 'squad'")
     e = sub.add_parser("explain", help="what FORMAT.md says about records, fields or sections")
@@ -884,6 +1629,7 @@ def main(argv=None) -> int:
                 "get": lambda: get_text(a.sections, a.full, a.log_path, visibility=a.visibility, ids=a.ids),
                 "soldier": lambda: soldier_text(a.who, a.log_path, a.visibility),
                 "roster": lambda: roster_text(a.top, a.log_path, a.visibility),
+                "briefing": lambda: briefing_text(a.top, a.log_path, a.visibility),
                 "explain": lambda: explain_text(a.names)}[a.cmd]()
     except XseError as e:
         print(e)

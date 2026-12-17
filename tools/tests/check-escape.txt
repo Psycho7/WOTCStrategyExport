@@ -1,6 +1,6 @@
 # Escapes: only \uXXXX, \n and \\; no raw non-ASCII, control characters or '=' except in ENCTEST raw.
 # This file holds raw non-ASCII on purpose (UTF-8): line 4 is allowed, line 8 is an error.
-[0001.00] XSE: XSE|BEGIN|v=7|seq=1|trigger=console|date=2035-03-01T08:00|history=1|realtime=1|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
+[0001.00] XSE: XSE|BEGIN|v=10|seq=1|trigger=console|date=2035-03-01T08:00|history=1|realtime=1|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
 [0001.00] XSE: XSE|ENCTEST|raw=café = raw|esc=caf\u00E9 \u003D \\ \n
 [0001.00] XSE: XSE|R_DONE|tech=bad \u12G4|tech_t=TestTech
 [0001.00] XSE: XSE|R_DONE|tech=bad \t tab|tech_t=TestTech

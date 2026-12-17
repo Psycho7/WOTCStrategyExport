@@ -17,7 +17,7 @@
    - 有成对的 `XSE|BEGIN` / `XSE|END`；
    - 没有与 XSE 相关的 `Error:` 或 `Accessed None`。
 5. **验证**：用 `tools\xse_query.py read` 或 `tools\Read-XseExport.ps1` 读出导出，和游戏界面截图逐项对照（见下文"验证方法"）。
-6. **更新文档**：改了输出就升 `XSE_Exporter.uc` 里的 `XSE_FORMAT_VERSION`，并更新 FORMAT.md。改 FORMAT.md 时必须同步改 `tools/XseExportSpec.json`，这是 `tools/Test-XseExport.ps1` 检查导出用的字段规范；查询工具也用它把子记录归到主记录下（`refs`），并标注界面不显示的字段（各记录的 `uiHidden`，和 FORMAT.md 里标"界面不显示"的字段一致），默认不返回剧透（`spoiler`、`spoilerRecord`，和 FORMAT.md 里标"剧透"的一致）。
+6. **更新文档**：改了输出就升 `XSE_Exporter.uc` 里的 `XSE_FORMAT_VERSION`，并更新 FORMAT.md。改 FORMAT.md 时必须同步改 `tools/XseExportSpec.json`，这是 `tools/Test-XseExport.ps1` 检查导出用的字段规范；查询工具也用它把子记录归到主记录下（`refs`），并标注界面不显示的字段（各记录的 `uiHidden`，和 FORMAT.md 里标"界面不显示"的字段一致），默认不返回剧透（`spoiler`、`spoilerRecord`，和 FORMAT.md 里标"剧透"的一致；什么算剧透见 CLAUDE.md）。
 
 ## 分支和提交
 
@@ -30,7 +30,7 @@
   - 类型：`feat`（新的导出内容）、`fix`（修正导出错误）、`docs`（只改文档）、`refactor`（不改输出的代码调整）、`build`（构建和启动脚本）、`chore`（其他杂项）。
   - 范围：`exporter`、`listener`、`scripts`、`docs` 等。
   - 输出格式有不兼容的变化（字段改名、删除或含义改变）时，在类型后加 `!`，如 `feat(exporter)!: ...`，并在正文写明变化。
-- 什么时候升 `XSE_FORMAT_VERSION`：版本号说明一份导出按哪套规则写，读取方据此选规则：`Test-XseExport.ps1` 和查询工具按它选 `XseExportSpec.json` 里的那一版，归档里不同版本的导出也靠它区分。它还能暴露游戏里装的 mod 和仓库里的脚本对不上（比如改了格式却忘了重新编译）。所以只要 `XseExportSpec.json` 要跟着改，也就是增删了记录或字段、或字段含义变了，就升版本。只把输出改成符合 FORMAT.md 的修复（比如在建设施原来错导成空房）不升，在 PR 里写明即可。
+- 什么时候升 `XSE_FORMAT_VERSION`：工具和文档只支持一个格式版本（`XseExportSpec.json` 的 `version`），不做向后兼容。导出的版本和它不一样时，查询工具和 `Read-XseExport.ps1` 直接报错，`Test-XseExport.ps1` 报一个错误、不检查内容（见 FORMAT.md 的"格式版本"）。版本号的用处是发现游戏里装的 mod 和仓库里的工具对不上，比如改了格式却忘了重新编译。所以只要 `XseExportSpec.json` 要跟着改，也就是增删了记录或字段、或字段含义变了，就升版本，同一个 PR 里一起改：spec 的 `version`、FORMAT.md、`tools/tests` 里样本的 `v=`（`check-*.txt`、`watch-*.txt`；单元测试从 spec 读版本）。FORMAT.md 不写版本变更记录，变化写在 PR 和提交正文里。只把输出改成符合 FORMAT.md 的修复（比如在建设施原来错导成空房）不升，在 PR 里写明即可。
 
 ### CI
 

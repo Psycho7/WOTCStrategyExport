@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import xse_query as xq  # noqa: E402
 
 try:
-    SECTIONS = ", ".join(xq.load_spec(None)[0].get("sections", {}))
+    SECTIONS = ", ".join(xq.load_spec().get("sections", {}))
 except xq.XseError:  # the tools report the broken spec when called; the server still starts
     SECTIONS = "see FORMAT.md, 段和计数"
 READ_ONLY = ToolAnnotations(read_only_hint=True)
@@ -31,9 +31,9 @@ mcp = MCPServer(
     instructions=(
         "XCOM 2: War of the Chosen strategy-layer state, from the latest export the "
         "WOTCStrategyExport mod wrote to Launch.log. Call status first: it says how old the export "
-        "is and whether the mod is older than these tools. Every result starts with the export it "
-        "came from (seq, date, screen). Lines are RECORD|field=value|...; to learn what a record or "
-        "field means, call explain with its name (M_ENEMIES, M_ENEMIES.cached_fl, in_squad), which "
+        "is. An export of another format version than these tools read is an error that says what "
+        "to do. Every result starts with the export it came from (seq, date, screen). Lines are "
+        "RECORD|field=value|...; to learn what a record or field means, call explain with its name (M_ENEMIES, M_ENEMIES.cached_fl, in_squad), which "
         "returns the matching part of the format documentation. briefing gathers the facts of most "
         "strategic questions in one call (its header also says how old the export is); roster lists "
         "the soldiers one line each."
@@ -59,8 +59,7 @@ def _run(fn, **kwargs) -> str:
 @mcp.tool(structured_output=False, annotations=READ_ONLY)
 def status() -> str:
     """Which export is the latest (seq, load, date, screen, trigger, campaign), when it was written
-    in real time, whether it comes from an earlier game process, whether its format is older than
-    these tools (and what it lacks), and the last SKIP or PHASE line logged after it, which tells
+    in real time, whether it comes from an earlier game process, and the last SKIP or PHASE line logged after it, which tells
     whether the export may be out of date."""
     return _run(xq.status_text)
 

@@ -29,7 +29,7 @@ XCOM 2: War of the Chosen 的只读 mod：把战略层信息整理成结构化�
 ## 原则
 
 - **只读**：不改游戏逻辑和存档，不覆盖原版类（只用 `UIScreenListener`），不创建或提交游戏状态，不掷随机数。很多看似只读的原版函数其实有副作用，这些都改成按原版公式自己计算。
-- **界面不显示的信息也能导出**：界面上看不到、或者可能比界面多的字段，在 FORMAT.md 里标"界面不显示"，并写明和界面的差别。其中玩家在游戏里无从得知的标"剧透"，查询工具默认不返回，要看时可以选择。
+- **界面不显示的信息也能导出**：界面上看不到、或者可能比界面多的字段，在 FORMAT.md 里标"界面不显示"，并写明和界面的差别。其中游戏随机掷出、界面又不显示的具体值标"剧透"，查询工具默认不返回，要看时可以选择；按固定规则能推出来的不算剧透。
 - **对照界面验证**：每项导出都在游戏里触发，和界面截图逐项对照。
 
 ## 使用
@@ -39,7 +39,7 @@ XCOM 2: War of the Chosen 的只读 mod：把战略层信息整理成结构化�
 1. **编译**：`build.cmd`。SDK 和游戏路径写在 `build.cmd` 里，按自己的安装位置修改。SDK 第一次使用前要先改几处配置，见 [DEVELOPMENT.md](DEVELOPMENT.md#sdk-修复)。编译成功后自动部署到游戏的 `XComGame\Mods` 目录。
 2. **启动**：先开 Steam，再运行 `launch_xcom2.cmd`。它会把 mod 加入启用列表并直接启动游戏，具体改动见下一节。游戏路径和备份目录写在 `tools\Launch-WithExport.ps1` 里。不要用国服启动器启动，它会把 mod 列表冲掉。
 3. **触发**：进入复仇者号主界面、地球仪、任务界面或编队界面时自动导出，选择研究、晋升等决策界面打开时也会导出，详见 [FORMAT.md](FORMAT.md#触发)。也可以在控制台输入 `XSEExport`。进入战术地图时不做完整导出，只在块外输出一行 `PHASE`。
-4. **读取**：`python tools\xse_query.py read`（或 `pwsh -File tools\Read-XseExport.ps1`，输出相同），从 `Launch.log` 取出最新一次导出并解码中文。只想看其中几段时用查询命令 `status`、`get`、`soldier`，也可以注册成本地 MCP 服务器给 agent 用，见 [FORMAT.md](FORMAT.md#查询工具)。重启游戏后，`Launch.log` 里还没有导出时，改读最近一个有导出的 `Launch-backup-*.log`，并在第一行写明读的是哪个文件，见 [FORMAT.md](FORMAT.md#读取导出)。
+4. **读取**：`python tools\xse_query.py read`（或 `pwsh -File tools\Read-XseExport.ps1`，输出相同），从 `Launch.log` 取出最新一次导出并解码中文。工具只认当前的格式版本，导出是旧版 mod 写的就报错，要部署新版 mod 再导出，见 [FORMAT.md](FORMAT.md#格式版本)。只想看其中几段时用查询命令 `status`、`get`、`soldier`，也可以注册成本地 MCP 服务器给 agent 用，见 [FORMAT.md](FORMAT.md#查询工具)。重启游戏后，`Launch.log` 里还没有导出时，改读最近一个有导出的 `Launch-backup-*.log`，并在第一行写明读的是哪个文件，见 [FORMAT.md](FORMAT.md#读取导出)。
 5. **归档**（可选）：游戏开着时另开一个窗口运行 `pwsh -File tools\Watch-XseExport.ps1`。每次导出解码后按战役存成单独的文件，重启游戏也不会丢；另外记下当前在战略层还是战术层。
 
 ### 归档脚本
@@ -56,16 +56,15 @@ XCOM 2: War of the Chosen 的只读 mod：把战略层信息整理成结构化�
 
 | 路径 | 内容 |
 |---|---|
-| `<战役>/<游戏日期>_h<history>_l<load>_<哈希>.txt` | 带 `CAMPAIGN` 行的导出（v7 起）。战役目录名取 `CAMPAIGN` 行的 `campaign`（战役开始时间，已解码），Windows 文件名里不能用的字符和空格换成 `-`，再接 `-` 和这个值 UTF-8 编码的 SHA1 前 8 位，如 `12-01-2026-10-00-00-39107d3d` |
+| `<战役>/<游戏日期>_h<history>_l<load>_<哈希>.txt` | 一次导出。战役目录名取 `CAMPAIGN` 行的 `campaign`（战役开始时间，已解码），Windows 文件名里不能用的字符和空格换成 `-`，再接 `-` 和这个值 UTF-8 编码的 SHA1 前 8 位，如 `12-01-2026-10-00-00-39107d3d` |
 | `<战役>/latest.txt` | 这个战役最近一次导出的内容 |
-| `unknown-campaign/` | `CAMPAIGN` 行的 `campaign` 为空（`status=missing`）的导出（v7 起），文件名和 `latest.txt` 同上 |
-| `legacy/<游戏日期>_h<history>_<哈希>.txt` | 没有 `CAMPAIGN` 行的导出（v1 到 v6） |
+| `unknown-campaign/` | `CAMPAIGN` 行的 `campaign` 为空（`status=missing`）或没有 `CAMPAIGN` 行的导出，文件名和 `latest.txt` 同上 |
 | `latest.txt` | 所有战役中最近一次导出的内容 |
 | `phase.txt` | 当前在战略层还是战术层，见下文 |
 | `timeline.jsonl` | 每次导出一行 JSON，见下文 |
 | `.watch/seen.txt` | 已经处理过的导出和 `PHASE` 行，重跑脚本不会重复记录 |
 
-`timeline.jsonl` 的字段：`campaign` 取自 `CAMPAIGN` 行（已解码）；`load`、`load_kind`、`seq`、`date`、`history`、`trigger`、`screen`、`rewind`、`campaign_changed` 取自 `BEGIN`，数字字段是 JSON 数字；`file` 是归档文件相对归档目录的路径。日志里没有的字段写 `null`，比如 v1 到 v6 的导出没有 `campaign`、`load`。
+`timeline.jsonl` 的字段：`campaign` 取自 `CAMPAIGN` 行（已解码，没有这一行时为空字符串）；`load`、`load_kind`、`seq`、`date`、`history`、`trigger`、`screen`、`rewind`、`campaign_changed` 取自 `BEGIN`，数字字段是 JSON 数字；`file` 是归档文件相对归档目录的路径。`BEGIN` 里没有的字段写 `null`。归档脚本不看格式版本，什么版本的导出都归档。
 
 去重：哈希算的是除 `BEGIN` 和 `END` 以外的所有行。内容和已有文件相同的导出（比如回档到同一个状态）不另存文件，`timeline.jsonl` 里照样记一行，`file` 为 `null`，`dup_of` 指向已有文件。
 

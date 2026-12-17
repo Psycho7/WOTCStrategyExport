@@ -148,66 +148,28 @@ def parse_record(body: str) -> Record:
     return Record(rtype, [(k, v if sep else None) for k, sep, v in (p.partition("=") for p in parts)])
 
 
-def _spec_versions():
+def load_spec():
+    """XseExportSpec.json: the rules of the one format version these tools read ("version")."""
     try:
-        return json.loads(SPEC_PATH.read_text(encoding="utf-8"))["versions"]
-    except (OSError, ValueError, KeyError) as e:
+        spec = json.loads(SPEC_PATH.read_text(encoding="utf-8"))
+        int(spec["version"])
+        return spec
+    except (OSError, ValueError, KeyError, TypeError) as e:
         raise XseError(f"Cannot read {SPEC_PATH.name}: {e}")
 
 
-def load_spec(version):
-    """The spec for this format version; the newest one (with a note) when there is none."""
-    versions = _spec_versions()
-    if version in versions:
-        return versions[version], None
-    newest = max(versions, key=int)
-    return versions[newest], f"# note: no rules for format v={version}; using the v={newest} rules"
-
-
-def _rule_fields(rule):
-    fields = rule.get("required", []) + rule.get("optional", [])
-    for case in rule.get("variants", {}).get("cases", {}).values():
-        fields += case.get("required", []) + case.get("optional", [])
-    return list(dict.fromkeys(fields))
-
-
-def version_gap(ex, types=None):
-    """(export version, newest version, what the newest format adds to these record types, or to
-    all when types is None). The list is empty when the export is not older than the newest rules."""
-    versions, v = _spec_versions(), ex.begin.value("v")
-    newest = max(versions, key=int)
-    if not v.isdigit() or int(v) >= int(newest) or v not in versions:
-        return v, newest, []
-    old, new = versions[v]["records"], versions[newest]["records"]
-    gap = []
-    for t, rule in new.items():
-        if types is None or t in types:
-            added = [f for f in _rule_fields(rule) if t in old and f not in _rule_fields(old[t])]
-            gap += ([f"{t} records"] if t not in old
-                    else [f"{t} fields {', '.join(_short_fields(added))}"] if added else [])
-    return v, newest, gap
-
-
-def _short_fields(fields):
-    """will_abil, aim_abil, hp_abil -> {will,aim,hp}_abil when three or more share a suffix."""
-    by_suffix = {}
-    for f in fields:
-        if "_" in f:
-            by_suffix.setdefault(f.rsplit("_", 1)[1], []).append(f)
-    out = []
-    for f in fields:
-        group = by_suffix.get(f.rsplit("_", 1)[1], []) if "_" in f else []
-        if len(group) < 3:
-            out.append(f)
-        elif f == group[0]:
-            out.append("{" + ",".join(g.rsplit("_", 1)[0] for g in group) + "}_" + f.rsplit("_", 1)[1])
-    return out
-
-
-def _gap_note(ex, types=None, where=""):
-    v, newest, gap = version_gap(ex, types)
-    return ([f"# this export is format v{v}; v{newest} adds{where}: {'; '.join(gap)}. "
-             "Deploy the newest mod and export again to get them"] if gap else [])
+def check_version(begin, spec):
+    """An export of another format version than the spec's is an error: the tools read only one.
+    Read-XseExport.ps1 prints the same message."""
+    v, want = begin.value("v"), str(spec["version"])
+    if v == want:
+        return
+    newer = v.isdigit() and int(v) > int(want)
+    raise XseError(
+        f"This export (seq={begin.value('seq')}) is format v{v or '?'}, but these tools read only format "
+        f"v{want}: the mod in the game and the tools do not match. " +
+        ("Update the tools to the repository version the mod was built from." if newer else
+         "Deploy the newest mod (build.cmd), restart the game and export again."))
 
 
 @dataclass
@@ -216,12 +178,13 @@ class Export:
     head: list        # records before the first SECTION (BEGIN, CAMPAIGN, ENCTEST)
     sections: dict    # name -> (SECTION record, [records])
     spec: dict
-    spec_note: str | None
 
 
 def parse_export(block) -> Export:
     records = [parse_record(b) for b in block if not b.startswith("END|")]
-    ex = Export(records[0], [], {}, *load_spec(records[0].value("v")))
+    spec = load_spec()
+    check_version(records[0], spec)
+    ex = Export(records[0], [], {}, spec)
     cur = ex.head
     for r in records:
         if r.type == "SECTION":
@@ -333,12 +296,12 @@ def _footer(marks):
                if hidden else []))
 
 
-def _latest(log_path, keys=("v", "seq", "export", "load", "date", "screen", "trigger", "selected_mission")):
+def _latest(log_path, keys=("v", "seq", "load", "date", "screen", "trigger", "selected_mission")):
     """The latest export and the lines that start get / soldier output."""
     log = locate(log_path)
     ex = parse_export(log.blocks[-1])
     line = "# export " + " ".join(f"{k}={ex.begin.value(k)}" for k in keys if ex.begin.get(k) is not None)
-    return log, ex, [x for x in (log.note, line, ex.spec_note) if x]
+    return log, ex, [x for x in (log.note, line) if x]
 
 
 def read_text(all_exports=False, raw=False, log_path=None, visibility="player") -> str:
@@ -346,8 +309,11 @@ def read_text(all_exports=False, raw=False, log_path=None, visibility="player") 
     of Read-XseExport.ps1; otherwise records and fields are left out as in get."""
     log = locate(log_path)
     out = [log.note, ""] if log.note else []
-    for block in log.blocks if all_exports else log.blocks[-1:]:
-        spec = load_spec(parse_record(block[0]).value("v"))[0]
+    spec = load_spec()
+    blocks = log.blocks if all_exports else log.blocks[-1:]
+    for block in blocks:   # nothing is printed when one of them is of another format version
+        check_version(parse_record(block[0]), spec)
+    for block in blocks:
         for line in block:
             r = parse_record(line)
             drop = () if r.type in ("BEGIN", "SECTION", "END") else visible_drop(spec, r, visibility)
@@ -399,12 +365,11 @@ def status_text(log_path=None) -> str:
     log, ex, _ = _latest(log_path)
     out = [log.note] if log.note else []
     out.append(f"source={log.path.name} old_process={int(bool(log.note))}")
-    keys = ("v", "seq", "export", "load", "load_kind", "date", "screen", "trigger", "rewind", "history",
+    keys = ("v", "seq", "load", "load_kind", "date", "screen", "trigger", "rewind", "history",
             "selected_mission")
     out.append("export: " + " ".join(f"{k}={ex.begin.value(k)}" for k in keys if ex.begin.get(k) is not None))
     out += _selected_mission_line(ex)
     out.append(_real_time_line(log))
-    out += _gap_note(ex)
     campaign = next((r for r in ex.head if r.type == "CAMPAIGN"), None)
     if campaign:
         out.append(f"campaign={query_value(campaign.get('campaign') or '')}")
@@ -435,12 +400,6 @@ def merge_abilities(main, kids):
     return [Record("S_ABILS", [("id", main.get("id")), ("abil", None), ("abil_t", None)], line)] + rest
 
 
-def section_types(spec, name):
-    """The record types of a section: the counted ones and their sub-records."""
-    counted = spec["sections"].get(name, [])
-    return set(counted) | {t for t, (_, dst, _) in _sub_rules(spec).items() if dst in counted}
-
-
 def _matches(group, ids):
     """The main record has one of ids as an id field (id, *_id) or template name (*_t), or a
     sub-record has one as a template name. A sub-record's id fields name its parent or another
@@ -467,9 +426,7 @@ def _parse_ids(ids, sections):
 
 def get_text(sections, full=False, log_path=None, full_hint="--full", visibility="player", ids=None) -> str:
     _, ex, out = _latest(log_path)
-    v, newest, _ = version_gap(ex)
-    newest_spec = load_spec(newest)[0]
-    known = list(dict.fromkeys([*ex.spec["sections"], *newest_spec["sections"]]))
+    known = list(ex.spec["sections"])
     wanted = list(dict.fromkeys(n for s in sections for n in (known if s == "all" else [s])))
     if not wanted:
         return "\n".join(out + ["# no section asked for; sections: " + ", ".join(known)]) + "\n"
@@ -483,9 +440,7 @@ def get_text(sections, full=False, log_path=None, full_hint="--full", visibility
             out.append(f"# unknown section '{name}'; sections: " + ", ".join(known))
             continue
         if name not in ex.sections:
-            out.append(f"# section '{name}' is not in this export" + (
-                f": it is new in a format after v{v} (the newest is v{newest}); deploy the newest mod "
-                "and export again" if name not in ex.spec["sections"] else ""))
+            out.append(f"# section '{name}' is not in this export")
             continue
         header, recs = ex.sections[name]
         groups = group_section(recs, ex.spec)
@@ -503,7 +458,6 @@ def get_text(sections, full=False, log_path=None, full_hint="--full", visibility
         if name == "missions" and ex.begin.get("selected_mission") is not None:
             out.append(f"# selected_mission={ex.begin.value('selected_mission')}: the mission the player is "
                        "looking at (BEGIN, FORMAT.md selected_mission)")
-        out += _gap_note(ex, section_types(newest_spec, name), " to this section")
         n = 0
         for main, kids in groups:
             if not full and (main.type == "R_DONE" or main.type == "INV" and main.get("infinite") == "1"):
@@ -608,19 +562,6 @@ def _field_clauses(text, word):
     return [c.strip(" |") for c in out]
 
 
-def _in_history(sections):
-    """For each section: it is a "vN → vM 变更" section or inside one."""
-    flags, top = [], None   # top: level of the history section we are in
-    for s in sections:
-        level = len(s[0]) - len(s[0].lstrip("#"))
-        if top is not None and level <= top:
-            top = None
-        if top is None and re.match(r"#+\s*v\d+ → v\d+", s[0]):
-            top = level
-        flags.append(top is not None)
-    return flags
-
-
 def _section_text(sections, i):
     """Section i with its subsections."""
     level = len(sections[i][0]) - len(sections[i][0].lstrip("#"))
@@ -634,7 +575,6 @@ def explain_text(names) -> str:
     (a heading or part of one): table rows, the sentences that name the field, and pointers to sections."""
     rows, sections = _format_doc()
     headings = [s[0].lstrip("#").strip() for s in sections]
-    history = _in_history(sections)
     out = []
     for name in (n.strip() for n in names):
         if not name:
@@ -669,11 +609,11 @@ def explain_text(names) -> str:
                 out += [_section_text(sections, i) for i in part[:2]]
                 continue
             out.append(f"# nothing in FORMAT.md for '{name}'. Records: {', '.join(rows)}. "
-                       f"Sections: {', '.join(h for h, old in zip(headings, history) if not old)}")
+                       f"Sections: {', '.join(headings)}")
             continue
         out += hits
-        see = [h for s, h, old in zip(sections, headings, history) if not old
-               and any(word.search(line) for line in s[1:] if not line.startswith("| `"))]
+        see = [h for s, h in zip(sections, headings)
+               if any(word.search(line) for line in s[1:] if not line.startswith("| `"))]
         if see:
             out.append(f"# more in FORMAT.md sections (explain the heading to read one): {', '.join(see)}")
     return "\n".join(out) + "\n"
@@ -699,7 +639,6 @@ def soldier_text(who, log_path=None, visibility="player") -> str:
             out += [m.render([k for k, _ in m.fields if k not in _LIST_FIELDS]) for m, _ in chosen]
             out.append("# several soldiers match: ask again with one of these ids")
             return "\n".join(out) + "\n"
-    out += _gap_note(ex, section_types(load_spec(version_gap(ex)[1])[0], "soldiers"), " to soldiers") if chosen else []
     marks = ({}, {})
     # A pair record of two chosen soldiers (squad) is shown once, under the first.
     rows = [r for m, k in chosen for r in [m] + merge_abilities(m, k) + linked_records(recs, ex.spec, m)]
@@ -856,8 +795,6 @@ def roster_text(top=20, log_path=None, visibility="player") -> str:
 # ---------------------------------------------------------------------------------------------
 
 BRIEFING_VERSION = 1
-# Fields that are spoilers whatever the spec of the export says (v10 adds them to the spec)
-BRIEFING_SPOILERS = {("AVATAR", "facility_doom_h"), ("AVATAR", "fortress_doom_h")}
 
 # What an empty staff slot does when filled (FORMAT.md, 战略概览; KB strategy/base-facilities.md §7)
 SLOT_EFFECTS = {
@@ -916,8 +853,6 @@ class _Briefing:
         self.log, self.ex, self.top = log, ex, top
         self.vis = Visible(ex, visibility)
         self.all = visibility == "all"
-        v = ex.begin.value("v")
-        self.v = int(v) if v.isdigit() else 0
         self.out, self.missing = [], []
         self.groups = {name: group_section(recs, ex.spec) for name, (_, recs) in ex.sections.items()}
 
@@ -940,15 +875,7 @@ class _Briefing:
     def line(self, rtype):
         return _BLine(self.vis, rtype)
 
-    def spoil(self, f, key):
-        """f[key], counted as a spoiler even when the export's spec does not mark it (BRIEFING_SPOILERS)."""
-        value = f.use(key)
-        if (f.type, key) in BRIEFING_SPOILERS:
-            self.vis.marks[0][f"{f.type}.{key}"] = None
-            self.vis.spoiler_uses += 1
-        return value
-
-    def need(self, item, what, need="v10"):
+    def need(self, item, what, need):
         """A fact the export does not have: said once, at the end."""
         self.missing.append(self.line("B_MISSING").add("item", item).add("what", what).add("need", need).text())
 
@@ -991,13 +918,10 @@ class _Briefing:
         parts.append(f"top={self.top} visibility={'all' if self.all else 'player'}")
         out = [log.note] if log.note else []
         out.append(" | ".join(parts))
-        if ex.spec_note:
-            out.append(ex.spec_note)
         if log.after and parse_record(log.after[-1]).type == "PHASE":
             out.append("# warning: the game entered the tactical layer after this export: it is out of date")
         if log.open_block:
             out.append("# warning: an export has started but not finished; ask again in a moment")
-        out += _gap_note(ex)
         return out
 
     # --- topics --------------------------------------------------------------------------------
@@ -1046,7 +970,8 @@ class _Briefing:
             b.add("what", "空投补给（月末）").add("rules", MONTH_END_RULES).add("est", "1" if me_est else None)
             rows.append((me_h, b.text()))
         else:
-            self.need("month_end", "月末（补给空投）的时间：事件列表里没有空投补给，导出里也没有 month_end_h")
+            self.need("month_end", "月末（补给空投）的时间：事件列表里没有空投补给，导出里也没有 month_end_h",
+                      "导出里没有")
         groups = self.groups.get("missions", [])
         for main, kids in groups:
             m = self.vis.fields(main)
@@ -1069,7 +994,7 @@ class _Briefing:
                                         ("fortress_doom_h", "fortress_doom", "要塞的下一格化身进度")):
                     if av.get(key) is not None:
                         b = self.line("B_CLOCK")
-                        h = _int(self.spoil(av, key))
+                        h = _int(av.use(key))
                         rows.append((h, b.add("h", h).add("days", -(-h // 24)).add("kind", kind).add("what", what).text()))
         rows.sort(key=lambda x: (x[0] is None, x[0] if x[0] is not None else 0))
         self.out += [r for _, r in rows]
@@ -1238,13 +1163,7 @@ class _Briefing:
                     b.add("state", "locked" if s.get("locked") == "1" else "empty" if s.get("empty") == "1" else "busy")
                     b.add("unit_id", s.use("unit_id", None)).add("unit", s.use("unit", None))
                     self.out.append(b.text())
-        has_next = self.v >= 10
-        psi_recs = {}   # by soldier id: found by id, so a spec without refs for them still works
-        for t in ("S_PSI_NEXT", "S_PSI_TRAIN"):
-            for f in self.recs(t):
-                psi_recs.setdefault((t, f.get("id")), []).append(f)
-        for s, _ in soldiers:
-            sub = {t: psi_recs.get((t, s.get("id")), []) for t in ("S_PSI_NEXT", "S_PSI_TRAIN")}
+        for s, sub in soldiers:
             psi_op = s.get("class_t") == "PsiOperative"
             if not psi_op and not (s.get("class_t") == "Rookie" and s.get("rank_n") == "0"):
                 continue
@@ -1257,13 +1176,8 @@ class _Briefing:
                     b.add("training", t.use("abil")).add("training_t", t.use("abil_t"))
                     b.add("training_h", t.use("hours", None)).add("training_paused", t.use("paused", None))
                 nxt = sorted(sub.get("S_PSI_NEXT", []), key=lambda x: _int(x.get("pos")))
-                if nxt:
-                    b.add("next", [f"{x.use('abil')}({x.use('abil_t')},rank{x.use('rank_n')},{x.use('days')}d)"
-                                   for x in nxt])
-                elif has_next:
-                    b.add("next", "none")
-                else:
-                    b.add("next", "需 v10 导出")
+                b.add("next", [f"{x.use('abil')}({x.use('abil_t')},rank{x.use('rank_n')},{x.use('days')}d)"
+                               for x in nxt] if nxt else "none")
             self.out.append(b.text())
 
     def upgrades(self, soldiers):
@@ -1374,8 +1288,6 @@ class _Briefing:
         b.add("meter_hidden", av.use("meter_hidden", None))
         if av.get("accelerating") is not None:
             b.add("accelerating", av.use("accelerating"))
-        elif self.v < 10:
-            self.need("avatar_accelerating", "化身计划是否在加速（有任务过期后、下一次完成战术任务前）")
         fortress = sum(_int(d.get("doom")) for d in sources if d.get("source_t") == "MissionSource_Final")
         b.add("fortress", fortress).add("facilities", sum(_int(d.get("doom")) for d in sources) - fortress)
         b.add("new_facility_weeks", av.use("new_facility_weeks", None))
@@ -1384,8 +1296,6 @@ class _Briefing:
                                       if c.get("action_t") == "CovertAction_RemoveDoom"])
         b.add("sabotage_card", "1" if any(o.get("card_t") == "ResCard_Sabotage" for o in self.recs("R_ORDER")) else None)
         self.out.append(b.text())
-        if self.all and self.v < 10:
-            self.need("doom_timers", "下一格化身进度的时间（剧透）")
         regions = self.regions()
         by_t = {r.get("region_t"): rid for rid, r in regions.items()}
         unit, path = self.contact_plan(regions)
@@ -1458,7 +1368,6 @@ class _Briefing:
             staff.setdefault(s.get("action_id"), []).append(s)
         captured = self.captured()
         missions = self.groups.get("missions", [])
-        any_action_t = False
         for c in self.recs("CHOSEN"):
             b = self.line("B_CHOSEN").add("chosen_id", c.use("chosen_id"))
             if c.get("known") != "1":
@@ -1481,7 +1390,6 @@ class _Briefing:
                 b.add("est", "1")
             b.add("action", c.use("action", None))
             if c.get("action_t") is not None:
-                any_action_t = True
                 at = c.use("action_t")
                 b.add("action_t", at)
                 b.add("counter", "可挡" if at in CHOSEN_COUNTERABLE else "挡不了" if at in CHOSEN_NOT_COUNTERABLE
@@ -1512,10 +1420,6 @@ class _Briefing:
             b = self.line("B_CHOSEN").add("kind", "rescue").add("rescue_actions", rescue)
             b.add("captured_ids", [f"{s.use('id')}:{s.use('captor_t', '')}" for s in captured])
             self.out.append(b.text())
-        if not any_action_t and self.v < 10 and any(c.get("known") == "1" for c in self.recs("CHOSEN")):
-            self.need("chosen_action_t", "天选者本月行动的模板名（判断能不能用反击隐秘行动挡）")
-        if self.v < 10:
-            self.need("captured_soldiers", "被俘士兵的 id、属性和营救行动（现在只有 CHOSEN.captured 计数）")
 
     def covert(self):
         covert = self.recs("COVERT")
@@ -1575,8 +1479,6 @@ class _Briefing:
         self.soldiers_topics()
         self.need("scan_sites", "扫描点：传闻、补给空投点、复仇者号正在扫描什么", need="mod 新增（还没做）")
         self.need("black_market", "黑市开没开", need="mod 新增（还没做）")
-        if self.v < 10:
-            self.need("psi_next", "灵能兵下一次训练可选的技能（S_PSI_NEXT）")
         return self.header() + self.out + self.missing + [
             "# est=1: computed from the export by the game's rules (FORMAT.md, 战略概览)"] + _footer(self.vis.marks)
 

@@ -1,5 +1,6 @@
 [0060.00] XSE: XSE|SOLDIER|id=31|name=Test Charlie|rank=Sergeant
-[0060.01] XSE: XSE|END|export=300002|lines=4
-[0070.00] XSE: XSE|BEGIN|v=6|export=300003|trigger=squad_select_open|date=2035-05-10T07:00|history=3009|realtime=22
+[0060.01] XSE: XSE|END|seq=2|lines=5
+[0070.00] XSE: XSE|BEGIN|v=10|seq=3|trigger=squad_select_open|date=2035-05-10T07:00|history=3009|realtime=22|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UISquadSelect
+[0070.00] XSE: XSE|CAMPAIGN|campaign=12/01/2026 10:00:00|difficulty=\u8001\u5175|difficulty_n=1|tactical_difficulty_n=1|strategy_difficulty_n=1|game_length_n=3|ironman=0|tutorial=0|xpack_narrative=1|integrated_dlc=1|second_wave=|second_wave_t=|narrative_dlc_t=|required_dlc_t=
 [0070.00] XSE: XSE|RESOURCES|supplies=220|intel=40
-[0070.01] XSE: XSE|END|export=300003|lines=3
+[0070.01] XSE: XSE|END|seq=3|lines=4

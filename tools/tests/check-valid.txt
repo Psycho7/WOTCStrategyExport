@@ -1,4 +1,4 @@
-# Synthetic v10 log: the v9 sample plus every record and field added in v10.
+# Synthetic log in the current format: every record type, with no errors. Update it with the format.
 [0001.00] Log: Another mod writes a line
 [0001.50] XSE: XSE|SKIP|trigger=avenger_open|reason=unchanged|load=1|history=10
 [0001.60] XSE: XSE|SKIP|trigger=choose_research_open|reason=not_on_trigger_screen|screen=UIAlert

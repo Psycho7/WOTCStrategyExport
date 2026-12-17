@@ -1,5 +1,5 @@
 # Fields: unknown, missing required, duplicate, malformed (no '=' or empty key).
-[0001.00] XSE: XSE|BEGIN|v=7|seq=1|trigger=console|date=2035-03-01T08:00|history=1|realtime=1|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
+[0001.00] XSE: XSE|BEGIN|v=10|seq=1|trigger=console|date=2035-03-01T08:00|history=1|realtime=1|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
 [0001.00] XSE: XSE|SECTION|name=inventory|count=2|colour=red
 [0001.00] XSE: XSE|INV|item=Rifle|item_t=AssaultRifle_CV|qty=1|cat=weapon
 [0001.00] XSE: XSE|INV|item=Rifle|item_t=AssaultRifle_CV|qty=1|cat=weapon|tier=0|tier=1

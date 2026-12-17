@@ -9,10 +9,12 @@ XCOM 2: War of the Chosen 的只读 mod，把战略层信息写进 Launch.log，
 ## 项目规则
 
 - 只读，不修改游戏逻辑和存档；不覆盖原版类（不用 ModClassOverrides），只用 UIScreenListener 或事件监听。不创建、不提交 XComGameState；不调用会掷随机数或写缓存的函数。
-- 界面上不显示的信息也可以导出，但要在 FORMAT.md 的对应字段旁标"界面不显示"，写明和界面的差别。玩家在游戏里任何界面都无从得知的（剧透）另标"剧透"，并在 `tools/XseExportSpec.json` 里标 `spoiler`（整条记录标 `spoilerRecord`）：查询工具默认不返回，读取方可以选择查看。每个条目同时输出中文显示名和内部模板名（`*_t=`）。
+- 界面上不显示的信息也可以导出，但要在 FORMAT.md 的对应字段旁标"界面不显示"，写明和界面的差别，并在 `tools/XseExportSpec.json` 里标 `uiHidden`。每个条目同时输出中文显示名和内部模板名（`*_t=`）。
+- **剧透**只指游戏随机掷出、界面又不显示的具体值：另标"剧透"，并在 spec 里标 `spoiler`（整条记录标 `spoilerRecord`），查询工具默认不返回，读取方可以选择查看。按固定规则能推出来的（过多久发生、满足 A 就发生 B、计数器、配置常量），老玩家或看攻略能知道，不算剧透，只标"界面不显示"。
 - 写代码前先查 SDK 源码（`Development\SrcOrig`）确认类名、字段和函数，不凭记忆猜。名字像 `Get...` 的函数也要读到底，确认没有副作用。
 - 编译或运行出错时，先读完整的错误输出再改，不要盲目重试。编译要求 0 错误 0 警告。
-- 改了输出格式（记录或字段的增删、含义变化，也就是 `tools/XseExportSpec.json` 要跟着改的变化）就升 `XSE_FORMAT_VERSION`，并更新 `FORMAT.md`。只把输出改成符合 FORMAT.md 的修复不升版本，见 `DEVELOPMENT.md` 的"分支和提交"一节。
+- **不做向后兼容**：工具和文档只支持当前格式版本。导出的版本和工具的 spec 版本不一样，工具直接报错（提示部署新版 mod 后重新导出），不做任何兼容处理；FORMAT.md 不写版本变更记录。
+- 改了输出格式（记录或字段的增删、含义变化，也就是 `tools/XseExportSpec.json` 要跟着改的变化）照样升 `XSE_FORMAT_VERSION`，用来发现 mod 和工具对不上；同时改 spec 的 `version`、`FORMAT.md` 和测试样本。只把输出改成符合 FORMAT.md 的修复不升版本，见 `DEVELOPMENT.md` 的"分支和提交"一节。
 
 ## 仓库规则
 

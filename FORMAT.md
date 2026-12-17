@@ -46,7 +46,7 @@ build.cmd debug
 2. 最上层的界面不在表里（比如弹窗 `UIAlert`、研究报告 `UIResearchReport`、对话框）：不导出，输出 `SKIP|trigger=<t>|reason=not_on_trigger_screen|screen=<类名>`。`trigger` 是最后一次启动计时器的事件：发出事件的界面的短名加 `_open` 或 `_focus`。弹窗关掉后，如果下面是上表里的界面，它重新获得焦点时会再触发一次。下面不是表里的界面时不会再触发：例如研究完成时没有可选的研究，研究所就不会打开选择研究界面，关掉研究报告后停在研究所主界面，离开研究所之前不会再导出。
 3. 最上层的界面在表里：`trigger` 取最上层界面的短名，加上最后一次启动计时器的事件类型（`_open` 或 `_focus`）。然后按下面的规则去重，不跳过就导出，`BEGIN` 带 `screen`。
 
-所以 `trigger` 说明的是导出时玩家停在哪个界面，不一定是发出事件的那个界面。例如月初报告是一页接一页的：每关掉一页，地球仪重新获得焦点，游戏随即打开下一页。天选者活动、黑暗事件两页不在表里，到点时输出 `SKIP|trigger=geoscape_focus|reason=not_on_trigger_screen`。到了抵抗命令这一页，它的 open 事件在地球仪重新获得焦点之后才到，v7 记成 `resistance_orders_open`（v6 记成 `geoscape_focus`）；如果新命令卡的弹窗盖在上面，就先 SKIP，关掉弹窗后再记 `resistance_orders_focus`。
+所以 `trigger` 说明的是导出时玩家停在哪个界面，不一定是发出事件的那个界面。例如月初报告是一页接一页的：每关掉一页，地球仪重新获得焦点，游戏随即打开下一页。天选者活动、黑暗事件两页不在表里，到点时输出 `SKIP|trigger=geoscape_focus|reason=not_on_trigger_screen`。到了抵抗命令这一页，它的 open 事件在地球仪重新获得焦点之后才到，记成 `resistance_orders_open`；如果新命令卡的弹窗盖在上面，就先 SKIP，关掉弹窗后再记 `resistance_orders_focus`。
 
 `trigger` 的取值：`console`，或者上表的短名加 `_open` / `_focus`。
 
@@ -82,7 +82,7 @@ build.cmd debug
 | 隐秘行动 | 每次打开都提交一次叙事事件，其中有随机数。打开时弹了教程的，等教程关掉、界面第一次重新获得焦点时才提交 |
 | 晋升（三种） | 打开之前，游戏先给能晋升的士兵完成晋升（随机分配兵种、技能等）并提交 |
 
-一般情况下，这些提交都在本 mod 收到 open 或 focus 之前完成，导出又在那之后至少 0.75 秒，所以导出看到的是提交之后的状态。抵抗命令和隐秘行动是例外：它们在界面自己的 OnInit 里提交，而 OnInit 要等界面加载完才发出。在月初报告这类流程里，地球仪先重新获得焦点，游戏才推入这两个界面；如果界面加载超过 0.75 秒，可能先导出一次 `_focus`（在提交之前），再导出一次 `_open`（在提交之后）。因为 history 序号变了，这种导出不会被去重跳过，日志量会比 v6 多，归档时再按内容去重。
+一般情况下，这些提交都在本 mod 收到 open 或 focus 之前完成，导出又在那之后至少 0.75 秒，所以导出看到的是提交之后的状态。抵抗命令和隐秘行动是例外：它们在界面自己的 OnInit 里提交，而 OnInit 要等界面加载完才发出。在月初报告这类流程里，地球仪先重新获得焦点，游戏才推入这两个界面；如果界面加载超过 0.75 秒，可能先导出一次 `_focus`（在提交之前），再导出一次 `_open`（在提交之后）。因为 history 序号变了，这种导出不会被去重跳过，归档时再按内容去重。
 
 进入战术地图时（战术界面 `UITacticalHUD` 初始化）只输出一行 `PHASE`，不做完整导出，见下文"战役和时间线"。
 
@@ -92,7 +92,7 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 
 显示名的转义规则：非 ASCII 字符转成 `\uXXXX`，`\` 转成 `\\`，`|` 转成 `\u007C`，`=` 转成 `\u003D`，换行转成 `\n`，其他控制字符（码位小于 32）和 DEL（127）也转成 `\uXXXX`，CR 直接丢掉。HTML 和颜色标签会被去掉。模板名（`*_t=`）从不转义。显示名都按这个规则转义，只有 `ENCTEST` 的 `raw` 例外。
 
-标"界面不显示"的字段是游戏界面上看不到、或者可能比界面多的信息，旁边写了和界面的差别。其中玩家在游戏里任何界面都无从得知的另标"剧透"，查询工具默认不返回，见"查询工具"的 visibility。
+标"界面不显示"的字段是游戏界面上看不到、或者可能比界面多的信息，旁边写了和界面的差别。其中游戏随机掷出、界面又不显示的具体值另标"剧透"（例如新兵的意志，开局时掷出的大陆加成），查询工具默认不返回，见"查询工具"的 visibility。按固定规则能推出来的（过多久发生、满足什么条件就发生什么、计数器、配置常量）老玩家或看攻略能知道，不算剧透，只标"界面不显示"。
 
 | 记录 | 含义 |
 |---|---|
@@ -302,6 +302,16 @@ pwsh -File tools\Read-XseExport.ps1 -Raw              # 不解码 \uXXXX
 
 这一行说明读到的是上一次游戏进程的导出，不一定是玩家现在的状态。`-LogPath` 指向备份日志时只读那一个文件。都没有导出时输出一行错误，退出码为 1。
 
+### 格式版本
+
+工具和本文只支持一个格式版本，即 `XseExportSpec.json` 的 `version`（和 mod 的 `XSE_FORMAT_VERSION` 一致），不兼容旧版本。读到的导出 `BEGIN` 的 `v` 不是这个版本时（游戏里装的是旧 mod，或者 mod 比工具新），`xse_query.py` 的所有命令和 `Read-XseExport.ps1` 都不输出导出，只输出一行错误，退出码为 1；MCP 工具返回 `# error: ` 开头的这一行。错误写明是哪一份导出、它的版本和工具的版本，以及该怎么做：导出比工具旧时部署新版 mod、重启游戏再导出一次，比工具新时把工具更新到 mod 对应的版本。`read --all` 里只要有一份不是这个版本也是这样。
+
+```
+This export (seq=53) is format v9, but these tools read only format v10: the mod in the game and the tools do not match. Deploy the newest mod (build.cmd), restart the game and export again.
+```
+
+`Test-XseExport.ps1` 对这样的导出报一个错误，不检查它的内容。归档脚本 `Watch-XseExport.ps1` 只读 `BEGIN`、`CAMPAIGN` 和 `PHASE`，什么版本的导出都照常归档。
+
 ## 查询工具
 
 `xse_query.py` 还有几个命令，只看最新的一份完整导出，按需要返回其中一部分或按规则整理出的结果；`explain` 返回本文的相应部分。`xse_mcp.py` 把 `read` 以外的命令做成本地 MCP 服务器的同名工具，返回的文本完全相同。找日志和退回备份日志的规则同上一节。
@@ -321,9 +331,8 @@ uv run tools/xse_mcp.py                               # MCP 服务器（stdio）
 
 ```
 source=Launch.log old_process=0
-export: v=7 seq=53 load=3 load_kind=from_tactical date=2035-08-12T05:11 screen=UIFacilityGrid trigger=avenger_focus rewind=0 history=107589
+export: v=10 seq=53 load=3 load_kind=from_tactical date=2035-08-12T05:11 screen=UIFacilityGrid trigger=avenger_focus rewind=0 history=107589
 real_time: exported=2026-12-16 18:49:04 (14 min ago) log_written=2026-12-16 18:49:04 (14 min ago) now=2026-12-16 19:03
-# this export is format v7; v8 adds: …. Deploy the newest mod and export again to get them
 campaign=2026.12.08-19.26.09
 after_export: none
 # nothing was logged after this export; this does not mean the game state is unchanged
@@ -333,7 +342,6 @@ after_export: none
 - `export`：最新导出的 `BEGIN` 字段，`campaign` 取自 `CAMPAIGN`。
 - `selected_mission`：`BEGIN` 有 `selected_mission` 时（停在任务界面或编队界面），下一行给出这个任务的 id、mission、op、source_t、region、difficulty（取自同一份导出的 `MISSION`）。
 - `real_time`：本机时间。`exported` 是导出写进日志的时间，由日志第一行 `Log file open` 的时间加上 `BEGIN` 行开头的秒数算出，可能差一两秒；日志里没有这两样时不输出。`log_written` 是日志文件最后写入的时间。
-- 导出的格式版本比 `XseExportSpec.json` 里最新的旧时，另有一行 `#`，列出新版本多出的记录和字段（按 spec 的版本差异算出），这时要部署新版 mod 再导出一次。`get` 在每段的 `SECTION` 行后、`soldier` 在匹配说明后也有这一行，只列和这一段或士兵有关的；段是新版本才有的，"not in this export" 后面会写明原因。
 - `after_export`：这份导出之后，日志里最后一条 `SKIP` 或 `PHASE`，已解码。读备份日志时，当前 `Launch.log` 里的记录更晚，优先取它的。下一行 `#` 是说明：`PHASE` 表示已经进了战术层，导出已经过时；`not_on_trigger_screen` 表示玩家停在不导出的界面上，可能改了东西；`unchanged` 表示那一刻 history 序号没变。
 - `after_export: none` 不等于状态没变：比如从复仇者号主界面进军械库改装备，主界面只是失去焦点，军械库也不在触发表里，日志里什么都不会写。
 - 最后一份导出写到一半（有 `BEGIN` 没有 `END`）时，另有一行 `#` 说明，过一会儿再读。
@@ -351,7 +359,6 @@ after_export: none
 - 结果为空时有说明，不返回空文本：段名写错时列出全部段名；导出里没有这一段时说明；段里没有记录时说明（`SECTION` 行的 `status` 照常输出）；`soldier` 找不到人时说明。
 - `soldier` 依次按 id、完整的名字或绰号、名字或绰号的一部分（不分大小写）查找，前一种找到了就不再往下找；都找不到时，按拼写最接近的猜，前面先有一行 `# no soldier with id or name '…'`。找到时有一行 `# matched '…' by …: N soldier(s)`，写明按哪种方式、匹配到几个人。匹配到不止一个人时，只列出名单（id、name、nick、rank、class、status），最后一行请用 id 再查。
 - `soldier squad` 返回 `in_squad=1` 的士兵。最上层不是编队界面（`screen` 不是 `UISquadSelect`）时，另有一行 `#` 说明：这时 `in_squad=1` 表示上一次出击的小队里还能出任务的人，见"SOLDIER 的 in_squad"。
-- 导出的格式版本在 `XseExportSpec.json` 里没有时，按最新版本的规则处理，并在第一行之后加一行 `# note`。
 
 ### visibility（剧透）
 
@@ -385,7 +392,7 @@ after_export: none
 
 - 只给事实和按游戏规则算出的值，不给建议、不排优先级、不设阈值、不截断：名单全列，"急不急""值不值"由读取方判断。按规则从导出推算、导出里没有原值的，标 `est=1`，依据见下面各记录。
 - 参数：`top`（默认 20）同"主力名单"，决定哪些人算主力（只用于 `B_PCS` 的空芯片槽）；`visibility` 只有 `player`（默认）和 `all`。`player` 时先按 visibility 去掉剧透字段和剧透记录，再在剩下的记录上计算，所以结果里连间接的剧透也没有；`all` 时在完整数据上计算，用到剧透的行加 `spoiler=1`，末尾照样列出剧透字段。用到界面不显示的字段时，末尾也有说明行。
-- 第一行是 `# briefing v=1 | export seq=… v=… date=… screen=… | exported … (N min ago) | after: … | top=… visibility=…`：导出是哪一份、写了多久、之后日志里最后一条是 `PHASE`（已进战术层）还是 `SKIP`。导出已过时、写到一半、格式比工具旧时，下面另有 `#` 行。
+- 第一行是 `# briefing v=1 | export seq=… v=… date=… screen=… | exported … (N min ago) | after: … | top=… visibility=…`：导出是哪一份、写了多久、之后日志里最后一条是 `PHASE`（已进战术层）还是 `SKIP`。导出已过时或写到一半时，下面另有 `#` 行。
 - 导出里没有、或要更新版 mod 才有的数据，不猜，末尾各输出一行 `B_MISSING`。被俘士兵（`SOLDIER` 的 `captured=1`）不计入任何士兵统计。
 - 字段值里的列表用英文逗号分隔；列表项内部的子字段用冒号分隔（如 `70208:blocked`）。
 
@@ -409,10 +416,10 @@ after_export: none
 | `B_UNAVAIL` | 不是"准备"的士兵，一人一行，按主力名单的顺序：id、name、rank、class、why（同 `B_SQUAD` 的分类）、status、status_n、status_unit（恢复天数等）、mental、will |
 | `B_PROMO` | 能晋升或本军衔还没选技能的士兵：id、name、rank、class、`can_rank_up=1`、`perk_available=1` |
 | `B_BOND` | 可以结成或升级羁绊的一对（`S_COHESION` 的 `ready=1`）：id、name、mate_id、mate、next_level。升 2、3 级要在训练中心训练 |
-| `B_PSI` | 灵能实验室。没建时只有一行，`kind=lab`、`status=no_facility`。建了时：每个士兵槽一行 `kind=slot`（room_id、slot、state 为 empty / busy / locked、unit_id、unit）；能进槽的人一人一行：`kind=psi_op`（灵能兵：training / training_t / training_h / training_paused 是进行中的训练，`S_PSI_TRAIN`；next 是下一次训练界面会列出的技能，`显示名(模板名,rank 层,天数d)`，取自 `S_PSI_NEXT`，没有时为 `none`，导出比 v10 旧时为"需 v10 导出"）、`kind=rookie`（没晋升过的新兵，只有他们能转灵能） |
+| `B_PSI` | 灵能实验室。没建时只有一行，`kind=lab`、`status=no_facility`。建了时：每个士兵槽一行 `kind=slot`（room_id、slot、state 为 empty / busy / locked、unit_id、unit）；能进槽的人一人一行：`kind=psi_op`（灵能兵：training / training_t / training_h / training_paused 是进行中的训练，`S_PSI_TRAIN`；next 是下一次训练界面会列出的技能，`显示名(模板名,rank 层,天数d)`，取自 `S_PSI_NEXT`，没有时为 `none`）、`kind=rookie`（没晋升过的新兵，只有他们能转灵能） |
 | `B_UPGRADE` | 武器配件。`kind=summary`：idle（仓库里闲置的配件总数）、modular_weapons、reuse_upgrades（替换下的配件回仓库）。`kind=idle`：仓库里的每种配件（item、item_t、qty）。`kind=open_slot`：还有空配件槽的武器，士兵身上的（owner_id、owner）和仓库里的非无限武器（owner=仓库、qty）：item、item_t、upg（已装/槽数）。配件属于武器，换人时跟着武器走 |
 | `B_PCS` | 神经芯片。`kind=summary`：idle（仓库里闲置的芯片总数）、reuse_pcs（拆下的芯片回仓库）。`kind=idle`：仓库里的每种芯片。`kind=open_slot`：主力（主力名单前 top 名）里芯片槽没装满的人：id、name、rank、pcs（已装/槽数） |
-| `B_MISSING` | 导出里没有的数据，一项一行：item、what、need（`v10` = 要 v10 或更新的导出；`mod 新增（还没做）` = mod 还不导出，如扫描点、黑市） |
+| `B_MISSING` | 导出里没有的数据，一项一行：item、what、need（`mod 新增（还没做）` = mod 还不导出，如扫描点、黑市；`导出里没有` = 这份导出碰巧没有，如没有 `month_end_h`、事件列表里也没有空投补给时的月末） |
 
 ### 注册 MCP 服务器
 
@@ -434,69 +441,8 @@ Claude 桌面应用：在 `claude_desktop_config.json` 的 `mcpServers` 里加�
 
 - 不覆盖原版类，不用会改状态的事件监听。不创建、不提交 `XComGameState`。
 - 不调用会掷随机数或写缓存的函数。例如影子室数据只在游戏自己缓存过之后才读取。
-- 威胁：从不导出秘密黑暗事件背后的模板、未揭示的天选者优缺点、天选者等级。倒计时周数和黑暗事件界面用同一个公式。化身进度计时器（`AVATAR` 的 facility_doom_h、fortress_doom_h）从 v10 起导出，标为剧透：只读游戏存着的到点时间，不调用会掷随机数的 `GetFacilityDoomHours`，也不导出下一次加几格（游戏预先掷好的 `NextFortressDoomToAdd`）。
+- 威胁：从不导出秘密黑暗事件背后的模板、未揭示的天选者优缺点、天选者等级。倒计时周数和黑暗事件界面用同一个公式。化身进度计时器（`AVATAR` 的 facility_doom_h、fortress_doom_h）标为剧透：只读游戏存着的到点时间，不调用会掷随机数的 `GetFacilityDoomHours`，也不导出下一次加几格（游戏预先掷好的 `NextFortressDoomToAdd`）。
 - 隐秘行动和抵抗命令：不调用 `XComGameState_CovertAction.CanActionBeDisplayed()`，因为它可能调用的工程师、科学家奖励检查会掷随机数。导出器自己重写了这个判断，只调用 7 个已确认只读的原版奖励检查（势力影响力、揭示 / 解锁要塞、取消天选者行动、减少化身进度、寻找势力 ×2）。也不调用 `StrategyCard.CanBeRemoved()`（会建临时游戏状态）。隐秘行动风险只导出界面上显示的等级文字，从不导出预先掷好的结果或具体概率。
 - 设施：不调用 `Room.GetLootString`、`Room.GetEstimatedClearHours` 和 `XComHQ.GetFacilityBuildEstimateString`（都会建临时游戏状态）；战利品和时间根据房间里存的数值重新计算。
 - 从不调用 `XComHQ.GetAvailableTechsForResearch()`：科研树耗尽时它会随机抽一个突破科研并提交游戏状态。导出器复刻了它的筛选逻辑，但去掉了这个分支。
 
-## v9 → v10 变更
-
-- `BEGIN`：`v=10`。
-- `SOLDIER`：被俘的士兵也输出，排在兵营士兵之后，带 `captured=1`、captor、captor_t、captor_id、rescue_action_id、rescue_mission_id。soldiers 段的 `count` 含被俘士兵。
-- 新记录 `S_PSI_TRAIN`、`S_PSI_NEXT`、`S_PSI_HIDDEN`（剧透）：灵能训练，在 soldiers 段，不计入 count。
-- `CHOSEN`：新增 action_t。
-- `AVATAR`：新增 `accelerating=1`，以及剧透 facility_doom_h、fortress_doom_h。"只读保证"相应修改。
-- `RES_NETWORK`：新增 month_end_h。
-- 新段 recruits（在 events 之后）和新记录 `RECRUIT`，属性和战斗智力是剧透。
-
-## v8 → v9 变更
-
-- `BEGIN`：`v=9`。
-- `SOLDIER`：新增 armor，以及面板上的技能加成 `<属性>_abil` 和装备加成 `<属性>_gear`。原有的 hp、aim 等含义不变（不含这两种加成）。
-- 新记录 `S_COHESION`：羁绊进度，在 soldiers 段，不计入 count。
-- 新记录 `RULER`：外星统治者，在 threats 段，计入 count。
-- `CONTINENT`：地图还不显示的大陆新增 hidden_bonus、hidden_bonus_t、hidden_bonus_summary（剧透）。
-
-## v7 → v8 变更
-
-- `BEGIN`：`v=8`。
-- `RESOURCES`：新增 modular_weapons、reuse_upgrades、reuse_pcs、can_cure_traits。
-- `SOLDIER`：新增 util_slots、util_used、pcs_slots、comint、comint_t、ap / ap_hidden，以及 `grenade_slot=1`、`ammo_slot=1`、`heavy_slot=1`、`can_rank_up=1`、`perk_available=1`。
-- 新记录 `S_TRAIT`、`S_TRAIT_PENDING`：士兵的性格特质和待定特质，在 soldiers 段，不计入 count。
-- 新记录 `S_PERK`、`S_PERK_HIDDEN`：晋升树里没学的技能和价格，在 soldiers 段，不计入 count。
-- `S_ITEM`、`INV`：能装配件的武器新增 upg_slots、upg_used。`INV` 改为对所有武器输出这两项，不只是改装过的。
-- `MISSION`：新增 squad_max。
-- 新段 gts（在 facilities 之后）和新记录 `GTS_UNLOCK`。
-- `ROOM`：新增 col。
-- 新段 events（在 threats 之后）和新记录 `EVENT`。
-
-## v6 → v7 变更
-
-v7 的改动按主题分小节。
-
-### 导出器修正
-
-- `BEGIN`：`v=7`。
-- `M_ENEMIES`（`status=ok`）：新增 `shadow_count`、`shadow_crew`（面板原文）。其他字段不变；`types`、`types_t`、`unknown_types` 仍按导出时是否见过来判断，可能比面板多（见"影子室数据"）。
-- `M_CHOSEN`：`chosen_class` 改名为 `class`，和 `CHOSEN`、`SOLDIER` 一致。
-- `SECTION` 的 `count`：research、proving_ground、threats 改为按实际输出的行数算。v6 按引用个数算，个别条目取不到游戏状态或模板而没有输出时，count 会偏大。
-- `MISSION`：`can_launch` 改为和任务界面一致。v6 只看 `CanLaunchMission`（任务来源和情境的条件），界面上"任务已锁定"的任务也是 1：外星设施所在地区还没联系、主线任务和天选者要塞还没满足条件（`bNotAtThreshold`）。锁定时新增 `locked=1`。
-- 文档补全：v6 已经输出、但这里之前没写的字段和规则（`BEGIN` 的 `realtime`、`END` 的 `export`、两种 `SKIP`、各条子记录的 `id`、`ENCTEST` 的 `raw` 不转义等）。这些不是格式变化。
-
-### 战役和时间线的改动
-
-- `BEGIN`：删除 `export`（随机编号），换成本进程内递增的 `seq`；新增 `load`、`load_kind`、`rewind`、`campaign_changed`，以及可选的 `selected_mission`。
-- `END`：`export` 换成 `seq`。
-- 新记录 `CAMPAIGN`：块内，紧跟 `BEGIN`，计入 `lines`。
-- 新记录 `PHASE`：块外，进入战术地图时输出一行。
-- `SKIP`（`reason=unchanged`）：新增 `load`。自动导出的去重条件改为 `load` 和 history 都和上次相同。
-- 文档：写明 `SOLDIER` 的 `in_squad` 在编队界面之外的含义。
-- `SOLDIER` 的 `in_squad` 改为直接读 `XComHQ.Squad`。v6 用的是原版的 native 函数 `IsUnitInSquad`，结算界面点"继续"后，已被移出小队名单的受伤士兵仍是 1。
-
-### 触发时机
-
-- `trigger` 的含义变了：v6 用发出事件的界面命名，v7 用计时器到点时最上层的界面命名。v6 的 `geoscape_focus`、`avenger_focus` 可能是在研究报告、抵抗命令等界面上导出的，v7 不会再这样。
-- 新增 11 个决策界面的触发：选择研究、选择试验场项目、抵抗报告、抵抗命令、隐秘行动、三种晋升界面、黑市购买和出售、游击战术学院。只在打开时触发；上一次计时器因为最上层不是触发界面而跳过时，focus 也触发。短名见"触发"。
-- `BEGIN`：新增 `screen`，控制台导出也有。
-- `SKIP`：新增 `reason=not_on_trigger_screen`，带 `screen`。最上层不是触发界面时不再导出。
-- 文档：写明打开哪些界面时游戏自己会提交游戏状态。

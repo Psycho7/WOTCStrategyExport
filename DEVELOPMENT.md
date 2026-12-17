@@ -82,6 +82,7 @@ War of the Chosen SDK 装好后不能直接命令行编译，需要先改三处�
 | 要跨读档、跨换地图保留的状态（导出序号、load 计数、去重记录） | listener 和其他对象的实例变量能不能跨读档保留，源码里看不出来。状态放在 DLCInfo 类的类默认值上，只在它自己的 static 函数里用 `default.X = ...` 修改。运行时给 `default.X` 赋值只能用于 config 变量（`Engine\Classes\GameInfo.uc` 的注释说非 config 变量会编译报错），所以声明成 `var config`，但绝不调用 `SaveConfig` / `StaticSaveConfig`，也不加 ini 条目。只存 int、string 和它们的数组，不存 Actor、界面或游戏状态的引用。写法还没编译验证，见"还没验证的情况" |
 | Launch.log 里中文变成乱码 | Launch.log 只能写 ASCII。所有显示名都转成 `\uXXXX`，由 `Read-XseExport.ps1` 解码，不要改回直接输出中文 |
 | 散兵、圣殿骑士的左手武器显示名是 `Error! WristBladeLeft_MG has no FriendlyName!` | 外观用的副手物品没有本地化名。`CleanItemName()` 把这种名字置空，只保留模板名 |
+| 正在建造的房间导成了 `state=empty` | 设施建好之前没有挂到房间上（`Room.GetFacility()` 为空），而是房间的建造项目（`XComGameState_HeadquartersProjectBuildFacility`）的 `ProjectFocus`。照原版 `UIFacilityGrid_FacilityOverlay.GetFacility` 从项目取 |
 
 ## 不能调用的游戏函数
 

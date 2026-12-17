@@ -719,6 +719,14 @@ function ExportRoom(XComGameState_HeadquartersXCom XComHQ, XComGameState_Headqua
 	local bool bMeetsReq;
 
 	Facility = Room.GetFacility();
+	// While a facility is being built it is not on the room yet: it is the focus of the room's
+	// BuildFacility project, as in UIFacilityGrid_FacilityOverlay.GetFacility.
+	if (Facility == none && Room.UnderConstruction)
+	{
+		Proj = FindRoomProject(XComHQ, Room, class'XComGameState_HeadquartersProjectBuildFacility');
+		if (Proj != none)
+			Facility = XComGameState_FacilityXCom(`XCOMHISTORY.GetGameStateForObjectID(Proj.ProjectFocus.ObjectID));
+	}
 	FT = (Facility != none) ? Facility.GetMyTemplate() : none;
 	Feature = Room.GetSpecialFeature();
 

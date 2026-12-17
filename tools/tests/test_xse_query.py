@@ -657,16 +657,51 @@ def briefing_export(seq=1, extra_threats=(), extra_soldiers=(), events=None):
     return body
 
 
+def scan_export(at="supply_drop", market="hidden"):
+    """briefing_export with scan sites and the Black Market. at: where the Avenger is (supply_drop =
+    site 600, region = region 2 scanning for contact). market: BLACK_MARKET state, or missing.
+    Mission 71 is about to expire (expiring=1), mission 72 expires later."""
+    b = briefing_export()[:-1]
+    j = b.index(next(x for x in b if x.startswith("MISSION|id=71|")))
+    b[j] = b[j].replace("|expires_h=30|", "|expires_h=30|expiring=1|")
+    b.insert(j + 2, "MISSION|id=72|source=S|source_t=MissionSource_Council|mission=Council|region=Beta"
+                    "|region_t=R_B|difficulty=Easy|expires_h=200|can_launch=1|squad_max=4")
+    b.insert(b.index("SECTION|name=facilities|count=3") + 1, "AVENGER|construction_rate=1|power=5/10"
+             + ("|at_id=600|at_kind=supply_drop" if at == "supply_drop" else "|at_id=2|at_kind=region"))
+    if at == "region":
+        b = [x + "|scan=contact|scan_hours=50|scan_days=3" if x.startswith("REGION|region_id=2|") else x for x in b]
+    b += ["SECTION|name=scan_sites|count=4",
+          "SCAN_SITE|site_id=600|kind=supply_drop|name=Drop|continent=Asia|continent_id=501|supplies=150"
+          "|next_supplies=50|scans_done=1|scans_total=4|scan_h=40|scan_days=9|pct=20"
+          + ("|here=1" if at == "supply_drop" else ""),
+          "SCAN_SITE|site_id=601|kind=poi|name=Rumor|continent=Asia|continent_id=501|poi_t=POI_Scientist"
+          "|reward=Scientist|reward_t=Reward_Scientist|reward_amount=1 Scientist|despawn_h=120|scan_h=96"
+          "|scan_days=4|pct=0",
+          "SCAN_SITE|site_id=603|kind=faction_hq|name=Reaper HQ|continent=Europe|continent_id=502|faction_id=700"
+          "|faction_t=Faction_Reapers|mode=Intel|mode_t=ResistanceMode_Intel|scan_h=10|scan_days=1|pct=50",
+          "SCAN_SITE|site_id=604|kind=faction_hq|faction_id=701|known=0"]
+    if market == "missing":
+        b.append("SECTION|name=black_market|count=0|status=missing")
+    elif market == "hidden":
+        b += ["SECTION|name=black_market|count=0", "BLACK_MARKET|site_id=610|state=hidden|appear_h=300"]
+    else:
+        b += ["SECTION|name=black_market|count=0",
+              f"BLACK_MARKET|site_id=610|state={market}|continent=Asia|continent_id=501|scan_h=30|scan_days=2"
+              "|pct=10|new_goods=1|buy_discount_pct=10"]
+    b.append(f"END|seq=1|lines={len(b) + 1}")
+    return b
+
+
 class BriefingTest(TempLogs):
     def lines(self, out, rtype):
         return [l for l in body(out) if l.startswith(rtype + "|")]
 
     def test_facts(self):
         out = xq.briefing_text(log_path=self.launch(*briefing_export()))
-        self.assertTrue(out.startswith(f"# briefing v=1 | export seq=1 v={V} date=2035-03-01T07:00 screen=UIFacilityGrid"))
+        self.assertTrue(out.startswith(f"# briefing v=2 | export seq=1 v={V} date=2035-03-01T07:00 screen=UIFacilityGrid"))
         self.assertIn("| after: none | top=20 visibility=player", out.splitlines()[0])
         self.assertEqual(self.lines(out, "B_CLOCK"), [
-            "B_CLOCK|h=20|days=1|kind=covert|action_id=80|what=Edu",   # expires_h is a spoiler
+            "B_CLOCK|h=20|days=1|kind=covert|action_id=80|what=Edu",   # Ops: no expiring=1, expires_h is a spoiler
             "B_CLOCK|h=100|days=5|kind=month_end|what=空投补给（月末）|rules=" + xq.MONTH_END_RULES + "|est=1",
             "B_CLOCK|weeks=2|kind=new_facility|what=新外星设施",
             "B_CLOCK|weeks=4|kind=retaliation|what=报复行动"])
@@ -763,8 +798,72 @@ class BriefingTest(TempLogs):
         # all: the only spoiler field of this export that briefing uses is MISSION.expires_h
         path = self.launch(*briefing_export())
         out = xq.briefing_text(log_path=path, visibility="all")
-        self.assertEqual([l.split("|")[:2] for l in body(out) if "spoiler=1" in l], [["B_MISSION", "mission_id=71"]])
+        self.assertEqual([l.split("|")[:3] for l in body(out) if "spoiler=1" in l],
+                         [["B_CLOCK", "h=30", "days=2"], ["B_MISSION", "mission_id=71", "mission=Ops"]])
+        self.assertIn("B_CLOCK|h=30|days=2|kind=mission_expires|mission_id=71|what=Ops|spoiler=1", out)
         self.assertNotIn("spoiler", xq.briefing_text(log_path=path))
+
+    def test_scan_sites_and_black_market(self):
+        out = xq.briefing_text(log_path=self.launch(*scan_export()))
+        self.assertEqual(self.lines(out, "B_CLOCK"), [
+            "B_CLOCK|h=20|days=1|kind=covert|action_id=80|what=Edu",
+            "B_CLOCK|h=40|days=2|kind=scan|site_id=600|site_kind=supply_drop|what=扫描完成：Drop（这次扫描给 50 补给）"
+            "|est=1",
+            "B_CLOCK|h=100|days=5|kind=month_end|what=空投补给（月末）|rules=" + xq.MONTH_END_RULES + "|est=1",
+            "B_CLOCK|weeks=2|kind=new_facility|what=新外星设施",
+            "B_CLOCK|weeks=4|kind=retaliation|what=报复行动",
+            "B_CLOCK|kind=mission_expires|mission_id=71|expiring=1|what=Ops"])   # no hours: last
+        self.assertEqual(self.lines(out, "B_SCAN"), [
+            "B_SCAN|site_id=600|kind=supply_drop|name=Drop|continent=Asia|supplies=150|next_supplies=50|scans_done=1"
+            "|scans_total=4|scan_h=40|scan_days=9|pct=20|here=1",
+            "B_SCAN|site_id=601|kind=poi|name=Rumor|continent=Asia|poi_t=POI_Scientist|reward=Scientist"
+            "|reward_t=Reward_Scientist|scan_h=96|scan_days=4|pct=0",
+            "B_SCAN|site_id=603|kind=faction_hq|name=Reaper HQ|continent=Europe|faction_id=700"
+            "|faction_t=Faction_Reapers|mode=Intel|mode_t=ResistanceMode_Intel|scan_h=10|scan_days=1|pct=50",
+            "B_SCAN|site_id=604|kind=faction_hq|faction_id=701|known=0"])
+        self.assertEqual(self.lines(out, "B_BM"), ["B_BM|site_id=610|state=hidden"])
+        self.assertIn("B_MISSION|mission_id=71|mission=Ops|source_t=MissionSource_GuerillaOp|region=Alpha"
+                      "|difficulty=Easy|expiring=1|can_launch=1|", out)
+        self.assertNotIn("B_MISSING", out)
+        for spoiler in ("despawn", "appear", "reward_amount", "expires_h", "h=200", "spoiler"):
+            self.assertNotIn(spoiler, out)
+        self.assertIn("SCAN_SITE.scan_h, SCAN_SITE.next_supplies", out.splitlines()[-1])   # the uiHidden footer
+
+    def test_scan_spoilers(self):
+        out = xq.briefing_text(log_path=self.launch(*scan_export()), visibility="all")
+        self.assertEqual(self.lines(out, "B_CLOCK"), [
+            "B_CLOCK|h=20|days=1|kind=covert|action_id=80|what=Edu",
+            "B_CLOCK|h=30|days=2|kind=mission_expires|mission_id=71|expiring=1|what=Ops|spoiler=1",
+            "B_CLOCK|h=40|days=2|kind=scan|site_id=600|site_kind=supply_drop|what=扫描完成：Drop（这次扫描给 50 补给）"
+            "|est=1",
+            "B_CLOCK|h=100|days=5|kind=month_end|what=空投补给（月末）|rules=" + xq.MONTH_END_RULES + "|est=1",
+            "B_CLOCK|h=120|days=5|kind=poi_despawn|site_id=601|what=传闻消失（复仇者号不去扫描的话）：Rumor|spoiler=1",
+            "B_CLOCK|h=200|days=9|kind=mission_expires|mission_id=72|what=Council|spoiler=1",
+            "B_CLOCK|h=300|days=13|kind=black_market_appears|site_id=610"
+            "|what=黑市最早出现（这之后第一次刷出传闻时改为黑市）|spoiler=1",
+            "B_CLOCK|weeks=2|kind=new_facility|what=新外星设施",
+            "B_CLOCK|weeks=4|kind=retaliation|what=报复行动"])
+        self.assertIn("B_SCAN|site_id=601|kind=poi|name=Rumor|continent=Asia|poi_t=POI_Scientist|reward=Scientist"
+                      "|reward_t=Reward_Scientist|reward_amount=1 Scientist|scan_h=96|scan_days=4|pct=0|spoiler=1\n", out)
+        self.assertEqual([l.split("|")[1] for l in self.lines(out, "B_SCAN") if "spoiler=1" in l], ["site_id=601"])
+        self.assertEqual(self.lines(out, "B_BM"), ["B_BM|site_id=610|state=hidden"])   # appear_h is in B_CLOCK
+        self.assertIn("# spoilers (the player cannot know these in the game): MISSION.expires_h, SCAN_SITE.despawn_h, "
+                      "BLACK_MARKET.appear_h, SCAN_SITE.reward_amount", out)
+
+    def test_region_scan_and_market_states(self):
+        out = xq.briefing_text(log_path=self.launch(*scan_export(at="region", market="needs_scan")))
+        self.assertIn("B_CLOCK|h=50|days=3|kind=scan|region_id=2|site_kind=region|what=扫描完成：Beta（联络）|est=1\n", out)
+        self.assertNotIn("site_kind=supply_drop", out)
+        self.assertEqual(self.lines(out, "B_BM"), ["B_BM|site_id=610|state=needs_scan|continent=Asia|scan_h=30"
+                                                   "|scan_days=2|pct=10|new_goods=1|buy_discount_pct=10"])
+        out = xq.briefing_text(log_path=self.launch(*scan_export(market="missing")), visibility="all")
+        self.assertNotIn("B_BM|", out)
+        self.assertNotIn("black_market_appears", out)
+        self.assertIn("B_MISSING|item=black_market|what=黑市状态（导出时取不到黑市状态）|need=导出里没有", out)
+        out = xq.briefing_text(log_path=self.launch(*briefing_export()))   # no scan_sites, black_market sections
+        self.assertEqual(self.lines(out, "B_MISSING"), [
+            "B_MISSING|item=scan_sites|what=扫描点：传闻、补给空投点、黑市、派系总部|need=导出里没有",
+            "B_MISSING|item=black_market|what=黑市状态|need=导出里没有"])
 
     def test_cli_and_bad_visibility(self):
         path = self.launch(*briefing_export())
@@ -777,9 +876,10 @@ class BriefingTest(TempLogs):
 
     def test_every_record_is_explained(self):
         out = xq.briefing_text(log_path=self.launch(*briefing_export()), visibility="all")
+        out += xq.briefing_text(log_path=self.launch(*scan_export()), visibility="all")
         for rtype in sorted({l.split("|")[0] for l in body(out)}):
             self.assertNotIn("nothing in FORMAT.md", xq.explain_text([rtype]), rtype)
-        for rtype in ("B_ORDERS", "B_GTS", "B_PSI"):
+        for rtype in ("B_ORDERS", "B_GTS", "B_PSI", "B_SCAN", "B_BM"):
             self.assertIn(f"| `{rtype}` |", xq.explain_text([rtype]))
 
 

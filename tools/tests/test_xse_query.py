@@ -70,6 +70,11 @@ def cohesion_export(seq=1):
     return body
 
 
+def body(text):
+    """The record lines of a result, without the "#" notes."""
+    return [l for l in text.splitlines() if not l.startswith("#")]
+
+
 def log_text(*bodies):
     lines = ["Log: Log file open, 12/17/26 11:00:00", "Init: synthetic"]
     lines += [f"[0006.{i:02d}] XSE: XSE|{b}" for i, b in enumerate(bodies)]
@@ -215,8 +220,8 @@ class GetTest(TempLogs):
         self.assertNotIn("# omitted", out)
 
     def test_sub_records_follow_their_record(self):
-        lines = xq.get_text(["soldiers"], log_path=self.launch(*export())).splitlines()
-        types = [l.split("|", 1)[0] for l in lines[2:]]
+        lines = body(xq.get_text(["soldiers"], log_path=self.launch(*export())))
+        types = [l.split("|", 1)[0] for l in lines[1:]]
         self.assertEqual(types, ["SOLDIER", "S_ABILS", "S_ITEM", "SOLDIER", "S_ITEM", "S_BOND"])
         self.assertIn("S_ABILS|id=1|abil=Foo\\u002C Bar,斩杀|abil_t=FooBar,SwordSlice", lines)
 
@@ -254,9 +259,12 @@ class GetTest(TempLogs):
 class SoldierTest(TempLogs):
     def test_by_id_and_name(self):
         path = self.launch(*export())
-        by_id = xq.soldier_text("2", log_path=path).splitlines()
-        self.assertEqual([l.split("|", 1)[0] for l in by_id[1:]], ["SOLDIER", "S_ITEM", "S_BOND"])
-        self.assertEqual(xq.soldier_text("一", log_path=path), xq.soldier_text("1", log_path=path))
+        by_id = xq.soldier_text("2", log_path=path)
+        self.assertIn("# matched '2' by id: 1 soldier\n", by_id)
+        self.assertEqual([l.split("|", 1)[0] for l in body(by_id)], ["SOLDIER", "S_ITEM", "S_BOND"])
+        by_nick = xq.soldier_text("一", log_path=path)
+        self.assertIn("# matched '一' by whole name or nickname: 1 soldier\n", by_nick)
+        self.assertEqual(body(by_nick), body(xq.soldier_text("1", log_path=path)))
         self.assertIn("# no soldier with id or name 'zed'\n", xq.soldier_text("zed", log_path=path))
         empty = xq.soldier_text(" ", log_path=path)
         self.assertIn("# no soldier with id or name ''", empty)
@@ -267,10 +275,11 @@ class SoldierTest(TempLogs):
         cohesion = "S_COHESION|id=1|mate_id=2|mate=Bob|level=0|cohesion=12|threshold=30|compat=1.2000"
         for who in ("1", "2"):
             with self.subTest(who=who):
-                out = xq.soldier_text(who, log_path=path).splitlines()
-                self.assertEqual([l.split("|", 1)[0] for l in out[1:3]], ["SOLDIER", "S_COHESION"])
-                self.assertTrue(out[2].startswith(cohesion))
-                self.assertIn("S_COHESION.cohesion", out[-1])
+                text = xq.soldier_text(who, log_path=path)
+                out = body(text)
+                self.assertEqual([l.split("|", 1)[0] for l in out], ["SOLDIER", "S_COHESION"])
+                self.assertTrue(out[1].startswith(cohesion))
+                self.assertIn("S_COHESION.cohesion", text.splitlines()[-1])
         squad = xq.soldier_text("squad", log_path=path)
         self.assertEqual(squad.count("S_COHESION|"), 1)
         self.assertNotIn("S_COHESION", xq.soldier_text("3", log_path=path))
@@ -279,11 +288,20 @@ class SoldierTest(TempLogs):
 
     def test_part_of_name_and_close_spelling(self):
         path = self.launch(*export())
-        self.assertEqual(xq.soldier_text("aN", log_path=path), xq.soldier_text("1", log_path=path))
-        close = xq.soldier_text("Bobb", log_path=path).splitlines()
-        self.assertEqual(close[1], "# no soldier with id or name 'Bobb'; the closest names:")
-        self.assertTrue(close[2].startswith("SOLDIER|id=2|"))
-        self.assertNotIn("SOLDIER|id=1|", "\n".join(close))
+        part = xq.soldier_text("aN", log_path=path)
+        self.assertIn("# matched 'aN' by part of a name or nickname (case ignored): 1 soldier\n", part)
+        self.assertEqual(body(part), body(xq.soldier_text("1", log_path=path)))
+        close = xq.soldier_text("Bobb", log_path=path)
+        self.assertIn("# no soldier with id or name 'Bobb'\n# matched 'Bobb' by the closest spelling", close)
+        self.assertTrue(body(close)[0].startswith("SOLDIER|id=2|"))
+        self.assertNotIn("SOLDIER|id=1|", close)
+
+    def test_several_matches_are_listed(self):
+        bodies = [l.replace("name=Bob", "name=Bobann") for l in export()]
+        out = xq.soldier_text("an", log_path=self.launch(*bodies))
+        self.assertIn("# matched 'an' by part of a name or nickname (case ignored): 2 soldiers\n", out)
+        self.assertEqual(body(out), ["SOLDIER|id=1|name=Ann|nick=一", "SOLDIER|id=2|name=Bobann|nick="])
+        self.assertTrue(out.endswith("# several soldiers match: ask again with one of these ids\n"))
 
     def test_squad(self):
         out = xq.soldier_text("squad", log_path=self.launch(*export()))
@@ -352,8 +370,8 @@ class VisibilityTest(TempLogs):
                          "\n".join(xq.decode(b) for b in spoiler_export()) + "\n\n")
 
     def test_spoiler_only(self):
-        out = xq.get_text(["soldiers", "missions"], log_path=self.path, visibility="spoiler").splitlines()
-        self.assertEqual(out[2:6], [
+        out = body(xq.get_text(["soldiers", "missions"], log_path=self.path, visibility="spoiler"))
+        self.assertEqual(out[1:5], [
             "S_TRAIT|id=1|trait_t=FearOfFire|perfect_missions=2",
             "S_TRAIT_PENDING|id=1|trait=Cautious|trait_t=Trait_Cautious|desc=d",
             "SECTION|name=missions|count=1",
@@ -386,6 +404,61 @@ class SameAsPowerShellTest(unittest.TestCase):
                     except xq.XseError as e:
                         mine = str(e)
                     self.assertEqual(mine, self.pwsh(log, all_exports))
+
+
+class UsabilityTest(TempLogs):
+    """Real time, version notes, get --id and explain."""
+
+    def test_status_real_time_and_version(self):
+        old = xq.status_text(log_path=self.launch(*export()))   # v7: older than the newest spec
+        self.assertIn("real_time: exported=2026-12-17 11:00:06 (", old)
+        self.assertIn(" log_written=", old)
+        self.assertRegex(old, r"# this export is format v7; v\d+ adds: .*S_COHESION records")
+        self.assertNotIn("# this export is format", xq.status_text(log_path=self.launch(*cohesion_export())))
+
+    def test_get_explains_what_an_old_format_lacks(self):
+        out = xq.get_text(["gts", "soldiers"], log_path=self.launch(*export()))
+        self.assertIn("# section 'gts' is not in this export: it is new in a format after v7", out)
+        self.assertRegex(out, r"SECTION\|name=soldiers\|count=2\n# this export is format v7; v\d+ adds to "
+                              r"this section: .*S_COHESION records")
+        self.assertNotIn("RULER", out)   # threats were not asked for
+
+    def test_get_by_id(self):
+        path = self.launch(*export())
+        out = body(xq.get_text(["all"], log_path=path, ids=["2"]))
+        self.assertEqual([l.split("|", 1)[0] for l in out], ["SECTION", "SOLDIER", "S_ITEM", "S_BOND"])
+        by_template = body(xq.get_text(["inventory"], log_path=path, ids=["Sword_CV"]))
+        self.assertEqual(by_template[1], "INV|item=剑|item_t=Sword_CV|qty=inf|infinite=1")  # not omitted
+        # a sub-record's template name picks its whole group
+        text = xq.get_text(["soldiers"], log_path=path, ids=["Medikit"])
+        self.assertEqual([l.split("|", 1)[0] for l in body(text)], ["SECTION", "SOLDIER", "S_ABILS", "S_ITEM"])
+        self.assertIn("SOLDIER|id=1|", text)
+        lines = text.splitlines()
+        i = lines.index("SECTION|name=soldiers|count=2")   # count= stays the whole section's
+        self.assertEqual(lines[i + 1], "# picked by id: 1 of the 2 records in this section")
+        # a sub-record's id fields do not: S_BOND|id=2|mate_id=1 leaves soldier 2 out
+        self.assertEqual([l.split("|", 2)[:2] for l in body(xq.get_text(["soldiers"], log_path=path, ids=["1"]))
+                          if l.startswith("SOLDIER")], [["SOLDIER", "id=1"]])
+        none = xq.get_text(["soldiers", "research"], log_path=path, ids=["9"])
+        self.assertIn("# no record in section soldiers, research has the id or template name 9", none)
+        self.assertNotIn("SECTION|", none)
+        one = xq.get_text(["threats"], log_path=self.launch(*cohesion_export()), ids=["ViperKing"])
+        self.assertIn("SECTION|name=threats|count=1\n# picked by id: 1 of the 1 record in this section\n", one)
+
+    def test_explain(self):
+        self.assertIn("M_ENEMIES: cached_fl（", xq.explain_text(["M_ENEMIES.cached_fl"]))
+        self.assertTrue(xq.explain_text(["M_ENEMIES"]).startswith("| `M_ENEMIES` |"))
+        self.assertTrue(xq.explain_text(["影子室数据"]).startswith("## 影子室数据"))
+        nothing = xq.explain_text(["zzz"])
+        self.assertIn("# nothing in FORMAT.md for 'zzz'", nothing)
+        self.assertIn("visibility（剧透）", nothing)        # starts with v, but is not version history
+        self.assertNotIn("变更", nothing)
+        self.assertNotIn("战役和时间线的改动", nothing)     # inside the version history
+
+    def test_format_headings_unique(self):
+        """explain finds a section by its heading, so two sections must not share one."""
+        headings = [s[0].lstrip("#").strip() for s in xq._format_doc()[1]]
+        self.assertEqual([h for h in dict.fromkeys(headings) if headings.count(h) > 1], [])
 
 
 if __name__ == "__main__":

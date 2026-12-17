@@ -10,7 +10,7 @@ import sys
 import unittest
 from unittest import mock
 
-from test_xse_query import TempLogs, export  # also puts tools/ on sys.path
+from test_xse_query import TempLogs, body, export  # also puts tools/ on sys.path
 
 HAVE_MCP = sys.version_info >= (3, 11) and importlib.util.find_spec("mcp") is not None
 
@@ -34,21 +34,27 @@ class McpTest(TempLogs):
         return asyncio.run(run())
 
     def test_tools(self):
-        tools, (status, get, missing, soldier) = self.call([
+        tools, (status, get, missing, soldier, one, explain) = self.call([
             ("status", {}),
             ("get", {"sections": ["research"]}),
             ("get", {"sections": ["research"], "full": True}),
             ("soldier", {"who": "squad"}),
+            ("get", {"sections": ["all"], "ids": ["2"]}),
+            ("explain", {"names": ["M_ENEMIES.cached_fl"]}),
         ])
-        self.assertEqual(sorted(tools), ["get", "soldier", "status"])
+        self.assertEqual(sorted(tools), ["explain", "get", "soldier", "status"])
         self.assertTrue(all(t.annotations.read_only_hint for t in tools.values()))
-        for r in (status, get, missing, soldier):
+        for r in (status, get, missing, soldier, one, explain):
             self.assertFalse(r.is_error)
             self.assertIsNone(r.structured_content)
         self.assertIn("export: v=7 seq=9", status.content[0].text)
         self.assertIn("# omitted: summary×1, R_DONE×1 (full=true to include)", get.content[0].text)
         self.assertIn("R_DONE|tech=D|tech_t=D1", missing.content[0].text)
         self.assertIn("S_ABILS|id=1|", soldier.content[0].text)
+        self.assertEqual([l.split("|", 1)[0] for l in body(one.content[0].text)],
+                         ["SECTION", "SOLDIER", "S_ITEM", "S_BOND"])
+        self.assertIn("# picked by id: 1 of the 2 records in this section", one.content[0].text)
+        self.assertIn("M_ENEMIES: cached_fl（", explain.content[0].text)
         for name in ("get", "soldier"):
             self.assertIn("visibility", tools[name].input_schema["properties"])
 

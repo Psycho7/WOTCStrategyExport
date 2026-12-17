@@ -111,7 +111,7 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 | `S_TRAIT_PENDING` | 整条是剧透：任务中满足了条件、还没获得的特质，任务后获得负面特质时先从这些里抽。id（士兵）、trait、trait_t、desc、`positive=1` |
 | `S_PERK` | 晋升树里还没学的技能，晋升界面或训练中心能看到的格子：id（士兵）、rank_n（这一格的军衔，同 `SOLDIER` 的 rank_n，1 = 列兵）、branch（第几行，从 0 开始）、abil、abil_t、ap_cost（英雄晋升界面和训练中心的价格）、can_buy（军衔已到、个人加共享 AP 够、前置技能已学；普通兵种没有训练中心、或兵种进不了训练中心时，只有本级免费的 branch 0、1 算能选）；前置技能没学全时另有 prereq、prereq_t（缺的前置技能，逗号分隔）。ap_cost 界面不显示：普通兵种只在训练中心看得到价格。是否已学按 `S_ABIL`（已获得的技能）判断；原版用 native 的 `HasSoldierAbility`，还会算上装备等给的同名技能，两者可能不同。can_buy 不管士兵是否在隐秘行动中（训练中心里这时选不了）。灵能兵不输出 |
 | `S_PERK_HIDDEN` | 整条是剧透：晋升树里界面上看不到的未学技能：军衔还没到的格子（界面显示"???"），以及普通兵种没有训练中心、或兵种进不了训练中心时 branch 2 起的格子。字段同 `S_PERK` |
-| `S_ITEM` | 已装备物品：id（士兵）、slot、item、item_t（外观用的副手物品 `item` 为空）；能装配件的武器另有 upg_slots（配件槽总数）、upg_used（已装配件数，可能大于 upg_slots，多出的在界面上是锁住的）；装了配件的另有 upgrades、upgrades_t |
+| `S_ITEM` | 已装备物品：id（士兵）、slot、item、item_t（外观用的副手物品 `item` 为空）；能装配件的武器另有 upg_slots（配件槽总数）、upg_used（已装配件数，可能大于 upg_slots，多出的在界面上是锁住的）；装了配件的另有 upgrades、upgrades_t。界面不显示的物品也会输出，例如人人自带的骇客手环（`XPad`，在通用物品格）、外星猎人战斧附带的飞斧（`slot=eInvSlot_TertiaryWeapon`）：军械库里看不到它们，XPad 也不占通用物品格（不计入 util_used） |
 | `STAFF` | 工程师或科学家：id、name、type、char_t、skill、status（`available` / `busy`，和员工槽下拉列表的判断相同）+ status_text（界面上的文字）、location 和 slot_t（分配了员工槽时才有）、room_id（对应 `ROOM`，能找到房间时才有），沈和泰根标 `head=1`（他们不在人员列表里，也不能指派，忽略其 status），`injured=1` |
 | `MISSION` | 只导出地球仪上可见的任务（`Available`）：id、source、source_t、mission、mission_t、op、region、region_t、difficulty（文字）、reward、can_launch（任务界面上能点"执行任务"：没有被锁定，也满足任务来源和情境的出击条件）；任务界面显示"任务已锁定"时另有 `locked=1`；会过期的另有 expires_h，有不能出击的原因时另有 launch_block，有军衔限制时另有 rank_limit，限定人数时另有 max_soldiers；squad_max（出击人数上限。界面不显示：进编队界面才看得到，编队界面最多画 6 个格子；任务来源隐藏情境时，减员情境也会反映在这里） |
 | `M_REWARD` | id（任务）、reward、reward_t |
@@ -182,6 +182,7 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 - 时间：`hours`（0 = 瞬间完成，并标 `instant=1`；-1 = 无法推进；-2 = 未知），`days`（向上取整，和界面一致），`time`（界面上的文字）。
 - 费用：`cost`（界面上的文字），`cost_t`（`Template:qty,...`，已计入倍率和折扣），`afford` 0/1。暂停的项目和已完成的非重复科研费用为空，和界面一致。
 - 科研标记：`instant`、`breakthrough`、`inspired`、`repeatable`、`autopsy`（只在为 1 时出现）。
+- 空值：显示名取不到时为空；模板名（`*_t`）取不到时为 `None`（UnrealScript 的空名字），例如不属于任何地区的任务是 `region=|region_t=None`。`Reward_None` 是游戏里"没有奖励"的奖励模板，不是空值，对应的 `reward` 为空。
 - 表里写成 `x=1` 的标记都只在为 1 时出现；`upkeep`（ROOM、R_UPGRADE、FAC_BUILD）只在大于 0 时出现。
 - 研究和制造时间按原版公式只读计算。游戏自带的 `GetResearchHours` / `GetItemBuildTime` 会建临时游戏状态，所以不调用。请用 `time` 和界面对照。
 
@@ -298,13 +299,14 @@ pwsh -File tools\Read-XseExport.ps1 -Raw              # 不解码 \uXXXX
 
 ## 查询工具
 
-`xse_query.py` 还有三个命令，只看最新的一份完整导出，按需要返回其中一部分。`xse_mcp.py` 把这三个命令做成本地 MCP 服务器的三个工具，返回的文本完全相同。找日志和退回备份日志的规则同上一节。
+`xse_query.py` 还有三个命令，只看最新的一份完整导出，按需要返回其中一部分；`explain` 返回本文的相应部分。`xse_mcp.py` 把这四个命令做成本地 MCP 服务器的四个工具，返回的文本完全相同。找日志和退回备份日志的规则同上一节。
 
 ```
 python tools/xse_query.py status                      # 最新导出是哪一份，之后日志里又记了什么
-python tools/xse_query.py get <段名>... [--full]       # 按段取；段名见"段和计数"，all = 全部
+python tools/xse_query.py get <段名>... [--full] [--id <id>]... # 按段取；段名见"段和计数"，all = 全部
                                                       # read、get、soldier 都可以加 --visibility all|spoiler
 python tools/xse_query.py soldier <id|名字|绰号|squad> # 一个士兵（或小队里的每个士兵）合在一起
+python tools/xse_query.py explain <名字>...           # 本文对记录（SOLDIER）、字段（M_ENEMIES.cached_fl 或字段名）、小节标题的说明
 uv run tools/xse_mcp.py                               # MCP 服务器（stdio），uv 第一次运行时自动安装依赖
 ```
 
@@ -313,6 +315,8 @@ uv run tools/xse_mcp.py                               # MCP 服务器（stdio）
 ```
 source=Launch.log old_process=0
 export: v=7 seq=53 load=3 load_kind=from_tactical date=2035-08-12T05:11 screen=UIFacilityGrid trigger=avenger_focus rewind=0 history=107589
+real_time: exported=2026-12-16 18:49:04 (14 min ago) log_written=2026-12-16 18:49:04 (14 min ago) now=2026-12-16 19:03
+# this export is format v7; v8 adds: …. Deploy the newest mod and export again to get them
 campaign=2026.12.08-19.26.09
 after_export: none
 # nothing was logged after this export; this does not mean the game state is unchanged
@@ -320,6 +324,8 @@ after_export: none
 
 - `old_process=1`：读的是备份日志，这时第一行是上一节的 `#` 说明行。
 - `export`：最新导出的 `BEGIN` 字段，`campaign` 取自 `CAMPAIGN`。
+- `real_time`：本机时间。`exported` 是导出写进日志的时间，由日志第一行 `Log file open` 的时间加上 `BEGIN` 行开头的秒数算出，可能差一两秒；日志里没有这两样时不输出。`log_written` 是日志文件最后写入的时间。
+- 导出的格式版本比 `XseExportSpec.json` 里最新的旧时，另有一行 `#`，列出新版本多出的记录和字段（按 spec 的版本差异算出），这时要部署新版 mod 再导出一次。`get` 在每段的 `SECTION` 行后、`soldier` 在匹配说明后也有这一行，只列和这一段或士兵有关的；段是新版本才有的，"not in this export" 后面会写明原因。
 - `after_export`：这份导出之后，日志里最后一条 `SKIP` 或 `PHASE`，已解码。读备份日志时，当前 `Launch.log` 里的记录更晚，优先取它的。下一行 `#` 是说明：`PHASE` 表示已经进了战术层，导出已经过时；`not_on_trigger_screen` 表示玩家停在不导出的界面上，可能改了东西；`unchanged` 表示那一刻 history 序号没变。
 - `after_export: none` 不等于状态没变：比如从复仇者号主界面进军械库改装备，主界面只是失去焦点，军械库也不在触发表里，日志里什么都不会写。
 - 最后一份导出写到一半（有 `BEGIN` 没有 `END`）时，另有一行 `#` 说明，过一会儿再读。
@@ -331,10 +337,11 @@ after_export: none
 - `soldier` 还返回挂在别的士兵下、但另一方是这个士兵的 `S_COHESION`（`mate_id` 是他），放在他的记录最后；`soldier squad` 里两人都在时只返回一次。
 - 士兵的技能合成一行 `S_ABILS|id=<士兵>|abil=<显示名,…>|abil_t=<模板名,…>`，两个列表顺序一致，放在这个士兵的 `SOLDIER` 之后。显示名里的英文逗号写成 `,`。这一行是查询工具生成的，导出里没有。
 - 字段值已解码，只有三种字符保留转义，以免一条记录被拆开：`\` 写成 `\\`，`|` 写成 `|`，换行和其他控制字符写成 `\n` 或 `\uXXXX`。`read` 命令不受影响，仍和 `Read-XseExport.ps1` 一样全部解码。
+- `get --id`（MCP 工具 `ids`）：按主记录和它的子记录成组匹配，匹配的组整组返回，不省略任何东西。主记录的 id 字段（`id`、`*_id`）或模板名（`*_t`）是这个值，或者某条子记录的模板名（`*_t`）是这个值，这一组就匹配；例如 `Chosen_Warlock` 只出现在 `MISSION` 下的 `M_CHOSEN` 里，按它能查到这个任务。子记录的 id 字段不参与匹配：它们是所属主记录的 id 或指向别的记录（如 `S_BOND.mate_id`），参与的话，按士兵 1 查会把和 1 结成羁绊的士兵也查出来。`SECTION` 行照常输出，`count` 仍是全段的；紧接着有一行 `# picked by id: 1 of the 10 records in this section`，两个数是筛选后和筛选前的组数。用 `all` 时，没有匹配记录的段不输出；都没找到时有一行说明。
 - `get` 默认省略（`soldier` 全部返回）：`summary`、`desc` 字段，`infinite=1` 的 `INV`，`R_DONE`。省略了东西时，末尾有一行 `# omitted: summary×20, R_DONE×35 (--full to include)`。命令行用 `--full` 取回，MCP 工具用 `full=true`。
 - 返回的记录里出现了界面不显示的字段时，末尾有一行 `# not shown in the game UI …`，列出这些字段（`记录.字段`）。哪些字段算界面不显示，由 `XseExportSpec.json` 里各记录的 `uiHidden` 决定，和本文标"界面不显示"的字段一致；只表示可能和界面不同，具体差别看本文。剧透不列在这一行，见下面的 visibility。
 - 结果为空时有说明，不返回空文本：段名写错时列出全部段名；导出里没有这一段时说明；段里没有记录时说明（`SECTION` 行的 `status` 照常输出）；`soldier` 找不到人时说明。
-- `soldier` 依次按 id、完整的名字或绰号、名字或绰号的一部分（不分大小写）查找，前一种找到了就不再往下找；都找不到时，返回拼写最接近的士兵，前面有一行 `# no soldier with id or name '…'; the closest names:`。
+- `soldier` 依次按 id、完整的名字或绰号、名字或绰号的一部分（不分大小写）查找，前一种找到了就不再往下找；都找不到时，按拼写最接近的猜，前面先有一行 `# no soldier with id or name '…'`。找到时有一行 `# matched '…' by …: N soldier(s)`，写明按哪种方式、匹配到几个人。匹配到不止一个人时，只列出名单（id、name、nick、rank、class、status），最后一行请用 id 再查。
 - `soldier squad` 返回 `in_squad=1` 的士兵。最上层不是编队界面（`screen` 不是 `UISquadSelect`）时，另有一行 `#` 说明：这时 `in_squad=1` 表示上一次出击的小队里还能出任务的人，见"SOLDIER 的 in_squad"。
 - 导出的格式版本在 `XseExportSpec.json` 里没有时，按最新版本的规则处理，并在第一行之后加一行 `# note`。
 
@@ -409,7 +416,7 @@ v7 的改动按主题分小节。
 - `MISSION`：`can_launch` 改为和任务界面一致。v6 只看 `CanLaunchMission`（任务来源和情境的条件），界面上"任务已锁定"的任务也是 1：外星设施所在地区还没联系、主线任务和天选者要塞还没满足条件（`bNotAtThreshold`）。锁定时新增 `locked=1`。
 - 文档补全：v6 已经输出、但这里之前没写的字段和规则（`BEGIN` 的 `realtime`、`END` 的 `export`、两种 `SKIP`、各条子记录的 `id`、`ENCTEST` 的 `raw` 不转义等）。这些不是格式变化。
 
-### 战役和时间线
+### 战役和时间线的改动
 
 - `BEGIN`：删除 `export`（随机编号），换成本进程内递增的 `seq`；新增 `load`、`load_kind`、`rewind`、`campaign_changed`，以及可选的 `selected_mission`。
 - `END`：`export` 换成 `seq`。

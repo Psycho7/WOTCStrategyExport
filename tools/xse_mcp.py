@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["mcp>=2,<3"]
 # ///
-"""Local stdio MCP server for WOTCStrategyExport: the status / get / soldier / roster / explain commands of xse_query.py.
+"""Local stdio MCP server for WOTCStrategyExport: the status / get / soldier / roster / briefing / explain commands of xse_query.py.
 
 Run with uv, which installs the dependency on first use:
     uv run tools/xse_mcp.py
@@ -34,7 +34,9 @@ mcp = MCPServer(
         "is and whether the mod is older than these tools. Every result starts with the export it "
         "came from (seq, date, screen). Lines are RECORD|field=value|...; to learn what a record or "
         "field means, call explain with its name (M_ENEMIES, M_ENEMIES.cached_fl, in_squad), which "
-        "returns the matching part of the format documentation."
+        "returns the matching part of the format documentation. briefing gathers the facts of most "
+        "strategic questions in one call (its header also says how old the export is); roster lists "
+        "the soldiers one line each."
     ),
 )
 
@@ -115,6 +117,24 @@ def roster(
     rank, class, combat intelligence, will and status. Facts only. explain ROSTER_MAIN for the
     fields."""
     return _run(xq.roster_text, top=top, visibility=visibility)
+
+
+@mcp.tool(structured_output=False, annotations=READ_ONLY)
+def briefing(
+    top: Annotated[int, Field(description="How many soldiers, in roster order, are the main force (the "
+                                          "same rule as roster); used for the open chip slots", ge=0)] = 20,
+    visibility: Annotated[Literal["player", "all"],
+                          Field(description="player (default): computed only from what the player can "
+                                            "know. all: also from spoilers; such lines carry spoiler=1")] = "player",
+) -> str:
+    """Strategic briefing of the latest export in one call: resources, a timeline sorted by hours,
+    idle research / proving ground / covert slot / engineers / staff slots, every mission, covert
+    actions, contacts and the cheapest contact path to each locked doom source, the Avatar Project,
+    the Chosen (knowledge level and the month-end +4), dark events, buyable schematics and the gear
+    soldiers carry, GTS, soldiers who cannot deploy, promotions, bonds, psi lab, idle weapon upgrades
+    and chips. Facts and values computed by the game's rules (est=1); no advice or priorities.
+    B_MISSING lines name what the export lacks. Records are B_*; explain B_DOOM_SRC etc."""
+    return _run(xq.briefing_text, top=top, visibility=visibility)
 
 
 @mcp.tool(structured_output=False, annotations=READ_ONLY)

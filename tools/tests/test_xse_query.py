@@ -555,5 +555,211 @@ class IssuesTest(TempLogs):
                       xq.roster_text(top=3, log_path=self.path, visibility="all"))
 
 
+def briefing_export(seq=1, v=9, extra_threats=(), extra_soldiers=(), events=None):
+    """An export for briefing: contacts A (outpost) - B (can contact, 30 intel) - C (locked, with a
+    doom facility), a Chosen with knowledge 48, a captured soldier, a covert action in progress."""
+    if events is None:
+        events = ["EVENT|pos=1|text=Edu|kind=covert|hours=20|days=1|action_id=80",
+                  "EVENT|pos=2|text=\\u7A7A\\u6295\\u8865\\u7ED9|kind=resistance|hours=100|days=5"]   # 空投补给
+    body = [
+        BEGIN.format(seq=seq, screen="UIFacilityGrid").replace("v=7", f"v={v}"),
+        "SECTION|name=resources|count=1",
+        "RESOURCES|supplies=100|intel=50|elerium_cores=2|contacts=1/2|reuse_pcs=0",
+        "SECTION|name=inventory|count=2",
+        "INV|item=Scope|item_t=AimUpgrade_Bsc|qty=2|cat=Upgrade|tier=0",
+        "INV|item=Rifle|item_t=AssaultRifle_CV|qty=1|cat=Weapon|upg_slots=1|upg_used=0",
+        "SECTION|name=soldiers|count=9",
+        "SOLDIER|id=1|name=Ann|rank=R3|rank_n=3|class=C|class_t=Ranger|status=OK|hq_status=eStatus_Active"
+        "|mental=Ready|mental_t=eMentalState_Ready|will=40/40|pcs_slots=1|can_rank_up=1",
+        "S_ITEM|id=1|slot=eInvSlot_PrimaryWeapon|item=Gun|item_t=AssaultRifle_MG|upg_slots=2|upg_used=2",
+        "S_COHESION|id=1|mate_id=2|mate=Bob|level=0|cohesion=30|threshold=30|ready=1",
+        "SOLDIER|id=2|name=Bob|rank=R1|rank_n=1|class=G|class_t=Grenadier|status=Hurt|status_n=3|status_unit=d"
+        "|hq_status=eStatus_Healing|mental=Tired|mental_t=eMentalState_Tired|will=20/40|pcs_slots=1",
+        "S_ITEM|id=2|slot=eInvSlot_PrimaryWeapon|item=Gun|item_t=AssaultRifle_MG|upg_slots=2|upg_used=1",
+        "S_ITEM|id=2|slot=eInvSlot_CombatSim|item=Chip|item_t=CommonPCSSpeed",
+        "SOLDIER|id=3|name=Cid|rank=R0|rank_n=0|class=Rk|class_t=Rookie|status=OK|hq_status=eStatus_Active"
+        "|mental=Shaken|mental_t=eMentalState_Shaken|will=5/30|pcs_slots=1",
+        "SOLDIER|id=9|name=Zed|rank=R5|rank_n=5|class=C|class_t=Ranger|status=Gone|hq_status=eStatus_Active"
+        "|mental_t=eMentalState_Ready|pcs_slots=2|captured=1|captor_t=Chosen_Assassin|captor_id=360",
+        *extra_soldiers,
+        "SECTION|name=staff|count=2",
+        "STAFF|id=50|name=Eng|type=engineer|status=available|head=0",
+        "STAFF|id=51|name=Shen|type=engineer|status=available|head=1",
+        "SECTION|name=missions|count=3",
+        "MISSION|id=70|source=S|source_t=MissionSource_AlienNetwork|mission=Fac|region=Gamma|region_t=R_C"
+        "|difficulty=Hard|can_launch=0|locked=1|squad_max=5",
+        "MISSION|id=71|source=S|source_t=MissionSource_GuerillaOp|mission=Ops|region=Alpha|region_t=R_A"
+        "|difficulty=Easy|expires_h=30|can_launch=1|squad_max=4",
+        "M_DARKEVENT|id=71|de=Bad|de_t=DarkEvent_X",
+        "SECTION|name=research|count=2",
+        "RESEARCH|science=10",
+        "R_AVAIL|list=labs|tech=T|tech_t=T1|can_start=1",
+        "SECTION|name=proving_ground|count=0|status=no_facility",
+        "SECTION|name=build_items|count=1",
+        "BUILD|tab=weapon|item=Gauss|item_t=SniperRifle_MG_Schematic|one_time=1|cost=100|afford=1|can_build=1",
+        "SECTION|name=facilities|count=3",
+        "ROOM|room_id=5|state=built|facility=OTS|facility_t=OfficerTrainingSchool",
+        "R_STAFF|room_id=5|kind=facility|slot=0|type=soldier|slot_t=OTSStaffSlot|empty=1",
+        "R_STAFF|room_id=5|kind=facility|slot=1|type=soldier|slot_t=OTSStaffSlot|empty=1|locked=1",
+        "SECTION|name=gts|count=2",
+        "GTS_UNLOCK|unlock=Squad I|unlock_t=SquadSizeIUnlock|purchased=1",
+        "GTS_UNLOCK|unlock=Hunter|unlock_t=HuntersInstinctUnlock|cost=75|can_buy=0|classes_t=Ranger",
+        "SECTION|name=resistance|count=4",
+        "RES_NETWORK|contacts=1/2",
+        "REGION|region_id=1|region=Alpha|region_t=R_A|level=outpost|res_hq=1|linked=2",
+        "REGION|region_id=2|region=Beta|region_t=R_B|level=unlocked|linked=1,3|next=contact|cost=30 Intel"
+        "|cost_t=Intel:30|afford=1|has_capacity=1|next_days=5-7",
+        "REGION|region_id=3|region=Gamma|region_t=R_C|level=locked|linked=2",
+        "SECTION|name=covert_actions|count=3",
+        "COVERT|action_id=80|status=in_progress|faction_t=Faction_Reapers|action=Edu"
+        "|action_t=CovertAction_ImproveComInt|hours=20|days=1",
+        "COVERT|action_id=81|status=blocked|faction_t=Faction_Reapers|action=Hunt"
+        "|action_t=CovertAction_RevealChosenMovements|hours=100|days=5|can_begin=0",
+        "CA_STAFF|action_id=81|slot=0|required=1|type=soldier|min_rank=3",
+        "SECTION|name=threats|count=4",
+        "AVATAR|doom=3/12|new_facility_weeks=2|retaliation_weeks=4",
+        "DOOM_SOURCE|mission_id=70|source_t=MissionSource_AlienNetwork|region=Gamma|doom=2",
+        "CHOSEN|chosen_id=360|known=1|chosen=Ass|class=K|chosen_t=Chosen_Assassin|knowledge_pct=48|captured=1"
+        "|action=Ret|hunt_stage=0|rival_faction_t=Faction_Reapers",
+        "CHOSEN|chosen_id=361|known=0",
+        "DARK_EVENT|de_id=90|list=pending|de=Secret|secret=1|cost=20 Intel",
+        *extra_threats,
+        "SECTION|name=events|count=2",
+        *events,
+    ]
+    body.append(f"END|seq={seq}|lines={len(body) + 1}")
+    return body
+
+
+class BriefingTest(TempLogs):
+    def lines(self, out, rtype):
+        return [l for l in body(out) if l.startswith(rtype + "|")]
+
+    def test_facts(self):
+        out = xq.briefing_text(log_path=self.launch(*briefing_export()))
+        self.assertTrue(out.startswith("# briefing v=1 | export seq=1 v=9 date=2035-03-01T07:00 screen=UIFacilityGrid"))
+        self.assertIn("| after: none | top=20 visibility=player", out.splitlines()[0])
+        self.assertEqual(self.lines(out, "B_CLOCK"), [
+            "B_CLOCK|h=20|days=1|kind=covert|action_id=80|what=Edu",
+            "B_CLOCK|h=30|days=2|kind=mission_expires|mission_id=71|what=Ops",
+            "B_CLOCK|h=100|days=5|kind=month_end|what=空投补给（月末）|rules=" + xq.MONTH_END_RULES + "|est=1",
+            "B_CLOCK|weeks=2|kind=new_facility|what=新外星设施",
+            "B_CLOCK|weeks=4|kind=retaliation|what=报复行动"])
+        idle = self.lines(out, "B_IDLE")
+        self.assertIn("B_IDLE|kind=research|can_start=1", idle)
+        self.assertIn("B_IDLE|kind=engineer|unit_id=50|unit=Eng", idle)   # not the head engineer
+        self.assertIn("B_IDLE|kind=slot|room_id=5|place=OTS|slot_t=OTSStaffSlot|type=soldier|empty=1"
+                      "|effect=" + xq.SLOT_EFFECTS["OTSStaffSlot"], idle)   # the locked slot is left out
+        self.assertNotIn("kind=covert", " ".join(idle))
+        self.assertIn("B_MISSION|mission_id=70|mission=Fac|source_t=MissionSource_AlienNetwork|region=Gamma"
+                      "|difficulty=Hard|can_launch=0|locked=1|squad_max=5|doom=2", out)
+        self.assertIn("|de=Bad|de_t=DarkEvent_X", out)
+        self.assertIn("B_COVERT|kind=slot|busy_action_id=80|busy=Edu|h=20|month_end_h=100"
+                      "|free_before_month_end_h=80|est=1", out)
+        # contact path: Beta (30, from the map) then Gamma (30 per link x 2 links to the outpost)
+        self.assertIn("B_DOOM_SRC|mission_id=70|source_t=MissionSource_AlienNetwork|region=Gamma|doom=2|can_launch=0"
+                      "|locked=1|path=Beta 30→Gamma 60|intel=90|contacts_needed=2|contacts_free=1|est=1", out)
+        self.assertIn("B_DOOM|doom=3/12|fortress=0|facilities=2|new_facility_weeks=2|retaliation_weeks=4", out)
+        chosen = self.lines(out, "B_CHOSEN")
+        self.assertEqual(chosen[0], "B_CHOSEN|chosen_id=360|chosen=Ass|class=K|chosen_t=Chosen_Assassin|knowledge=48"
+                                    "|level=破坏者|next_level=哨兵@50|to_next=2"
+                                    "|month_end=52 哨兵（" + xq.CHOSEN_LEVEL_EFFECTS["哨兵"] + "）|est=1|action=Ret"
+                                    "|hunt_stage=0|hunt_actions=81:I:blocked:rank>=3:100h|captured=1|captured_ids=9")
+        self.assertEqual(chosen[1], "B_CHOSEN|chosen_id=361|known=0")
+        self.assertEqual(chosen[2], "B_CHOSEN|kind=rescue|captured_ids=9:Chosen_Assassin")
+        self.assertIn("B_DARK|de_id=90|list=pending|de=Secret|secret=1|reveal_cost=20 Intel", out)
+        self.assertIn("B_SCHEM|item=Gauss|item_t=SniperRifle_MG_Schematic|cost=100|afford=1|can_build=1", out)
+        self.assertIn("B_GEAR|slot=primary|items=AssaultRifle_MG:1 2", out)   # the captured soldier is left out
+        self.assertIn("B_GTS|unlock=Hunter|unlock_t=HuntersInstinctUnlock|cost=75|can_buy=0|classes_t=Ranger"
+                      "|soldiers_of_class=1", out)
+        self.assertIn("B_SQUAD|max=5|max_from=gts|soldiers=3|ready=1|shaken=1|injured=1", out)
+        self.assertEqual([l.split("|")[1] for l in self.lines(out, "B_UNAVAIL")], ["id=2", "id=3"])
+        self.assertIn("B_PROMO|id=1|name=Ann|rank=R3|class=C|can_rank_up=1", out)
+        self.assertIn("B_BOND|id=1|name=Ann|mate_id=2|mate=Bob|next_level=1", out)
+        self.assertIn("B_PSI|kind=lab|status=no_facility", out)
+        self.assertIn("B_UPGRADE|kind=summary|idle=2", out)
+        self.assertIn("B_UPGRADE|kind=open_slot|item=Gun|item_t=AssaultRifle_MG|upg=1/2|owner_id=2|owner=Bob", out)
+        self.assertIn("B_UPGRADE|kind=open_slot|item=Rifle|item_t=AssaultRifle_CV|upg=0/1|owner=仓库|qty=1", out)
+        self.assertEqual(self.lines(out, "B_PCS"), [
+            "B_PCS|kind=summary|idle=0|reuse_pcs=0",
+            "B_PCS|kind=open_slot|id=1|name=Ann|rank=R3|pcs=0/1",
+            "B_PCS|kind=open_slot|id=3|name=Cid|rank=R0|pcs=0/1"])
+        missing = " ".join(self.lines(out, "B_MISSING"))
+        for item in ("avatar_accelerating", "chosen_action_t", "captured_soldiers", "scan_sites", "black_market",
+                     "psi_next"):
+            self.assertIn(f"item={item}|", missing)
+        self.assertNotIn("doom_timers", missing)   # spoiler: not even mentioned to the player
+        self.assertNotIn("spoiler", out)
+
+    def test_main_force_only_for_chips(self):
+        out = xq.briefing_text(top=1, log_path=self.launch(*briefing_export()))
+        self.assertEqual(self.lines(out, "B_PCS")[1:], ["B_PCS|kind=open_slot|id=1|name=Ann|rank=R3|pcs=0/1"])
+
+    def test_v10_fields(self):
+        threats = ("AVATAR|doom=3/12|new_facility_weeks=2|retaliation_weeks=4|accelerating=1|facility_doom_h=50"
+                   "|fortress_doom_h=200",)
+        ex = briefing_export(v=10, extra_threats=threats)
+        ex = [l for l in ex if l != "AVATAR|doom=3/12|new_facility_weeks=2|retaliation_weeks=4"]
+        ex = [l.replace("|action=Ret|", "|action=Ret|action_t=ChosenAction_Retribution|") for l in ex]
+        ex = [l.replace("RES_NETWORK|contacts=1/2", "RES_NETWORK|contacts=1/2|month_end_h=99") for l in ex]
+        ex.insert(ex.index("SECTION|name=soldiers|count=9") + 1,
+                  "SOLDIER|id=7|name=Psy|rank=P1|rank_n=1|class=P|class_t=PsiOperative|status=OK"
+                  "|hq_status=eStatus_Active|mental_t=eMentalState_Ready|pcs_slots=0")
+        ex.insert(ex.index("SECTION|name=soldiers|count=9") + 2,
+                  "S_PSI_NEXT|id=7|pos=1|abil=Stasis|abil_t=Stasis|rank_n=1|branch=0|days=8")
+        ex.insert(ex.index("SECTION|name=facilities|count=3") + 1,
+                  "ROOM|room_id=6|state=built|facility=Psi|facility_t=PsiChamber")
+        ex.insert(ex.index("SECTION|name=facilities|count=3") + 2,
+                  "R_STAFF|room_id=6|kind=facility|slot=0|type=soldier|slot_t=PsiChamberSoldierStaffSlot|empty=1")
+        path = self.launch(*ex)
+        out = xq.briefing_text(log_path=path)
+        self.assertIn("B_CLOCK|h=99|days=5|kind=month_end|what=空投补给（月末）|rules=" + xq.MONTH_END_RULES + "\n", out)
+        self.assertIn("|accelerating=1|", out)
+        self.assertIn("|action=Ret|action_t=ChosenAction_Retribution|counter=可挡|counter_actions=none|", out)
+        self.assertIn("B_PSI|kind=slot|room_id=6|slot=0|state=empty", out)
+        self.assertIn("B_PSI|kind=psi_op|id=7|name=Psy|rank=P1|status=OK|next=Stasis(Stasis,rank1,8d)", out)
+        self.assertIn("B_PSI|kind=rookie|id=3|", out)
+        self.assertNotIn("need=v10", out)
+        self.assertNotIn("doom_h", out)
+        self.assertNotIn("spoiler", out)
+        full = xq.briefing_text(log_path=path, visibility="all")
+        self.assertIn("B_CLOCK|h=50|days=3|kind=facility_doom|what=外星设施的下一格化身进度（所有设施共用一个计时器）"
+                      "|spoiler=1", full)
+        self.assertIn("B_CLOCK|h=200|days=9|kind=fortress_doom|what=要塞的下一格化身进度|spoiler=1", full)
+        self.assertIn("B_CLOCK|h=99|days=5|kind=month_end|", full)
+        self.assertNotIn("kind=month_end|what=空投补给（月末）|rules=" + xq.MONTH_END_RULES + "|spoiler=1", full)
+        self.assertIn("# spoilers (the player cannot know these in the game): AVATAR.facility_doom_h, "
+                      "AVATAR.fortress_doom_h", full)
+        self.assertIn("visibility=all", full.splitlines()[0])
+
+    def test_without_month_end(self):
+        out = xq.briefing_text(log_path=self.launch(*briefing_export(events=[])))
+        self.assertNotIn("kind=month_end", out)
+        self.assertIn("B_MISSING|item=month_end|", out)
+        self.assertIn("B_COVERT|kind=slot|busy_action_id=80|busy=Edu|h=20\n", out)
+
+    def test_spoiler_fields_are_not_used_by_player(self):
+        # all: the v9 spec marks SOLDIER.ap_hidden; briefing does not use it, so no spoiler=1 anywhere
+        out = xq.briefing_text(log_path=self.launch(*briefing_export()), visibility="all")
+        self.assertNotIn("spoiler=1", out)
+        self.assertIn("B_MISSING|item=doom_timers|", out)   # with all, the missing spoiler timers are named
+
+    def test_cli_and_bad_visibility(self):
+        path = self.launch(*briefing_export())
+        r = subprocess.run([sys.executable, str(TOOLS / "xse_query.py"), "briefing", "--top", "1", "--log-path", path],
+                           capture_output=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("top=1 visibility=player", r.stdout)
+        with self.assertRaises(xq.XseError):
+            xq.briefing_text(log_path=path, visibility="spoiler")
+
+    def test_every_record_is_explained(self):
+        out = xq.briefing_text(log_path=self.launch(*briefing_export()), visibility="all")
+        for rtype in sorted({l.split("|")[0] for l in body(out)}):
+            self.assertNotIn("nothing in FORMAT.md", xq.explain_text([rtype]), rtype)
+        for rtype in ("B_ORDERS", "B_GTS", "B_PSI"):
+            self.assertIn(f"| `{rtype}` |", xq.explain_text([rtype]))
+
+
 if __name__ == "__main__":
     unittest.main()

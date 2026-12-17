@@ -572,6 +572,19 @@ def _field_clauses(text, word):
     return [c.strip(" |") for c in out]
 
 
+def _in_history(sections):
+    """For each section: it is a "vN → vM 变更" section or inside one."""
+    flags, top = [], None   # top: level of the history section we are in
+    for s in sections:
+        level = len(s[0]) - len(s[0].lstrip("#"))
+        if top is not None and level <= top:
+            top = None
+        if top is None and re.match(r"#+\s*v\d+ → v\d+", s[0]):
+            top = level
+        flags.append(top is not None)
+    return flags
+
+
 def _section_text(sections, i):
     """Section i with its subsections."""
     level = len(sections[i][0]) - len(sections[i][0].lstrip("#"))
@@ -585,6 +598,7 @@ def explain_text(names) -> str:
     (a heading or part of one): table rows, the sentences that name the field, and pointers to sections."""
     rows, sections = _format_doc()
     headings = [s[0].lstrip("#").strip() for s in sections]
+    history = _in_history(sections)
     out = []
     for name in (n.strip() for n in names):
         if not name:
@@ -613,10 +627,10 @@ def explain_text(names) -> str:
                 out += [_section_text(sections, i) for i in part[:2]]
                 continue
             out.append(f"# nothing in FORMAT.md for '{name}'. Records: {', '.join(rows)}. "
-                       f"Sections: {', '.join(h for h in headings if not h[:1] == 'v')}")
+                       f"Sections: {', '.join(h for h, old in zip(headings, history) if not old)}")
             continue
         out += hits
-        see = [h for s, h in zip(sections, headings) if not h[:1] == "v"   # not the version history
+        see = [h for s, h, old in zip(sections, headings, history) if not old
                and any(word.search(line) for line in s[1:] if not line.startswith("| `"))]
         if see:
             out.append(f"# more in FORMAT.md sections (explain the heading to read one): {', '.join(see)}")

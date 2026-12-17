@@ -449,7 +449,11 @@ class UsabilityTest(TempLogs):
         self.assertIn("M_ENEMIES: cached_fl（", xq.explain_text(["M_ENEMIES.cached_fl"]))
         self.assertTrue(xq.explain_text(["M_ENEMIES"]).startswith("| `M_ENEMIES` |"))
         self.assertTrue(xq.explain_text(["影子室数据"]).startswith("## 影子室数据"))
-        self.assertIn("# nothing in FORMAT.md for 'zzz'", xq.explain_text(["zzz"]))
+        nothing = xq.explain_text(["zzz"])
+        self.assertIn("# nothing in FORMAT.md for 'zzz'", nothing)
+        self.assertIn("visibility（剧透）", nothing)        # starts with v, but is not version history
+        self.assertNotIn("变更", nothing)
+        self.assertNotIn("战役和时间线的改动", nothing)     # inside the version history
 
     def test_format_headings_unique(self):
         """explain finds a section by its heading, so two sections must not share one."""

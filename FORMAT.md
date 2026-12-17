@@ -136,7 +136,7 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 | `FAC_BUILD` | 建造设施列表中的一项：facility、facility_t、费用字段、power、has_power、upkeep、staff_req + has_staffing、can_build、req、时间字段（按未分配建造人员估算）、priority、unique、summary。电力检查按普通房间算：建在电力线圈房间里的设施不耗电 |
 | `GTS_UNLOCK` | 游击战术学院界面里的一项，按模板顺序，不按界面的排序：unlock、unlock_t、`purchased=1`；没买的另有费用字段、can_buy（满足要求且买得起）、req；只适用于某些兵种的另有 classes_t（兵种模板名，逗号分隔）；summary。抵抗命令卡给的同类解锁不在这里 |
 | `RES_NETWORK` | contacts（已用/上限，和联系容量检查的算法相同：正在联系的地区算已用）、contact_researched、outpost_researched、`instant_contacts=1`、`free_contact=1` |
-| `CONTINENT` | continent_id、continent、continent_t；地图显示大陆信息后（研究了无线电中继且有一个地区已解锁）另有：res_level（x/上限）、relays（x/上限）、bonus / bonus_t / bonus_summary（大陆加成卡，有卡时才有）、bonus_active。否则 `hidden=1` |
+| `CONTINENT` | continent_id、continent、continent_t；地图显示大陆信息后（研究了无线电中继且有一个地区已解锁）另有：res_level（x/上限）、relays（x/上限）、bonus / bonus_t / bonus_summary（大陆加成卡，有卡时才有）、bonus_active。否则 `hidden=1`，有加成卡时另有 hidden_bonus / hidden_bonus_t / hidden_bonus_summary（剧透：加成卡开局就定了，地图还不显示） |
 | `REGION` | region_id、region、region_t、continent_id、level（`locked` / `unlocked` / `contact` / `outpost`）、`res_hq=1`、linked（相邻地区的 region_id）。`unlocked` 及以上另有：supply（地图上显示的月收入）、chosen / chosen_t（控制该地区的天选者，只在地图显示时输出）、scan（正在进行的 `contact` / `outpost`）+ scan_hours / scan_days，以及地图上提供的下一步：`next=contact` 或 `next=outpost`，带费用字段、next_days（`最少-最多`，0 = 瞬间）、supply_after；联系另有 has_capacity（抵抗通讯容量是否足够） |
 | `FACTION` | faction_id；玩家还没揭示的势力只输出 `known=0`。已知的：`known=1`、faction、faction_t、faction_name、influence（文字）、influence_level（0-2）、order_slots；再提升影响力能解锁新槽位时 `next_slot_locked=1` |
 | `R_ORDER` | 抵抗命令槽：column（`wild` 或 faction_t）、slot，然后是 card、card_t、card_faction_t、summary，或 `empty=1` |
@@ -381,6 +381,7 @@ Claude 桌面应用：在 `claude_desktop_config.json` 的 `mcpServers` 里加�
 - `SOLDIER`：新增 armor，以及面板上的技能加成 `<属性>_abil` 和装备加成 `<属性>_gear`。原有的 hp、aim 等含义不变（不含这两种加成）。
 - 新记录 `S_COHESION`：羁绊进度，在 soldiers 段，不计入 count。
 - 新记录 `RULER`：外星统治者，在 threats 段，计入 count。
+- `CONTINENT`：地图还不显示的大陆新增 hidden_bonus、hidden_bonus_t、hidden_bonus_summary（剧透）。
 
 ## v7 → v8 变更
 

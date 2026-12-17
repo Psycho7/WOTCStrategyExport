@@ -60,7 +60,7 @@
 [0002.00] XSE: XSE|GTS_UNLOCK|unlock=Biggest Booms|unlock_t=BiggestBoomsUnlock|cost=75 Supplies|cost_t=Supplies:75|afford=1|can_buy=0|req=Sergeant|classes_t=Grenadier|summary=Grenades crit
 [0002.00] XSE: XSE|SECTION|name=resistance|count=4
 [0002.00] XSE: XSE|RES_NETWORK|contacts=2/3|contact_researched=1|outpost_researched=0
-[0002.00] XSE: XSE|CONTINENT|continent_id=501|continent=Test Continent|continent_t=Continent_Test|hidden=1
+[0002.00] XSE: XSE|CONTINENT|continent_id=501|continent=Test Continent|continent_t=Continent_Test|hidden=1|hidden_bonus=Test Bonus|hidden_bonus_t=ResCard_Test|hidden_bonus_summary=Test
 [0002.00] XSE: XSE|REGION|region_id=511|region=Test Region|region_t=WorldRegion_Test|continent_id=501|level=contact|res_hq=1|linked=512|supply=50
 [0002.00] XSE: XSE|REGION|region_id=512|region=Other Region|region_t=WorldRegion_Other|continent_id=501|level=unlocked|linked=511|supply=30|next=contact|cost=40 Intel|cost_t=Intel:40|afford=1|has_capacity=1|next_days=3-5|supply_after=30
 [0002.00] XSE: XSE|FACTION|faction_id=521|known=1|faction=Test Faction|faction_t=Faction_Test|faction_name=Test Name|influence=Low|influence_level=0|order_slots=1|next_slot_locked=1

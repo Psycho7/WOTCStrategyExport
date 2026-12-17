@@ -653,7 +653,9 @@
         "CONTINENT": {
           "scope": "block",
           "required": ["continent_id", "continent", "continent_t"],
-          "optional": ["hidden", "res_level", "relays", "bonus", "bonus_t", "bonus_summary", "bonus_active"]
+          "optional": ["hidden", "res_level", "relays", "bonus", "bonus_t", "bonus_summary", "bonus_active", "hidden_bonus", "hidden_bonus_t", "hidden_bonus_summary"],
+          "uiHidden": ["hidden_bonus", "hidden_bonus_t", "hidden_bonus_summary"],
+          "spoiler": ["hidden_bonus", "hidden_bonus_t", "hidden_bonus_summary"]
         },
         "REGION": {
           "scope": "block",

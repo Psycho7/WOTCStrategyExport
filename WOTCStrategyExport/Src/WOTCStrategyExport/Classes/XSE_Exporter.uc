@@ -1292,6 +1292,14 @@ function ExportContinent(XComGameState_Continent Continent)
 	else
 	{
 		S $= "|hidden=1";
+		// The bonus card is dealt at campaign start; the map does not show it yet (a spoiler).
+		Card = Continent.GetContinentBonusCard();
+		if (Card != none)
+		{
+			S $= "|hidden_bonus=" $ Esc(Card.GetDisplayName());
+			S $= "|hidden_bonus_t=" $ Card.GetMyTemplateName();
+			S $= "|hidden_bonus_summary=" $ Esc(Card.GetSummaryText());
+		}
 	}
 	Emit(S);
 }

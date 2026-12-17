@@ -149,7 +149,7 @@ War of the Chosen SDK 装好后不能直接命令行编译，需要先改三处�
 
 - **设施**：
   - 未挖掘的格子：清理费用、挖掘奖励 `loot`、`clear_hours`。需要一个早期存档。
-  - 挖掘中和建造中格子的剩余时间，以及这两种格子的 `R_STAFF kind=build` 槽位。
+  - 挖掘中格子的剩余时间和 `R_STAFF kind=build` 槽位（建造中的已对照）。
   - 升级建造中的 `R_UPGRADE status=building`。WOTC 的设施升级似乎都是立即完成，可能永远不会出现。
   - 设施格悬停时显示的状态文字，如灵能实验室的训练状态。
 - **抵抗网络**：可开始和需要影响力的隐秘行动；正在扫描联系或建中继的地区。
@@ -199,9 +199,9 @@ War of the Chosen SDK 装好后不能直接命令行编译，需要先改三处�
   - 没装 DLC_2 时不输出、也不报错（本机装了 DLC_2，测不了）。
   - 待办：遭遇次数、逃跑、剩余血量、整合 DLC 下外星设施的"强大外星人"警告都没导出。这些只存在 DLC_2 的 `XComGameState_AlienRulerManager` 里，引用它会让 mod 依赖 DLC_2 脚本包。不引用它的办法都没找到可靠的：UnrealScript 没有按名字读属性的函数（`Core\Classes\Object.uc` 里没有）；`ToString(true)` 是 native、不是 const，输出格式也不确定；统治者的战略层本体 Unit 和战术层留下的同模板 Unit 从源码里分不清；读次数要调 native 非 const 的 `GetUnitValue`。可能的路子是把这部分放进单独依赖 DLC_2 的脚本包，主包按需动态加载，没验证过。
 - **v10**：
-  - `S_PSI_NEXT`：没有对照过界面；`after_training=1` 的推算要等训练完成后打开选技能界面核对。暂停训练（`resume=1`）的情况没遇到过。灵能兵军衔到顶后训练会不会仍按升一级算。
-  - 被俘士兵：ADVENT 俘虏（不是天选者抓走的）没遇到过；被俘士兵的 `status` 文字和装备是否和被俘前一样。
-  - `facility_doom_h`、`fortress_doom_h`：没有和实际 +1 的时刻对照过；加速开始、结束时游戏会重算到点时间。
-  - `RECRUIT`：属性要招募后在兵营核对（招募界面不显示）。
+  - 已对照：`S_PSI_NEXT` 的技能、顺序和天数（训练中按 `after_training=1` 推算的和训练完成后的都对过）、`S_PSI_TRAIN`；天选者俘虏的 `captor*` 和 `rescue_action_id`；`RECRUIT` 的名单、顺序、费用和招募后的属性；`CHOSEN action_t`；`month_end_h`。
+  - `S_PSI_NEXT`：暂停训练（`resume=1`）的情况没遇到过；灵能兵军衔到顶后训练会不会仍按升一级算；同层技能的顺序（排序函数照抄界面，没遇到同层的情况）。
+  - 被俘士兵：ADVENT 俘虏（不是天选者抓走的）和 `rescue_mission_id` 没遇到过。
+  - `facility_doom_h`、`fortress_doom_h`：没有和实际 +1 的时刻对照过；加速开始、结束时游戏会重算到点时间。`accelerating=1` 没遇到过（任务过期后才有）。
 - **其他**：
   - 不在编队里的士兵（疲惫、隐秘行动、羁绊、技能）。

@@ -103,7 +103,8 @@ War of the Chosen SDK 装好后不能直接命令行编译，需要先改三处�
 | `StrategyCard.CanBeRemoved()` | 建临时游戏状态 | 不导出这一项 |
 | Highlander 的 `Unit.RealizeItemSlotsCount()` | 直接改传进来的单位的属性；军械库传的是 history 里的对象。mod 按原版源码编译，本来调不到，这里记下来，防止以后改用 Highlander 编译时误用 | 读 `GetCurrentStat(eStat_UtilityItems)` |
 | `UpdateSelectedMissionData`、`CacheSelectedMissionData` | 影子室的敌人信息在玩家打开任务界面时才生成，会掷随机数并提交游戏状态 | 只读游戏已经缓存的数据，没有缓存时输出 `status=not_cached` |
-| `Unit.HasSoldierAbility`，以及调用它的 `HasAvailablePerksToAssign`、`HasPurchasedPerkAtRank`、`MeetsAbilityPrerequisites` | native，不是 const，看不到函数体，没法确认没有副作用 | 晋升相关的判断（`perk_available`、`S_PERK`）改为查 `GetEarnedSoldierAbilities()`。注意 v8 的 `grenade_slot`、`ammo_slot`、`heavy_slot` 用的 `HasGrenadePocket` 等内部仍会调用它 |
+| `Unit.HasSoldierAbility`，以及调用它的 `HasAvailablePerksToAssign`、`HasPurchasedPerkAtRank`、`MeetsAbilityPrerequisites` | native，不是 const，看不到函数体，没法确认没有副作用 | 晋升相关的判断（`perk_available`、`S_PERK`）和灵能训练的可选技能（`S_PSI_NEXT`，原版 `UIChoosePsiAbility.GetAbilities` 用它判断是否已学）改为查 `GetEarnedSoldierAbilities()`。注意 v8 的 `grenade_slot`、`ammo_slot`、`heavy_slot` 用的 `HasGrenadePocket` 等内部仍会调用它 |
+| `AlienHQ.GetFacilityDoomHours()` | 用 `SYNC_RAND` 掷下一段外星设施化身计时 | 只读 `FacilityDoomIntervalEndTime` / `FortressDoomIntervalEndTime` |
 | `UIChosenInfo`、`UIAdventOperations` 的初始化 | 打开界面时会提交一个事件状态（触发剧情语音），黑暗事件卡片在 `bChosenActionEvent` 时也会提交 | 只读数据，不调用界面函数。另外 `AlienHQ.bHasSeenDoomMeter` 由界面自己写，mod 不写 |
 
 打开下面这些界面时 history 序号也会增加。这是游戏自己提交的游戏状态，不是本 mod 造成的，导出发生在提交之后（详见 FORMAT.md 的"触发"）：
@@ -135,6 +136,10 @@ War of the Chosen SDK 装好后不能直接命令行编译，需要先改三处�
 | 士兵属性 | 军械库的士兵面板（穿特殊护甲的、有技能加成的如掷弹兵的护甲衬垫、灵能兵各一个） | 每项"值+加成"和 `<属性>`、`_abil`、`_gear` 是否对得上 |
 | 羁绊进度 | 士兵羁绊界面的表头和列表、兵营列表的羁绊图标 | 进度条长度和 cohesion / threshold；契合度文字和 compat_label；"创造羁绊"按钮和 `ready=1` |
 | 外星统治者 | 没有战略层界面，对照玩家自己的战术层经历 | 见过、打死的统治者和 `RULER` 一致 |
+| 灵能训练（v10） | 灵能实验室里给灵能兵选技能的界面、事件列表里的灵能训练 | 列出的 3 个技能和 `S_PSI_NEXT` 一致；天数（自己算的）；进行中的训练剩余天数和 `S_PSI_TRAIN` |
+| 被俘士兵（v10） | 营救士兵的隐秘行动详情、天选者情报界面的俘虏数 | 名字、军衔和 `SOLDIER captured=1`；`rescue_action_id` 指向那个隐秘行动 |
+| 新兵池（v10） | 招募界面 | 人数、名字、费用；属性要招募后在兵营对照 |
+| 天选者行动、月末、化身（v10） | 天选者情报界面、事件列表的空投补给、地球仪 | `action_t` 和行动名对得上；`month_end_h` 和事件列表天数一致；任务过期后 `accelerating=1` |
 
 已知的近似：`FAC_BUILD` 的耗电按普通房间算（电力线圈房间里任何设施都不耗电）；建造天数按"没有指派工程师"算；`clear_hours` 按"当前已派人数，至少 1 人"算。
 
@@ -193,5 +198,10 @@ War of the Chosen SDK 装好后不能直接命令行编译，需要先改三处�
   - 第一次遇到统治者后，`SeenCharacterTemplates` 里是否真的有它：揭示敌人时游戏每次只记第一个没见过的类型，和其他新敌人一起出现时可能漏记。这时 `seen=0`，打死后仍会因 `defeated=1` 输出。
   - 没装 DLC_2 时不输出、也不报错（本机装了 DLC_2，测不了）。
   - 待办：遭遇次数、逃跑、剩余血量、整合 DLC 下外星设施的"强大外星人"警告都没导出。这些只存在 DLC_2 的 `XComGameState_AlienRulerManager` 里，引用它会让 mod 依赖 DLC_2 脚本包。不引用它的办法都没找到可靠的：UnrealScript 没有按名字读属性的函数（`Core\Classes\Object.uc` 里没有）；`ToString(true)` 是 native、不是 const，输出格式也不确定；统治者的战略层本体 Unit 和战术层留下的同模板 Unit 从源码里分不清；读次数要调 native 非 const 的 `GetUnitValue`。可能的路子是把这部分放进单独依赖 DLC_2 的脚本包，主包按需动态加载，没验证过。
+- **v10**：
+  - `S_PSI_NEXT`：没有对照过界面；`after_training=1` 的推算要等训练完成后打开选技能界面核对。暂停训练（`resume=1`）的情况没遇到过。灵能兵军衔到顶后训练会不会仍按升一级算。
+  - 被俘士兵：ADVENT 俘虏（不是天选者抓走的）没遇到过；被俘士兵的 `status` 文字和装备是否和被俘前一样。
+  - `facility_doom_h`、`fortress_doom_h`：没有和实际 +1 的时刻对照过；加速开始、结束时游戏会重算到点时间。
+  - `RECRUIT`：属性要招募后在兵营核对（招募界面不显示）。
 - **其他**：
   - 不在编队里的士兵（疲惫、隐秘行动、羁绊、技能）。

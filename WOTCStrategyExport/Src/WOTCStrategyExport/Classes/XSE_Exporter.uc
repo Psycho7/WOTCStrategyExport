@@ -13,7 +13,7 @@
 //---------------------------------------------------------------------------------------
 class XSE_Exporter extends Object;
 
-const XSE_FORMAT_VERSION = 9;
+const XSE_FORMAT_VERSION = 10;
 
 var int LineCount;
 var int Seq;
@@ -96,6 +96,7 @@ function bool DoExport(string Trigger)
 	ExportCovertActions(XComHQ);
 	ExportThreats(XComHQ);
 	ExportEvents(XComHQ);
+	ExportRecruits(XComHQ);
 
 	Emit("END|seq=" $ Seq $ "|lines=" $ (LineCount + 1));
 	return true;
@@ -1256,6 +1257,9 @@ function ExportResistance(XComGameState_HeadquartersXCom XComHQ)
 		S $= "|instant_contacts=1";
 	if (XComHQ.bFreeContact)
 		S $= "|free_contact=1";
+	// End of the month (supply drop), the supply drop entry of the event list
+	if (ResHQ != none)
+		S $= "|month_end_h=" $ Max(class'X2StrategyGameRulesetDataStructures'.static.DifferenceInHours(ResHQ.MonthIntervalEndTime, `STRATEGYRULES.GameTime), 0);
 	Emit(S);
 
 	foreach Continents(Continent)
@@ -1812,6 +1816,16 @@ function ExportAvatar(XComGameState_HeadquartersAlien AlienHQ)
 		AlienHQ.GetTimerDisplayValues(Days, Hours, Minutes, Seconds);
 		S $= "|lose_timer=" $ Days $ "d" $ Hours $ "h" $ Minutes $ "m";
 	}
+	// Set when a mission expires, cleared by the next tactical mission (StartAcceleratingDoom);
+	// all doom timers run faster meanwhile. The game tells the player in a popup.
+	if (AlienHQ.bAcceleratingDoom)
+		S $= "|accelerating=1";
+	// Spoiler: hours to the next doom pip. One timer for all alien facilities (the facility is
+	// chosen when it fires) and one for the fortress; the stored end times, read only.
+	if (AlienHQ.bGeneratingFacilityDoom)
+		S $= "|facility_doom_h=" $ Max(class'X2StrategyGameRulesetDataStructures'.static.DifferenceInHours(AlienHQ.FacilityDoomIntervalEndTime, `STRATEGYRULES.GameTime), 0);
+	if (AlienHQ.bGeneratingFortressDoom)
+		S $= "|fortress_doom_h=" $ Max(class'X2StrategyGameRulesetDataStructures'.static.DifferenceInHours(AlienHQ.FortressDoomIntervalEndTime, `STRATEGYRULES.GameTime), 0);
 
 	// Countdowns in the header of the Dark Events screen (UIAdventOperations.BuildTitlePanel)
 	if (AlienHQ.bHasSeenFacility && AlienHQ.bBuildingFacility && AlienHQ.AIMode != "Lose")
@@ -1898,6 +1912,7 @@ function ExportChosen(XComGameState_AdventChosen Chosen)
 	S $= "|extracts=" $ Chosen.GetNumExtracts();
 	S $= "|captured=" $ Chosen.GetNumSoldiersCaptured();
 	S $= "|action=" $ Esc(Chosen.GetCurrentMonthActionName());
+	S $= "|action_t=" $ (Chosen.GetCurrentMonthAction() != none ? Chosen.GetCurrentMonthAction().GetMyTemplateName() : '');
 	S $= "|hunt_stage=" $ HuntStage;    // stronghold fragments shown on the screen (3 = stronghold available)
 	if (Rival != none)
 		S $= "|rival_faction=" $ Esc(Rival.GetFactionTitle()) $ "|rival_faction_t=" $ Rival.GetMyTemplateName();
@@ -1968,6 +1983,63 @@ function ExportEvents(XComGameState_HeadquartersXCom XComHQ)
 		Action = XComGameState_CovertAction(`XCOMHISTORY.GetGameStateForObjectID(Events[i].ActionRef.ObjectID));
 		if (Action != none)
 			S $= "|action_id=" $ Action.ObjectID $ "|action_t=" $ Action.GetMyTemplateName();
+		Emit(S);
+	}
+}
+
+//---------------------------------------------------------------------------------------
+// Recruit pool (ResistanceHQ.Recruits), as UIRecruitSoldiers lists it: name, flag and the
+// supply cost (GetRecruitSupplyCost, a plain formula). Stats and combat intelligence were
+// rolled when the recruit was created; the recruit screen does not show them (spoilers).
+//---------------------------------------------------------------------------------------
+function ExportRecruits(XComGameState_HeadquartersXCom XComHQ)
+{
+	local XComGameStateHistory History;
+	local XComGameState_HeadquartersResistance ResHQ;
+	local array<XComGameState_Unit> Recruits;
+	local XComGameState_Unit Unit;
+	local X2CountryTemplate Country;
+	local StateObjectReference Ref;
+	local array<StrategyCostScalar> NoScalars;
+	local StrategyCost Cost;
+	local ArtifactCost Supplies;
+	local string S, CostText;
+
+	History = `XCOMHISTORY;
+	ResHQ = XComGameState_HeadquartersResistance(History.GetSingleGameStateObjectForClass(class'XComGameState_HeadquartersResistance', true));
+	if (ResHQ != none)
+	{
+		foreach ResHQ.Recruits(Ref)
+		{
+			Unit = XComGameState_Unit(History.GetGameStateForObjectID(Ref.ObjectID));
+			if (Unit != none)
+				Recruits.AddItem(Unit);
+		}
+		Supplies.ItemTemplateName = 'Supplies';
+		Supplies.Quantity = ResHQ.GetRecruitSupplyCost();
+		Cost.ResourceCosts.AddItem(Supplies);
+		NoScalars.Length = 0;
+		CostText = CostFields(XComHQ, Cost, NoScalars, 0);
+	}
+
+	Emit("SECTION|name=recruits|count=" $ Recruits.Length);
+	foreach Recruits(Unit)
+	{
+		Country = Unit.GetCountryTemplate();
+		S = "RECRUIT|id=" $ Unit.ObjectID;
+		S $= "|name=" $ Esc(Unit.GetName(eNameType_Full));
+		S $= "|country=" $ Esc(Country != none ? Country.DisplayName : "") $ "|country_t=" $ Unit.GetCountry();
+		S $= CostText;
+		S $= "|will=" $ int(Unit.GetMaxStat(eStat_Will));
+		S $= "|hp=" $ int(Unit.GetMaxStat(eStat_HP));
+		S $= "|aim=" $ int(Unit.GetCurrentStat(eStat_Offense));
+		S $= "|mob=" $ int(Unit.GetCurrentStat(eStat_Mobility));
+		S $= "|def=" $ int(Unit.GetCurrentStat(eStat_Defense));
+		S $= "|dodge=" $ int(Unit.GetCurrentStat(eStat_Dodge));
+		S $= "|hack=" $ int(Unit.GetCurrentStat(eStat_Hacking));
+		S $= "|psi=" $ int(Unit.GetCurrentStat(eStat_PsiOffense));
+		S $= "|comint=" $ Esc(Unit.GetCombatIntelligenceLabel());
+		S $= "|comint_t=" $ GetEnum(Enum'ECombatIntelligence', Unit.ComInt);
 		Emit(S);
 	}
 }
@@ -2061,14 +2133,17 @@ function ExportInventory(XComGameState_HeadquartersXCom XComHQ)
 //---------------------------------------------------------------------------------------
 function ExportSoldiers(XComGameState_HeadquartersXCom XComHQ)
 {
-	local array<XComGameState_Unit> Soldiers;
+	local array<XComGameState_Unit> Soldiers, Captives;
+	local array<string> CaptiveFields;
 	local XComGameState_Unit Unit;
 	local StateObjectReference BondmateRef;
 	local bool bTrainingCenter;
+	local int i;
 
 	Soldiers = XComHQ.GetSoldiers();
+	GetCaptives(Captives, CaptiveFields);
 	bTrainingCenter = XComHQ.HasFacilityByName('RecoveryCenter');
-	Emit("SECTION|name=soldiers|count=" $ Soldiers.Length);
+	Emit("SECTION|name=soldiers|count=" $ (Soldiers.Length + Captives.Length));
 
 	BondSoldierIDs.Length = 0;
 	BondMateIDs.Length = 0;
@@ -2084,9 +2159,125 @@ function ExportSoldiers(XComGameState_HeadquartersXCom XComHQ)
 	{
 		ExportSoldier(XComHQ, Unit, bTrainingCenter);
 	}
+	// Captured soldiers are not crew any more (RemoveFromCrew); after the barracks, captured=1
+	for (i = 0; i < Captives.Length; i++)
+	{
+		ExportSoldier(XComHQ, Captives[i], bTrainingCenter, CaptiveFields[i]);
+	}
 }
 
-function ExportSoldier(XComGameState_HeadquartersXCom XComHQ, XComGameState_Unit Unit, bool bTrainingCenter)
+// Soldiers held by the Chosen (each Chosen's CapturedSoldiers), by ADVENT (AlienHQ.CapturedSoldiers),
+// and ADVENT captives already taken out of that list as the reward of a visible mission
+// (GenerateCapturedSoldierReward). Fields: captor (Chosen name, empty for ADVENT), captor_t
+// (Chosen template, None for ADVENT), captor_id, and the covert action or mission whose reward
+// is this soldier.
+function GetCaptives(out array<XComGameState_Unit> Captives, out array<string> Fields)
+{
+	local XComGameStateHistory History;
+	local XComGameState_HeadquartersAlien AlienHQ;
+	local XComGameState_AdventChosen Chosen;
+	local XComGameState_MissionSite Mission;
+	local XComGameState_Reward Reward;
+	local XComGameState_Unit Unit;
+	local StateObjectReference Ref;
+
+	History = `XCOMHISTORY;
+	Captives.Length = 0;
+	Fields.Length = 0;
+	foreach History.IterateByClassType(class'XComGameState_AdventChosen', Chosen)
+	{
+		foreach Chosen.CapturedSoldiers(Ref)
+		{
+			Unit = XComGameState_Unit(History.GetGameStateForObjectID(Ref.ObjectID));
+			if (Unit == none || Captives.Find(Unit) != INDEX_NONE)
+				continue;
+			Captives.AddItem(Unit);
+			Fields.AddItem("|captured=1|captor=" $ Esc(Chosen.GetChosenName()) $ "|captor_t=" $ Chosen.GetMyTemplateName()
+				$ "|captor_id=" $ Chosen.ObjectID $ RescueFields(Unit.ObjectID));
+		}
+	}
+	AlienHQ = XComGameState_HeadquartersAlien(History.GetSingleGameStateObjectForClass(class'XComGameState_HeadquartersAlien', true));
+	if (AlienHQ != none)
+	{
+		foreach AlienHQ.CapturedSoldiers(Ref)
+		{
+			Unit = XComGameState_Unit(History.GetGameStateForObjectID(Ref.ObjectID));
+			if (Unit == none || Captives.Find(Unit) != INDEX_NONE)
+				continue;
+			Captives.AddItem(Unit);
+			Fields.AddItem("|captured=1|captor=|captor_t=None" $ RescueFields(Unit.ObjectID));
+		}
+	}
+	foreach History.IterateByClassType(class'XComGameState_MissionSite', Mission)
+	{
+		if (!Mission.Available)
+			continue;
+		foreach Mission.Rewards(Ref)
+		{
+			Reward = XComGameState_Reward(History.GetGameStateForObjectID(Ref.ObjectID));
+			if (Reward == none || Reward.GetMyTemplateName() != 'Reward_SoldierCaptured')
+				continue;
+			Unit = XComGameState_Unit(History.GetGameStateForObjectID(Reward.RewardObjectReference.ObjectID));
+			if (Unit == none || !Unit.bCaptured || !Unit.IsSoldier() || Captives.Find(Unit) != INDEX_NONE)
+				continue;
+			Captives.AddItem(Unit);
+			Fields.AddItem("|captured=1|captor=|captor_t=None" $ RescueFields(Unit.ObjectID));
+		}
+	}
+}
+
+// The covert action (one ExportCovertActions lists) and the visible mission whose reward is this unit.
+static function string RescueFields(int UnitID)
+{
+	local XComGameStateHistory History;
+	local XComGameState_CovertAction Action;
+	local XComGameState_ResistanceFaction Faction;
+	local XComGameState_MissionSite Mission;
+	local string S;
+	local int NotChecked;
+
+	History = `XCOMHISTORY;
+	foreach History.IterateByClassType(class'XComGameState_CovertAction', Action)
+	{
+		Faction = Action.GetFaction();
+		if (Faction == none || (Faction.CovertActions.Find('ObjectID', Action.ObjectID) == INDEX_NONE
+			&& Faction.GoldenPathActions.Find('ObjectID', Action.ObjectID) == INDEX_NONE))
+			continue;
+		if (!Action.bStarted && !((Action.GetMyTemplate().bGoldenPath || Faction.bSeenFactionHQReveal)
+			&& IsCovertActionDisplayed(Action, Faction, NotChecked)))
+			continue;
+		if (HasRewardUnit(Action.RewardRefs, UnitID))
+		{
+			S $= "|rescue_action_id=" $ Action.ObjectID;
+			break;
+		}
+	}
+	foreach History.IterateByClassType(class'XComGameState_MissionSite', Mission)
+	{
+		if (Mission.Available && HasRewardUnit(Mission.Rewards, UnitID))
+		{
+			S $= "|rescue_mission_id=" $ Mission.ObjectID;
+			break;
+		}
+	}
+	return S;
+}
+
+static function bool HasRewardUnit(array<StateObjectReference> RewardRefs, int UnitID)
+{
+	local XComGameState_Reward Reward;
+	local StateObjectReference Ref;
+
+	foreach RewardRefs(Ref)
+	{
+		Reward = XComGameState_Reward(`XCOMHISTORY.GetGameStateForObjectID(Ref.ObjectID));
+		if (Reward != none && Reward.RewardObjectReference.ObjectID == UnitID)
+			return true;
+	}
+	return false;
+}
+
+function ExportSoldier(XComGameState_HeadquartersXCom XComHQ, XComGameState_Unit Unit, bool bTrainingCenter, optional string CaptiveFields)
 {
 	local X2SoldierClassTemplate ClassTemplate;
 	local array<XComGameState_Item> UtilityItems;
@@ -2155,12 +2346,14 @@ function ExportSoldier(XComGameState_HeadquartersXCom XComHQ, XComGameState_Unit
 		S $= "|can_rank_up=1";
 	if (HasPerksToAssign(Unit, Earned))
 		S $= "|perk_available=1";
+	S $= CaptiveFields;
 	Emit(S);
 
 	ExportSoldierBonds(Unit);
 	ExportSoldierCohesion(Unit);
 	ExportSoldierAbilities(Unit, Earned);
 	ExportSoldierPerks(XComHQ, Unit, Earned, bTrainingCenter);
+	ExportPsiTraining(XComHQ, Unit, Earned);
 	ExportSoldierTraits(Unit);
 	ExportSoldierItems(XComHQ, Unit);
 }
@@ -2303,6 +2496,113 @@ function ExportSoldierPerks(XComGameState_HeadquartersXCom XComHQ, XComGameState
 				S $= "|prereq=" $ Prereqs $ "|prereq_t=" $ PrereqsT;
 			Emit(S);
 		}
+	}
+}
+
+// Psi Lab training. S_PSI_TRAIN: the soldier's training project (also a rookie becoming a Psi
+// Operative). S_PSI_NEXT: the abilities UIChoosePsiAbility.GetAbilities offers next, the first
+// MaxAbilitiesDisplayed (3) not-learned entries of the order rolled at squaddie (PsiAbilities),
+// a missing prerequisite offered instead; while a project runs, as if its ability were learned
+// (after_training=1). "Learned" is a lookup in the earned abilities instead of the native
+// HasSoldierAbility. S_PSI_HIDDEN (spoiler): the rest of the order (not learned, not offered),
+// which no screen shows.
+// Hours: UIChoosePsiAbility.GetAbilityOrderDays for a new project.
+function ExportPsiTraining(XComGameState_HeadquartersXCom XComHQ, XComGameState_Unit Unit, array<SoldierClassAbilityType> Earned)
+{
+	local XComGameState_HeadquartersProjectPsiTraining Proj;
+	local X2AbilityTemplateManager AbilityMgr;
+	local X2AbilityTemplate Template;
+	local SCATProgression Prog;
+	local SoldierClassAbilityType Ability;
+	local array<name> Known, Offered;
+	local name AbilityName, Prereq;
+	local string S;
+	local int i, Pos, Rank, Rate, Hours;
+	local bool bAfter, bAdd;
+
+	Proj = XComHQ.GetPsiTrainingProject(Unit.GetReference());
+	AbilityMgr = class'X2AbilityTemplateManager'.static.GetAbilityTemplateManager();
+	if (Proj != none)
+	{
+		AbilityName = '';
+		if (Proj.iAbilityRank >= 0 && Proj.iAbilityRank < Unit.AbilityTree.Length
+			&& Proj.iAbilityBranch >= 0 && Proj.iAbilityBranch < Unit.AbilityTree[Proj.iAbilityRank].Abilities.Length)
+			AbilityName = Unit.AbilityTree[Proj.iAbilityRank].Abilities[Proj.iAbilityBranch].AbilityName;
+		Template = AbilityName != '' ? AbilityMgr.FindAbilityTemplate(AbilityName) : none;
+		S = "S_PSI_TRAIN|id=" $ Unit.ObjectID;
+		S $= "|abil=" $ Esc(Template != none ? Template.LocFriendlyName : "") $ "|abil_t=" $ AbilityName;
+		if (AbilityName != '')
+			S $= "|rank_n=" $ (Proj.iAbilityRank + 1) $ "|branch=" $ Proj.iAbilityBranch;
+		S $= ProjectTimeFields(Proj);
+		Emit(S);
+	}
+	if (Unit.GetSoldierClassTemplateName() != 'PsiOperative')
+		return;
+
+	foreach Earned(Ability)
+		Known.AddItem(Ability.AbilityName);
+	Rank = Unit.GetRank();
+	// A force-paused project is the only choice the screen offers (to resume)
+	if (Proj != none && Proj.bForcePaused)
+	{
+		if (AbilityName != '')
+		{
+			S = "S_PSI_NEXT|id=" $ Unit.ObjectID $ "|pos=1";
+			S $= "|abil=" $ Esc(Template != none ? Template.LocFriendlyName : "") $ "|abil_t=" $ AbilityName;
+			S $= "|rank_n=" $ (Proj.iAbilityRank + 1) $ "|branch=" $ Proj.iAbilityBranch $ "|resume=1";
+			S $= HoursFields(Proj.GetProjectedNumHoursRemaining(), false);
+			Emit(S);
+		}
+		return;
+	}
+	if (Proj != none && AbilityName != '')
+	{
+		bAfter = true;
+		Known.AddItem(AbilityName);
+		Rank = Min(Rank + 1, `GET_MAX_RANK);   // every training ends with a rank-up
+	}
+
+	Rate = XComHQ.PsiTrainingRate / XComHQ.XComHeadquarters_DefaultPsiTrainingWorkPerHour;
+	if (Rate < 1)
+		Rate = 1;
+	Pos = 0;
+	for (i = 0; i < Unit.PsiAbilities.Length; i++)
+	{
+		Prog = Unit.PsiAbilities[i];
+		if (Prog.iRank < 0 || Prog.iRank >= Unit.AbilityTree.Length || Prog.iBranch < 0
+			|| Prog.iBranch >= Unit.AbilityTree[Prog.iRank].Abilities.Length)
+			continue;
+		AbilityName = Unit.AbilityTree[Prog.iRank].Abilities[Prog.iBranch].AbilityName;
+		if (AbilityName == '' || Known.Find(AbilityName) != INDEX_NONE || Offered.Find(AbilityName) != INDEX_NONE)
+			continue;
+		Template = AbilityMgr.FindAbilityTemplate(AbilityName);
+		if (Template == none)
+			continue;
+		bAdd = true;
+		// Past the three on screen the rest is listed in its own order, without substitutes
+		foreach Template.PrerequisiteAbilities(Prereq)
+		{
+			if (Pos < 3 && Known.Find(Prereq) == INDEX_NONE)
+			{
+				AbilityName = Prereq;
+				Template = AbilityMgr.FindAbilityTemplate(Prereq);
+				Prog = Unit.GetSCATProgressionForAbility(Prereq);
+				bAdd = Offered.Find(Prereq) == INDEX_NONE;
+				break;
+			}
+		}
+		if (!bAdd)
+			continue;
+		Offered.AddItem(AbilityName);
+		Pos++;
+		Hours = (XComHQ.GetPsiTrainingDays() + Round(XComHQ.GetPsiTrainingScalar() * float(Max(Prog.iRank - Rank, 0)))) * (24 / Rate);
+		S = (Pos <= 3 ? "S_PSI_NEXT" : "S_PSI_HIDDEN") $ "|id=" $ Unit.ObjectID $ "|pos=" $ Pos;
+		S $= "|abil=" $ Esc(Template != none ? Template.LocFriendlyName : "") $ "|abil_t=" $ AbilityName;
+		S $= "|rank_n=" $ (Prog.iRank + 1) $ "|branch=" $ Prog.iBranch;
+		S $= HoursFields(Hours, false);
+		if (bAfter)
+			S $= "|after_training=1";
+		Emit(S);
 	}
 }
 

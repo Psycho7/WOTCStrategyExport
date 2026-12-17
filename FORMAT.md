@@ -111,7 +111,7 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 | `S_TRAIT_PENDING` | 整条是剧透：任务中满足了条件、还没获得的特质，任务后获得负面特质时先从这些里抽。id（士兵）、trait、trait_t、desc、`positive=1` |
 | `S_PERK` | 晋升树里还没学的技能，晋升界面或训练中心能看到的格子：id（士兵）、rank_n（这一格的军衔，同 `SOLDIER` 的 rank_n，1 = 列兵）、branch（第几行，从 0 开始）、abil、abil_t、ap_cost（英雄晋升界面和训练中心的价格）、can_buy（军衔已到、个人加共享 AP 够、前置技能已学；普通兵种没有训练中心、或兵种进不了训练中心时，只有本级免费的 branch 0、1 算能选）；前置技能没学全时另有 prereq、prereq_t（缺的前置技能，逗号分隔）。ap_cost 界面不显示：普通兵种只在训练中心看得到价格。是否已学按 `S_ABIL`（已获得的技能）判断；原版用 native 的 `HasSoldierAbility`，还会算上装备等给的同名技能，两者可能不同。can_buy 不管士兵是否在隐秘行动中（训练中心里这时选不了）。灵能兵不输出 |
 | `S_PERK_HIDDEN` | 整条是剧透：晋升树里界面上看不到的未学技能：军衔还没到的格子（界面显示"???"），以及普通兵种没有训练中心、或兵种进不了训练中心时 branch 2 起的格子。字段同 `S_PERK` |
-| `S_ITEM` | 已装备物品：id（士兵）、slot、item、item_t（外观用的副手物品 `item` 为空）；能装配件的武器另有 upg_slots（配件槽总数）、upg_used（已装配件数，可能大于 upg_slots，多出的在界面上是锁住的）；装了配件的另有 upgrades、upgrades_t |
+| `S_ITEM` | 已装备物品：id（士兵）、slot、item、item_t（外观用的副手物品 `item` 为空）；能装配件的武器另有 upg_slots（配件槽总数）、upg_used（已装配件数，可能大于 upg_slots，多出的在界面上是锁住的）；装了配件的另有 upgrades、upgrades_t。界面不显示的物品也会输出，例如人人自带的骇客终端（`XPad`，在通用物品格）、外星猎人战斧附带的飞斧（`slot=eInvSlot_TertiaryWeapon`）：军械库里看不到它们，XPad 也不占通用物品格（不计入 util_used） |
 | `STAFF` | 工程师或科学家：id、name、type、char_t、skill、status（`available` / `busy`，和员工槽下拉列表的判断相同）+ status_text（界面上的文字）、location 和 slot_t（分配了员工槽时才有）、room_id（对应 `ROOM`，能找到房间时才有），沈和泰根标 `head=1`（他们不在人员列表里，也不能指派，忽略其 status），`injured=1` |
 | `MISSION` | 只导出地球仪上可见的任务（`Available`）：id、source、source_t、mission、mission_t、op、region、region_t、difficulty（文字）、reward、can_launch（任务界面上能点"执行任务"：没有被锁定，也满足任务来源和情境的出击条件）；任务界面显示"任务已锁定"时另有 `locked=1`；会过期的另有 expires_h，有不能出击的原因时另有 launch_block，有军衔限制时另有 rank_limit，限定人数时另有 max_soldiers；squad_max（出击人数上限。界面不显示：进编队界面才看得到，编队界面最多画 6 个格子；任务来源隐藏情境时，减员情境也会反映在这里） |
 | `M_REWARD` | id（任务）、reward、reward_t |

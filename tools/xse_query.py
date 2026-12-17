@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import codecs
+import difflib
 import json
 import os
 import re
@@ -348,6 +349,28 @@ def get_text(sections, full=False, log_path=None, full_hint="--full", visibility
     return "\n".join(out + _footer(marks)) + "\n"
 
 
+def _find_soldiers(groups, key, out):
+    """By id, then whole name or nickname, then part of one (any case), then the closest spellings."""
+    def names(m):
+        return [n for n in (m.value("name"), m.value("nick")) if n]
+    k = key.casefold()
+    for match in (lambda m: m.get("id") == key,
+                  lambda m: key in names(m),
+                  lambda m: any(k in n.casefold() for n in names(m))):
+        chosen = [g for g in groups if key and match(g[0])]  # an empty key would match everyone
+        if chosen:
+            return chosen
+    words = {}  # each name, nickname and word of one -> the soldiers who have it
+    for g in groups:
+        for n in names(g[0]):
+            for w in {n, *n.split()}:
+                words.setdefault(w.casefold(), []).append(g)
+    close = difflib.get_close_matches(k, words, n=3, cutoff=0.6) if key else []
+    chosen = list({id(g[0]): g for w in close for g in words[w]}.values())
+    out.append(f"# no soldier with id or name '{key}'" + ("; the closest names:" if chosen else ""))
+    return chosen
+
+
 def soldier_text(who, log_path=None, visibility="player") -> str:
     _, ex, out = _latest(log_path)
     if "soldiers" not in ex.sections:
@@ -362,11 +385,7 @@ def soldier_text(who, log_path=None, visibility="player") -> str:
         if not chosen:
             out.append("# no soldier has in_squad=1")
     else:
-        chosen = [(m, k) for m, k in groups if key and m.get("id") == key]
-        if not chosen and key:  # an empty key would match every soldier without a nickname
-            chosen = [(m, k) for m, k in groups if key in (m.value("name"), m.value("nick"))]
-        if not chosen:
-            out.append(f"# no soldier with id or name '{key}'")
+        chosen = _find_soldiers(groups, key, out)
     marks = ({}, {})
     shown = [_show(ex, r, visibility, out, marks) for m, k in chosen for r in [m] + merge_abilities(m, k)]
     if chosen and not any(shown):
@@ -390,7 +409,7 @@ def main(argv=None) -> int:
     g.add_argument("sections", nargs="+", help="section names, or 'all'")
     g.add_argument("--full", action="store_true", help="do not omit long text, base items, completed research")
     s = sub.add_parser("soldier", parents=[vis], help="one soldier, or 'squad'")
-    s.add_argument("who", help="soldier id, name or nickname, or 'squad'")
+    s.add_argument("who", help="soldier id, name or nickname (or part of one), or 'squad'")
     a = p.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")

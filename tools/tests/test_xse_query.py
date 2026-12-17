@@ -240,10 +240,18 @@ class SoldierTest(TempLogs):
         by_id = xq.soldier_text("2", log_path=path).splitlines()
         self.assertEqual([l.split("|", 1)[0] for l in by_id[1:]], ["SOLDIER", "S_ITEM", "S_BOND"])
         self.assertEqual(xq.soldier_text("一", log_path=path), xq.soldier_text("1", log_path=path))
-        self.assertIn("# no soldier with id or name 'zed'", xq.soldier_text("zed", log_path=path))
+        self.assertIn("# no soldier with id or name 'zed'\n", xq.soldier_text("zed", log_path=path))
         empty = xq.soldier_text(" ", log_path=path)
         self.assertIn("# no soldier with id or name ''", empty)
         self.assertNotIn("SOLDIER|", empty)
+
+    def test_part_of_name_and_close_spelling(self):
+        path = self.launch(*export())
+        self.assertEqual(xq.soldier_text("aN", log_path=path), xq.soldier_text("1", log_path=path))
+        close = xq.soldier_text("Bobb", log_path=path).splitlines()
+        self.assertEqual(close[1], "# no soldier with id or name 'Bobb'; the closest names:")
+        self.assertTrue(close[2].startswith("SOLDIER|id=2|"))
+        self.assertNotIn("SOLDIER|id=1|", "\n".join(close))
 
     def test_squad(self):
         out = xq.soldier_text("squad", log_path=self.launch(*export()))

@@ -74,7 +74,8 @@ def get(
 
 @mcp.tool(structured_output=False, annotations=READ_ONLY)
 def soldier(
-    who: Annotated[str, Field(description="Soldier id, name or nickname, or 'squad' for every soldier "
+    who: Annotated[str, Field(description="Soldier id, name or nickname (or part of one; close spellings "
+                                          "are tried last), or 'squad' for every soldier "
                                           "with in_squad=1")],
     visibility: Visibility = "player",
 ) -> str:

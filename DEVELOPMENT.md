@@ -101,6 +101,7 @@ War of the Chosen SDK 装好后不能直接命令行编译，需要先改三处�
 | `Item.GetMyWeaponUpgradeTemplates()` | 把查到的配件模板缓存在物品对象上（`m_arrWeaponUpgradeTemplates`） | 用 `GetMyWeaponUpgradeTemplateNames()` 取名字，自己用 `FindItemTemplate` 查模板 |
 | `CovertAction.CanActionBeDisplayed()` | 对主线和"需要可用"类行动会调用奖励模板的 `IsRewardAvailableFn`；工程师、科学家奖励的这个函数在人员多时会 `Roll()` | 自己重写这个判断，只调用 7 个已确认只读的原版检查；mod 加的奖励检查跳过并标 `availability_unchecked=1` |
 | `StrategyCard.CanBeRemoved()` | 建临时游戏状态 | 不导出这一项 |
+| Highlander 的 `Unit.RealizeItemSlotsCount()` | 直接改传进来的单位的属性；军械库传的是 history 里的对象。mod 按原版源码编译，本来调不到，这里记下来，防止以后改用 Highlander 编译时误用 | 读 `GetCurrentStat(eStat_UtilityItems)` |
 | `UpdateSelectedMissionData`、`CacheSelectedMissionData` | 影子室的敌人信息在玩家打开任务界面时才生成，会掷随机数并提交游戏状态 | 只读游戏已经缓存的数据，没有缓存时输出 `status=not_cached` |
 | `UIChosenInfo`、`UIAdventOperations` 的初始化 | 打开界面时会提交一个事件状态（触发剧情语音），黑暗事件卡片在 `bChosenActionEvent` 时也会提交 | 只读数据，不调用界面函数。另外 `AlienHQ.bHasSeenDoomMeter` 由界面自己写，mod 不写 |
 
@@ -126,6 +127,8 @@ War of the Chosen SDK 装好后不能直接命令行编译，需要先改三处�
 | 设施 | "建造设施"模式下的设施格、未挖掘格子的悬停提示、设施列表、员工面板、升级列表 | 每个格子的 state；挖掘奖励 `loot`（自己数的）；剩余天数和建造天数 |
 | 抵抗网络 | 地球仪地区标签、联系和中继弹窗、大陆加成提示、抵抗命令界面、隐秘行动列表和详情 | 联系费用和天数（自己算的）；地区收入；隐秘行动的风险等级、状态，以及哪些行动出现在列表里（列表过滤是自己重写的） |
 | 威胁 | 地图顶部化身进度条和设施图标、黑暗事件界面两页、每个天选者的情报界面 | 化身进度格数；倒计时周数（自己算的）；天选者优缺点哪些显示、哪些是"未知" |
+
+| 装备和特质 | 军械库的装备界面、武器改装界面、神经芯片植入界面、技能列表切换到特质、游击战术学院 | 通用物品格数和已用格数；配件槽"剩余/总数"；特质列表；学院每项的费用和能不能买 |
 
 已知的近似：`FAC_BUILD` 的耗电按普通房间算（电力线圈房间里任何设施都不耗电）；建造天数按"没有指派工程师"算；`clear_hours` 按"当前已派人数，至少 1 人"算。
 
@@ -161,5 +164,11 @@ War of the Chosen SDK 装好后不能直接命令行编译，需要先改三处�
   - 晋升界面上弹出确认框时的同一条路径。
   - 影子室资料库（`UIShadowChamberArchives`）：应该没有输出。
 - **脚本**："文档"被 OneDrive 重定向时，各脚本的默认日志路径（用 `GetFolderPath('MyDocuments')`）。
+- **装备和特质**（v8）：
+  - 刚换过护甲、还没打开过军械库的士兵：`util_slots` 是否已经更新。Highlander 的装备界面每次打开前都会重算格数，导出读的是存着的值。
+  - 死神学了战术装具（`TacticalRigging`）后是否显示 1 格。
+  - `S_TRAIT pending=1`：存档里有没有士兵带着还没获得的特质。
+  - 原版不会出现、但代码已写的：`ammo_slot=1`、`positive=1`、加了 `bExtraWeaponUpgrade` 的配件槽（只有从原版存档转过来的战役可能有）。
+- **任务**：买过"额外士兵"情报选项并打完那个任务后，其他任务的 `squad_max` 会不会多 1（取决于 `ExtraSoldier_Intel` 标签什么时候清掉）。
 - **其他**：
   - 不在编队里的士兵（疲惫、隐秘行动、羁绊、技能）。

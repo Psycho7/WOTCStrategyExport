@@ -9,7 +9,7 @@
   Layout under ArchiveDir:
     <campaign>-<sha1>/<date>_h<history>_l<load>_<hash>.txt   exports with a CAMPAIGN line (v7)
     <campaign>-<sha1>/latest.txt          copy of the campaign's most recent export
-    unknown-campaign/                     v7 exports whose CAMPAIGN line has an empty campaign
+    unknown-campaign/                     v7+ exports whose CAMPAIGN line has an empty campaign
     legacy/<date>_h<history>_<hash>.txt   exports without a CAMPAIGN line (format v1 to v6)
     latest.txt                            copy of the most recent export
     phase.txt                             "phase=<p>" from the newest PHASE line, or

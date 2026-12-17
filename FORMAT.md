@@ -249,12 +249,21 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 
 ## 读取导出
 
+两个读取脚本的输出相同，测试里逐字节对照。`xse_query.py` 只用 Python 3.9+ 标准库，没有 pwsh 的环境也能用。
+
 ```
+python tools/xse_query.py read                        # 最新一次导出，已解码
+python tools/xse_query.py read --all                  # 这个日志里的全部导出
+python tools/xse_query.py read --log-path <文件>      # 读别的日志，如某个 Launch-backup-*.log
+python tools/xse_query.py read --raw                  # 不解码 \uXXXX
+
 pwsh -File tools\Read-XseExport.ps1                   # 最新一次导出，已解码
 pwsh -File tools\Read-XseExport.ps1 -All              # 这个日志里的全部导出
 pwsh -File tools\Read-XseExport.ps1 -LogPath <文件>   # 读别的日志，如某个 Launch-backup-*.log
 pwsh -File tools\Read-XseExport.ps1 -Raw              # 不解码 \uXXXX
 ```
+
+`xse_query.py` 默认读 `Launch.log` 的位置：设了环境变量 `XSE_LOG_DIR` 时是这个目录下的 `Launch.log`；否则（Windows）是"文档"文件夹下的 `my games\XCOM2 War of the Chosen\XComGame\Logs\Launch.log`，"文档"被 OneDrive 重定向时也能找到。其他系统上必须设 `XSE_LOG_DIR` 或用 `--log-path`。`--log-path` 也可以是日志目录。
 
 游戏启动时会把上一次的 `Launch.log` 改名成 `Launch-backup-<时间>.log`，所以重启游戏后、触发第一次导出之前，`Launch.log` 里没有导出。读的是 `Launch.log`（默认如此）而其中没有完整的导出时，脚本改读同一目录下文件名最新、且有完整导出的 `Launch-backup-*.log`，并在导出前先输出一行：
 
@@ -263,6 +272,61 @@ pwsh -File tools\Read-XseExport.ps1 -Raw              # 不解码 \uXXXX
 ```
 
 这一行说明读到的是上一次游戏进程的导出，不一定是玩家现在的状态。`-LogPath` 指向备份日志时只读那一个文件。都没有导出时输出一行错误，退出码为 1。
+
+## 查询工具
+
+`xse_query.py` 还有三个命令，只看最新的一份完整导出，按需要返回其中一部分。`xse_mcp.py` 把这三个命令做成本地 MCP 服务器的三个工具，返回的文本完全相同。找日志和退回备份日志的规则同上一节。
+
+```
+python tools/xse_query.py status                      # 最新导出是哪一份，之后日志里又记了什么
+python tools/xse_query.py get <段名>... [--full]       # 按段取；段名见"段和计数"，all = 全部
+python tools/xse_query.py soldier <id|名字|绰号|squad> # 一个士兵（或小队里的每个士兵）合在一起
+uv run tools/xse_mcp.py                               # MCP 服务器（stdio），uv 第一次运行时自动安装依赖
+```
+
+### status
+
+```
+source=Launch.log old_process=0
+export: v=7 seq=53 load=3 load_kind=from_tactical date=2035-08-12T05:11 screen=UIFacilityGrid trigger=avenger_focus rewind=0 history=107589
+campaign=2026.12.08-19.26.09
+after_export: none
+# nothing was logged after this export; this does not mean the game state is unchanged
+```
+
+- `old_process=1`：读的是备份日志，这时第一行是上一节的 `#` 说明行。
+- `export`：最新导出的 `BEGIN` 字段，`campaign` 取自 `CAMPAIGN`。
+- `after_export`：这份导出之后，日志里最后一条 `SKIP` 或 `PHASE`，已解码。读备份日志时，当前 `Launch.log` 里的记录更晚，优先取它的。下一行 `#` 是说明：`PHASE` 表示已经进了战术层，导出已经过时；`not_on_trigger_screen` 表示玩家停在不导出的界面上，可能改了东西；`unchanged` 表示那一刻 history 序号没变。
+- `after_export: none` 不等于状态没变：比如从复仇者号主界面进军械库改装备，主界面只是失去焦点，军械库也不在触发表里，日志里什么都不会写。
+- 最后一份导出写到一半（有 `BEGIN` 没有 `END`）时，另有一行 `#` 说明，过一会儿再读。
+
+### get 和 soldier 的输出
+
+- 第一行是 `# export v=… seq=… load=… date=… screen=… trigger=…`，说明这份切片出自哪一份导出，没有的字段不写。读备份日志时，前面还有上一节的 `#` 说明行。
+- 每段先输出它的 `SECTION` 行，再输出记录。记录保持导出里的顺序，子记录紧跟在所属的主记录后面。哪些是子记录，由 `XseExportSpec.json` 的 `refs` 推出：不计入 count、而且指向本段一种计入 count 的记录（如 `S_ITEM.id` → `SOLDIER.id`，`R_STAFF.room_id` → `ROOM.room_id`）。找不到所属主记录的子记录留在原处。
+- 士兵的技能合成一行 `S_ABILS|id=<士兵>|abil=<显示名,…>|abil_t=<模板名,…>`，两个列表顺序一致，放在这个士兵的 `SOLDIER` 之后。显示名里的英文逗号写成 `,`。这一行是查询工具生成的，导出里没有。
+- 字段值已解码，只有三种字符保留转义，以免一条记录被拆开：`\` 写成 `\\`，`|` 写成 `|`，换行和其他控制字符写成 `\n` 或 `\uXXXX`。`read` 命令不受影响，仍和 `Read-XseExport.ps1` 一样全部解码。
+- 默认省略：`summary`、`desc` 字段，`infinite=1` 的 `INV`，`R_DONE`。省略了东西时，末尾有一行 `# omitted: summary×20, R_DONE×35 (--full to include)`。命令行用 `--full` 取回，MCP 工具用 `full=true`。
+- 返回的记录里出现了界面不显示的字段时，末尾有一行 `# not shown in the game UI …`，列出这些字段（`记录.字段`）。哪些字段算界面不显示，由 `XseExportSpec.json` 里各记录的 `uiHidden` 决定，和本文标"界面不显示"的字段一致；只表示可能和界面不同，具体差别看本文。
+- 结果为空时有说明，不返回空文本：段名写错时列出全部段名；导出里没有这一段时说明；段里没有记录时说明（`SECTION` 行的 `status` 照常输出）；`soldier` 找不到人时说明。
+- `soldier squad` 返回 `in_squad=1` 的士兵。最上层不是编队界面（`screen` 不是 `UISquadSelect`）时，另有一行 `#` 说明：这时 `in_squad=1` 表示上一次出击的小队里还能出任务的人，见"SOLDIER 的 in_squad"。
+- 导出的格式版本在 `XseExportSpec.json` 里没有时，按最新版本的规则处理，并在第一行之后加一行 `# note`。
+
+### 注册 MCP 服务器
+
+需要 [uv](https://docs.astral.sh/uv/)。`xse_mcp.py` 开头按 PEP 723 写明了依赖（MCP 官方 Python SDK 2.x，Python 3.11+），`uv run` 会自动准备环境。日志位置同上，可以用 `env` 设 `XSE_LOG_DIR`。
+
+Claude Code：
+
+```
+claude mcp add --scope user xse -- uv run <仓库目录>\tools\xse_mcp.py
+```
+
+Claude 桌面应用：在 `claude_desktop_config.json` 的 `mcpServers` 里加一项，写完要完全退出再重启：
+
+```json
+"xse": { "command": "uv", "args": ["run", "<仓库目录>\\tools\\xse_mcp.py"] }
+```
 
 ## 只读保证
 

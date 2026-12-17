@@ -1,0 +1,299 @@
+"""Tests for tools/xse_query.py. Standard library only:
+
+    python -m unittest discover -s tools/tests -p "test_*.py"
+
+Logs are written to a temporary folder. The consistency test also runs Read-XseExport.ps1 and is
+skipped when pwsh is not installed.
+"""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+TOOLS = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(TOOLS))
+
+import xse_query as xq  # noqa: E402
+
+BEGIN = ("BEGIN|v=7|seq={seq}|trigger=avenger_open|date=2035-03-01T07:00|history=100|realtime=3|load=1"
+         "|load_kind=save|rewind=0|campaign_changed=0|screen={screen}")
+CAMPAIGN = "CAMPAIGN|campaign=2026.12.08-19.26.09|difficulty=\\u8001\\u5175"
+
+
+def export(seq=1, screen="UIFacilityGrid"):
+    body = [
+        BEGIN.format(seq=seq, screen=screen),
+        CAMPAIGN,
+        "ENCTEST|raw=x|esc=x",
+        "SECTION|name=resources|count=1",
+        "RESOURCES|supplies=100|intel=5",
+        "SECTION|name=inventory|count=2",
+        "INV|item=\\u5251|item_t=Sword_CV|qty=inf|infinite=1",
+        "INV|item=\\u624B\\u96F7|item_t=FragGrenade|qty=3",
+        "SECTION|name=soldiers|count=2",
+        "S_ITEM|id=2|slot=eInvSlot_Armor|item=a|item_t=KevlarArmor",  # before its soldier
+        "SOLDIER|id=1|name=Ann|nick=\\u4E00|in_squad=1",
+        "S_ABIL|id=1|abil=Foo, Bar|abil_t=FooBar",
+        "S_ITEM|id=1|slot=eInvSlot_Utility|item=b|item_t=Medikit",
+        "S_ABIL|id=1|abil=\\u65A9\\u6740|abil_t=SwordSlice",
+        "SOLDIER|id=2|name=Bob|nick=|in_squad=0",
+        "S_BOND|id=2|mate_id=1|mate=Ann|level=1",
+        "SECTION|name=research|count=2",
+        "RESEARCH|science=10|shadow_chamber=0",
+        "R_AVAIL|list=labs|tech=T|tech_t=T1|summary=long \\u007C text\\nline2",
+        "R_DONE|tech=D|tech_t=D1",
+        "SECTION|name=proving_ground|count=0|status=no_facility",
+        "PG|rate=1|discount_pct=0",
+    ]
+    body.append(f"END|seq={seq}|lines={len(body) + 1}")
+    return body
+
+
+def log_text(*bodies):
+    lines = ["Log: Log file open, 12/17/26 11:00:00", "Init: synthetic"]
+    lines += [f"[0006.{i:02d}] XSE: XSE|{b}" for i, b in enumerate(bodies)]
+    return "\r\n".join(lines) + "\r\n"
+
+
+class TempLogs(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp(prefix="xse_query_test_"))
+        self.addCleanup(shutil.rmtree, self.dir, True)
+
+    def write(self, name, *bodies, mtime=None):
+        p = self.dir / name
+        p.write_bytes(log_text(*bodies).encode("utf-8"))
+        if mtime is not None:
+            os.utime(p, (mtime, mtime))
+        return p
+
+    def launch(self, *bodies):
+        return str(self.write("Launch.log", *bodies))
+
+
+class DecodeTest(unittest.TestCase):
+    def test_escapes(self):
+        self.assertEqual(xq.decode("a\\u4E00b"), "a一b")
+        self.assertEqual(xq.decode("x\\ny"), "x\ny")
+        self.assertEqual(xq.decode("x\\\\u4E00"), "x\\u4E00")
+        self.assertEqual(xq.decode("\\u007C\\u003D"), "|=")
+        self.assertEqual(xq.decode("\\uZZZZ"), "\\uZZZZ")
+        self.assertEqual(xq.decode("end\\u12"), "end\\u12")
+
+    def test_surrogate_pair(self):
+        self.assertEqual(xq.decode("\\uD83D\\uDE00"), "\U0001F600")
+
+    def test_query_value_stays_on_one_line(self):
+        self.assertEqual(xq.query_value("a\\u007Cb\\nc\\\\d\\u4E00"), "a\\u007Cb\\nc\\\\d一")
+
+
+class ReadTest(TempLogs):
+    def test_latest_and_all(self):
+        path = self.launch(*export(1), *export(2))
+        latest = xq.read_text(log_path=path).splitlines()
+        self.assertTrue(latest[0].startswith("BEGIN|v=7|seq=2"))
+        self.assertEqual(latest[1], "CAMPAIGN|campaign=2026.12.08-19.26.09|difficulty=老兵")
+        self.assertEqual(latest[-1], "")
+        everything = xq.read_text(all_exports=True, log_path=path).splitlines()
+        self.assertEqual(sum(1 for l in everything if l.startswith("BEGIN|")), 2)
+
+    def test_raw(self):
+        out = xq.read_text(raw=True, log_path=self.launch(*export()))
+        self.assertIn("difficulty=\\u8001\\u5175", out)
+
+    def test_incomplete_block_is_ignored(self):
+        path = self.launch(*export(1), *export(2)[:5])
+        self.assertTrue(xq.read_text(log_path=path).startswith("BEGIN|v=7|seq=1"))
+
+    def test_log_folder_as_path(self):
+        self.launch(*export(3))
+        self.assertTrue(xq.read_text(log_path=str(self.dir)).startswith("BEGIN|v=7|seq=3"))
+
+    def test_backup_fallback(self):
+        now = time.time()
+        self.write("Launch-backup-2026.12.15-10.00.00.log", *export(1), mtime=now - 100)
+        self.write("Launch-backup-2026.12.16-10.00.00.log", *export(7), mtime=now - 50)
+        self.write("Launch-backup-2026.12.17-10.00.00.log", "SKIP|trigger=x|reason=not_in_strategy")
+        path = self.launch("PHASE|phase=tactical|seq=1|campaign=c|date=d")
+        lines = xq.read_text(log_path=path).splitlines()
+        self.assertTrue(lines[0].startswith("# Launch.log has no complete export. Reading an earlier "
+                                            "game process's log: Launch-backup-2026.12.16-10.00.00.log"))
+        self.assertEqual(lines[1], "")
+        self.assertTrue(lines[2].startswith("BEGIN|v=7|seq=7"))
+
+    def test_no_backup_fallback_for_other_files(self):
+        self.write("Launch-backup-2026.12.16-10.00.00.log", *export(7))
+        other = self.write("other.log", "SKIP|trigger=x|reason=not_in_strategy")
+        with self.assertRaises(xq.XseError):
+            xq.read_text(log_path=str(other))
+
+    def test_missing(self):
+        with self.assertRaisesRegex(xq.XseError, "does not exist"):
+            xq.read_text(log_path=str(self.dir / "Launch.log"))
+
+
+class StatusTest(TempLogs):
+    def test_nothing_after(self):
+        out = xq.status_text(self.launch(*export(4)))
+        self.assertIn("source=Launch.log old_process=0", out)
+        self.assertIn("export: v=7 seq=4 load=1 load_kind=save", out)
+        self.assertIn("campaign=2026.12.08-19.26.09", out)
+        self.assertIn("after_export: none", out)
+        self.assertIn("does not mean the game state is unchanged", out)
+
+    def test_last_line_after_export(self):
+        path = self.launch("SKIP|trigger=a|reason=unchanged|load=1|history=1", *export(4),
+                           "SKIP|trigger=avenger_focus|reason=unchanged|load=1|history=100",
+                           "SKIP|trigger=geoscape_focus|reason=not_on_trigger_screen|screen=UIAlert")
+        out = xq.status_text(path)
+        self.assertIn("after_export: SKIP|trigger=geoscape_focus|reason=not_on_trigger_screen|screen=UIAlert", out)
+        self.assertIn("things may have changed", out)
+
+    def test_phase(self):
+        out = xq.status_text(self.launch(*export(4), "PHASE|phase=tactical|seq=5|campaign=c|date=d"))
+        self.assertIn("after_export: PHASE|phase=tactical", out)
+        self.assertIn("out of date", out)
+
+    def test_backup_uses_current_log_lines(self):
+        self.write("Launch-backup-2026.12.16-10.00.00.log", *export(7), "SKIP|trigger=a|reason=unchanged")
+        out = xq.status_text(self.launch("PHASE|phase=tactical|seq=1|campaign=c|date=d"))
+        self.assertTrue(out.startswith("# Launch.log has no complete export"))
+        self.assertIn("old_process=1", out)
+        self.assertIn("after_export: PHASE|phase=tactical", out)
+
+    def test_open_block(self):
+        out = xq.status_text(self.launch(*export(1), *export(2)[:4]))
+        self.assertIn("seq=1", out)
+        self.assertIn("started but not finished", out)
+
+
+class GetTest(TempLogs):
+    def test_default_omits(self):
+        lines = xq.get_text(["inventory", "research"], log_path=self.launch(*export())).splitlines()
+        self.assertEqual(lines[0], "# export v=7 seq=1 load=1 date=2035-03-01T07:00 screen=UIFacilityGrid "
+                                   "trigger=avenger_open")
+        self.assertNotIn("Sword_CV", "\n".join(lines))
+        self.assertIn("INV|item=手雷|item_t=FragGrenade|qty=3", lines)
+        self.assertIn("RESEARCH|science=10|shadow_chamber=0", lines)
+        self.assertIn("R_AVAIL|list=labs|tech=T|tech_t=T1", lines)
+        self.assertFalse(any(l.startswith("R_DONE") for l in lines))
+        self.assertEqual(lines[-1], "# omitted: INV infinite=1×1, summary×1, R_DONE×1 (--full to include)")
+
+    def test_full(self):
+        out = xq.get_text(["research"], full=True, log_path=self.launch(*export()))
+        self.assertIn("R_AVAIL|list=labs|tech=T|tech_t=T1|summary=long \\u007C text\\nline2", out)
+        self.assertIn("R_DONE|tech=D|tech_t=D1", out)
+        self.assertNotIn("# omitted", out)
+
+    def test_sub_records_follow_their_record(self):
+        lines = xq.get_text(["soldiers"], log_path=self.launch(*export())).splitlines()
+        types = [l.split("|", 1)[0] for l in lines[2:]]
+        self.assertEqual(types, ["SOLDIER", "S_ABILS", "S_ITEM", "SOLDIER", "S_ITEM", "S_BOND"])
+        self.assertIn("S_ABILS|id=1|abil=Foo\\u002C Bar,斩杀|abil_t=FooBar,SwordSlice", lines)
+
+    def test_unknown_empty_and_all(self):
+        path = self.launch(*export())
+        out = xq.get_text(["nope", "proving_ground", "missions"], log_path=path)
+        self.assertIn("# unknown section 'nope'; sections: resources, inventory,", out)
+        self.assertIn("SECTION|name=proving_ground|count=0|status=no_facility", out)
+        self.assertIn("PG|rate=1|discount_pct=0", out)
+        self.assertIn("# section 'missions' is not in this export", out)
+        everything = xq.get_text(["all"], log_path=path)
+        self.assertIn("SECTION|name=resources|count=1", everything)
+        self.assertIn("SECTION|name=research|count=2", everything)
+
+    def test_empty_section(self):
+        body = export()
+        body.insert(-1, "SECTION|name=missions|count=0")
+        out = xq.get_text(["missions"], log_path=self.launch(*body))
+        self.assertIn("# section 'missions' is empty", out)
+
+    def test_ui_hidden_footer(self):
+        path = self.launch(*export())
+        original = xq.load_spec
+
+        def spec_with_hidden(version):
+            spec, note = original(version)
+            spec = dict(spec, records=dict(spec["records"]))
+            spec["records"]["INV"] = dict(spec["records"]["INV"], uiHidden=["infinite"])
+            return spec, note
+
+        xq.load_spec = spec_with_hidden
+        try:
+            full = xq.get_text(["inventory"], full=True, log_path=path)
+            short = xq.get_text(["inventory"], log_path=path)
+        finally:
+            xq.load_spec = original
+        self.assertIn("# not shown in the game UI (may differ from the screen; see FORMAT.md): INV.infinite", full)
+        self.assertNotIn("not shown in the game UI", short)
+
+    def test_backup_note_comes_first(self):
+        self.write("Launch-backup-2026.12.16-10.00.00.log", *export(7))
+        out = xq.get_text(["resources"], log_path=self.launch()).splitlines()
+        self.assertTrue(out[0].startswith("# Launch.log has no complete export"))
+        self.assertTrue(out[1].startswith("# export v=7 seq=7"))
+
+
+class SoldierTest(TempLogs):
+    def test_by_id_and_name(self):
+        path = self.launch(*export())
+        by_id = xq.soldier_text("2", log_path=path).splitlines()
+        self.assertEqual([l.split("|", 1)[0] for l in by_id[1:]], ["SOLDIER", "S_ITEM", "S_BOND"])
+        self.assertEqual(xq.soldier_text("一", log_path=path), xq.soldier_text("1", log_path=path))
+        self.assertIn("# no soldier with id or name 'zed'", xq.soldier_text("zed", log_path=path))
+
+    def test_squad(self):
+        out = xq.soldier_text("squad", log_path=self.launch(*export()))
+        self.assertIn("# not on the squad select screen", out)
+        self.assertIn("SOLDIER|id=1|", out)
+        self.assertNotIn("SOLDIER|id=2|", out)
+        on_screen = xq.soldier_text("squad", log_path=self.launch(*export(screen="UISquadSelect")))
+        self.assertNotIn("# not on the squad select screen", on_screen)
+
+
+class CommandLineTest(TempLogs):
+    def run_cli(self, *args):
+        return subprocess.run([sys.executable, str(TOOLS / "xse_query.py"), *args],
+                              capture_output=True, encoding="utf-8")
+
+    def test_get(self):
+        r = self.run_cli("get", "resources", "--log-path", self.launch(*export()))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("RESOURCES|supplies=100|intel=5", r.stdout)
+
+    def test_not_found(self):
+        r = self.run_cli("read", "--log-path", self.launch("SKIP|trigger=x|reason=not_in_strategy"))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("No complete XSE export found", r.stdout)
+
+
+@unittest.skipUnless(shutil.which("pwsh"), "pwsh not installed")
+class SameAsPowerShellTest(unittest.TestCase):
+    """read gives the same text as Read-XseExport.ps1 for every synthetic log in tools/tests."""
+
+    def pwsh(self, log, all_exports):
+        script = TOOLS / "Read-XseExport.ps1"
+        cmd = ("[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); "
+               f"& '{script}' -LogPath '{log}'" + (" -All" if all_exports else ""))
+        r = subprocess.run(["pwsh", "-NoProfile", "-Command", cmd], capture_output=True)
+        return r.stdout.decode("utf-8").replace("\r\n", "\n").rstrip("\n")
+
+    def test_samples(self):
+        samples = sorted((TOOLS / "tests").glob("watch-*.txt"))
+        self.assertTrue(samples)
+        for log in samples:
+            for all_exports in (False, True):
+                with self.subTest(log=log.name, all=all_exports):
+                    try:
+                        mine = xq.read_text(all_exports, log_path=str(log)).rstrip("\n")
+                    except xq.XseError as e:
+                        mine = str(e)
+                    self.assertEqual(mine, self.pwsh(log, all_exports))
+
+
+if __name__ == "__main__":
+    unittest.main()

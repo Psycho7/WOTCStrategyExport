@@ -10,6 +10,7 @@
         },
         "CAMPAIGN": {
           "scope": "block",
+          "uiHidden": ["campaign", "tactical_difficulty_n", "strategy_difficulty_n", "game_length_n", "tutorial", "xpack_narrative", "integrated_dlc", "second_wave", "second_wave_t", "narrative_dlc_t", "required_dlc_t"],
           "required": ["campaign"],
           "optional": ["status"],
           "variants": {
@@ -33,7 +34,8 @@
         "INV": {
           "scope": "block",
           "required": ["item", "item_t", "qty", "cat", "tier"],
-          "optional": ["weapon_cat", "infinite", "modified", "upgrades", "upgrades_t"]
+          "optional": ["weapon_cat", "infinite", "modified", "upgrades", "upgrades_t"],
+          "uiHidden": ["infinite"]
         },
         "SOLDIER": {
           "scope": "block",
@@ -60,6 +62,7 @@
         "M_CHOSEN": { "scope": "block", "required": ["id", "chosen", "class", "chosen_t"], "optional": [] },
         "M_ENEMIES": {
           "scope": "block",
+          "uiHidden": ["types", "types_t", "cached_fl", "cached_al"],
           "required": ["id", "status"],
           "optional": [],
           "variants": {
@@ -71,7 +74,7 @@
             }
           }
         },
-        "RESEARCH": { "scope": "block", "required": ["science", "shadow_chamber"], "optional": ["tree_exhausted"] },
+        "RESEARCH": { "scope": "block", "required": ["science", "shadow_chamber"], "optional": ["tree_exhausted"], "uiHidden": ["tree_exhausted"] },
         "R_PROJECT": {
           "scope": "block",
           "required": ["list", "tech", "tech_t", "paused", "hours", "pct"],
@@ -106,7 +109,8 @@
         "R_STAFF": {
           "scope": "block",
           "required": ["room_id", "kind", "slot", "type", "slot_t"],
-          "optional": ["ui_hidden", "locked", "empty", "unit", "unit_id", "ghost", "skill", "bonus"]
+          "optional": ["ui_hidden", "locked", "empty", "unit", "unit_id", "ghost", "skill", "bonus"],
+          "uiHidden": ["ui_hidden"]
         },
         "R_UPGRADE": {
           "scope": "block",

@@ -754,7 +754,7 @@ function ExportRoom(XComGameState_HeadquartersXCom XComHQ, XComGameState_Headqua
 		S $= "|facility=" $ Esc(FT != none ? FT.DisplayName : "");
 		S $= "|facility_t=" $ Facility.GetMyTemplateName();
 		S $= "|power=" $ Facility.GetPowerOutput();
-		if (Facility.UpkeepCost > 0)
+		if (Facility.UpkeepCost > 0 && !Room.UnderConstruction)   // the facility list shows no upkeep while building
 			S $= "|upkeep=" $ Facility.UpkeepCost;
 		if (RoomState == "core" || RoomState == "facility")
 			S $= "|queue=" $ Esc(Facility.GetQueueMessage());

@@ -22,6 +22,14 @@ var int Seq;
 var array<int> BondSoldierIDs;
 var array<int> BondMateIDs;
 
+// One psi ability offered on UIChoosePsiAbility, sorted like the screen sorts them (SortPsiOffers).
+struct XSE_PsiOffer
+{
+	var int iRank;
+	var int iBranch;
+	var string Fields;
+};
+
 //---------------------------------------------------------------------------------------
 // Entry point
 //---------------------------------------------------------------------------------------
@@ -2504,8 +2512,9 @@ function ExportSoldierPerks(XComGameState_HeadquartersXCom XComHQ, XComGameState
 // MaxAbilitiesDisplayed (3) not-learned entries of the order rolled at squaddie (PsiAbilities),
 // a missing prerequisite offered instead; while a project runs, as if its ability were learned
 // (after_training=1). "Learned" is a lookup in the earned abilities instead of the native
-// HasSoldierAbility. S_PSI_HIDDEN (spoiler): the rest of the order (not learned, not offered),
-// which no screen shows.
+// HasSoldierAbility. pos is the screen's order: ConvertAbilitiesToCommodities sorts the offers
+// with SortAbilitiesByRank, copied in SortPsiOffers. S_PSI_HIDDEN (spoiler): the rest of the
+// order (not learned, not offered), unsorted, which no screen shows.
 // Hours: UIChoosePsiAbility.GetAbilityOrderDays for a new project.
 function ExportPsiTraining(XComGameState_HeadquartersXCom XComHQ, XComGameState_Unit Unit, array<SoldierClassAbilityType> Earned)
 {
@@ -2515,6 +2524,8 @@ function ExportPsiTraining(XComGameState_HeadquartersXCom XComHQ, XComGameState_
 	local SCATProgression Prog;
 	local SoldierClassAbilityType Ability;
 	local array<name> Known, Offered;
+	local array<XSE_PsiOffer> Offers;
+	local XSE_PsiOffer Offer;
 	local name AbilityName, Prereq;
 	local string S;
 	local int i, Pos, Rank, Rate, Hours;
@@ -2596,13 +2607,55 @@ function ExportPsiTraining(XComGameState_HeadquartersXCom XComHQ, XComGameState_
 		Offered.AddItem(AbilityName);
 		Pos++;
 		Hours = (XComHQ.GetPsiTrainingDays() + Round(XComHQ.GetPsiTrainingScalar() * float(Max(Prog.iRank - Rank, 0)))) * (24 / Rate);
-		S = (Pos <= 3 ? "S_PSI_NEXT" : "S_PSI_HIDDEN") $ "|id=" $ Unit.ObjectID $ "|pos=" $ Pos;
-		S $= "|abil=" $ Esc(Template != none ? Template.LocFriendlyName : "") $ "|abil_t=" $ AbilityName;
+		S = "|abil=" $ Esc(Template != none ? Template.LocFriendlyName : "") $ "|abil_t=" $ AbilityName;
 		S $= "|rank_n=" $ (Prog.iRank + 1) $ "|branch=" $ Prog.iBranch;
 		S $= HoursFields(Hours, false);
 		if (bAfter)
 			S $= "|after_training=1";
-		Emit(S);
+		if (Pos <= 3)
+		{
+			Offer.iRank = Prog.iRank;
+			Offer.iBranch = Prog.iBranch;
+			Offer.Fields = S;
+			Offers.AddItem(Offer);
+		}
+		else
+		{
+			if (Offers.Length > 0)
+				EmitPsiOffers(Unit, Offers);
+			Emit("S_PSI_HIDDEN|id=" $ Unit.ObjectID $ "|pos=" $ Pos $ S);
+		}
+	}
+	if (Offers.Length > 0)
+		EmitPsiOffers(Unit, Offers);
+}
+
+// Writes the offers in the screen's order and empties the list.
+function EmitPsiOffers(XComGameState_Unit Unit, out array<XSE_PsiOffer> Offers)
+{
+	local int i;
+
+	Offers.Sort(SortPsiOffers);
+	for (i = 0; i < Offers.Length; i++)
+		Emit("S_PSI_NEXT|id=" $ Unit.ObjectID $ "|pos=" $ (i + 1) $ Offers[i].Fields);
+	Offers.Length = 0;
+}
+
+// Copy of UIChoosePsiAbility.SortAbilitiesByRank, including its comparison of a rank with a
+// branch, so the same engine sort gives the same order as the screen.
+function int SortPsiOffers(XSE_PsiOffer A, XSE_PsiOffer B)
+{
+	if (A.iRank < B.iRank)
+	{
+		return 1;
+	}
+	else if (A.iRank > B.iBranch)
+	{
+		return -1;
+	}
+	else
+	{
+		return 0;
 	}
 }
 

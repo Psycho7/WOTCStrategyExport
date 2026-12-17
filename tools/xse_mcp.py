@@ -22,7 +22,10 @@ from mcp.types import ToolAnnotations
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import xse_query as xq  # noqa: E402
 
-SECTIONS = ", ".join(xq.load_spec(None)[0].get("sections", {}))
+try:
+    SECTIONS = ", ".join(xq.load_spec(None)[0].get("sections", {}))
+except xq.XseError:  # the tools report the broken spec when called; the server still starts
+    SECTIONS = "see FORMAT.md, 段和计数"
 READ_ONLY = ToolAnnotations(read_only_hint=True)
 
 mcp = MCPServer(

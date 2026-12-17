@@ -173,14 +173,16 @@ def scan_log(path: Path) -> LogScan:
         body = line[idx + 4:]
         if body.startswith("BEGIN|"):
             cur = []
+        # SKIP and PHASE are always written outside blocks. Keep them even after a BEGIN whose
+        # END never came (an export aborted halfway), so status still sees them.
+        if body.startswith(("SKIP|", "PHASE|")):
+            scan.after.append(body)
         if cur is not None:
             cur.append(body)
             if body.startswith("END|"):
                 scan.blocks.append(cur)
                 scan.after = []
                 cur = None
-        elif body.startswith(("SKIP|", "PHASE|")):
-            scan.after.append(body)
     scan.open_block = cur is not None
     return scan
 
@@ -455,11 +457,6 @@ def status_text(log_path: Optional[str] = None) -> str:
     return "\n".join(out) + "\n"
 
 
-def section_names(log_path: Optional[str] = None) -> List[str]:
-    spec, _ = load_spec(None)
-    return list(spec.get("sections", {}))
-
-
 def get_text(sections: Sequence[str], full: bool = False, log_path: Optional[str] = None,
              full_hint: str = "--full") -> str:
     src = locate(log_path)
@@ -560,8 +557,8 @@ def soldier_text(who: str, log_path: Optional[str] = None) -> str:
         if not chosen:
             out.append("# no soldier has in_squad=1")
     else:
-        chosen = [(m, k) for m, k in groups if m.get("id") == key]
-        if not chosen:
+        chosen = [(m, k) for m, k in groups if key and m.get("id") == key]
+        if not chosen and key:  # an empty key would match every soldier without a nickname
             chosen = [(m, k) for m, k in groups if key in (m.value("name"), m.value("nick"))]
         if not chosen:
             out.append(f"# no soldier with id or name '{key}'")

@@ -322,10 +322,10 @@ Claude Code：
 claude mcp add --scope user xse -- uv run <仓库目录>\tools\xse_mcp.py
 ```
 
-Claude 桌面应用：在 `claude_desktop_config.json` 的 `mcpServers` 里加一项，写完要完全退出再重启：
+Claude 桌面应用：在 `claude_desktop_config.json` 的 `mcpServers` 里加一项，写完要完全退出再重启。桌面应用不一定继承命令行的 `PATH`，`command` 写 `uv.exe` 的完整路径（在命令行里用 `where.exe uv` 查）：
 
 ```json
-"xse": { "command": "uv", "args": ["run", "<仓库目录>\\tools\\xse_mcp.py"] }
+"xse": { "command": "<uv.exe 的完整路径>", "args": ["run", "<仓库目录>\\tools\\xse_mcp.py"] }
 ```
 
 ## 只读保证

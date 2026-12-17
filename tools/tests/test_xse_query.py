@@ -170,6 +170,14 @@ class StatusTest(TempLogs):
         self.assertIn("seq=1", out)
         self.assertIn("started but not finished", out)
 
+    def test_phase_after_aborted_export(self):
+        # An export that never wrote END must not hide the lines logged after it.
+        path = self.launch(*export(1), *export(2)[:4], "PHASE|phase=tactical|seq=3|campaign=c|date=d")
+        out = xq.status_text(path)
+        self.assertIn("seq=1", out)
+        self.assertIn("after_export: PHASE|phase=tactical|seq=3", out)
+        self.assertEqual(xq.read_text(log_path=path).splitlines()[0].split("|")[2], "seq=1")
+
 
 class GetTest(TempLogs):
     def test_default_omits(self):
@@ -245,6 +253,9 @@ class SoldierTest(TempLogs):
         self.assertEqual([l.split("|", 1)[0] for l in by_id[1:]], ["SOLDIER", "S_ITEM", "S_BOND"])
         self.assertEqual(xq.soldier_text("一", log_path=path), xq.soldier_text("1", log_path=path))
         self.assertIn("# no soldier with id or name 'zed'", xq.soldier_text("zed", log_path=path))
+        empty = xq.soldier_text(" ", log_path=path)
+        self.assertIn("# no soldier with id or name ''", empty)
+        self.assertNotIn("SOLDIER|", empty)
 
     def test_squad(self):
         out = xq.soldier_text("squad", log_path=self.launch(*export()))

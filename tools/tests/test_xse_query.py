@@ -414,7 +414,9 @@ class UsabilityTest(TempLogs):
         self.assertIn("real_time: exported=2026-12-17 11:00:06 (", old)
         self.assertIn(" log_written=", old)
         self.assertRegex(old, r"# this export is format v7; v\d+ adds: .*S_COHESION records")
-        self.assertNotIn("# this export is format", xq.status_text(log_path=self.launch(*cohesion_export())))
+        newest = max(xq._spec_versions(), key=int)
+        current = [l.replace("v=9", f"v={newest}") for l in cohesion_export()]
+        self.assertNotIn("# this export is format", xq.status_text(log_path=self.launch(*current)))
 
     def test_get_explains_what_an_old_format_lacks(self):
         out = xq.get_text(["gts", "soldiers"], log_path=self.launch(*export()))

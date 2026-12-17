@@ -429,15 +429,32 @@ class UsabilityTest(TempLogs):
         self.assertEqual([l.split("|", 1)[0] for l in out], ["SECTION", "SOLDIER", "S_ITEM", "S_BOND"])
         by_template = body(xq.get_text(["inventory"], log_path=path, ids=["Sword_CV"]))
         self.assertEqual(by_template[1], "INV|item=剑|item_t=Sword_CV|qty=inf|infinite=1")  # not omitted
+        # a sub-record's template name picks its whole group
+        text = xq.get_text(["soldiers"], log_path=path, ids=["Medikit"])
+        self.assertEqual([l.split("|", 1)[0] for l in body(text)], ["SECTION", "SOLDIER", "S_ABILS", "S_ITEM"])
+        self.assertIn("SOLDIER|id=1|", text)
+        lines = text.splitlines()
+        i = lines.index("SECTION|name=soldiers|count=2")   # count= stays the whole section's
+        self.assertEqual(lines[i + 1], "# picked by id: 1 of the 2 records in this section")
+        # a sub-record's id fields do not: S_BOND|id=2|mate_id=1 leaves soldier 2 out
+        self.assertEqual([l.split("|", 2)[:2] for l in body(xq.get_text(["soldiers"], log_path=path, ids=["1"]))
+                          if l.startswith("SOLDIER")], [["SOLDIER", "id=1"]])
         none = xq.get_text(["soldiers", "research"], log_path=path, ids=["9"])
         self.assertIn("# no record in section soldiers, research has the id or template name 9", none)
         self.assertNotIn("SECTION|", none)
+        one = xq.get_text(["threats"], log_path=self.launch(*cohesion_export()), ids=["ViperKing"])
+        self.assertIn("SECTION|name=threats|count=1\n# picked by id: 1 of the 1 record in this section\n", one)
 
     def test_explain(self):
         self.assertIn("M_ENEMIES: cached_fl（", xq.explain_text(["M_ENEMIES.cached_fl"]))
         self.assertTrue(xq.explain_text(["M_ENEMIES"]).startswith("| `M_ENEMIES` |"))
         self.assertTrue(xq.explain_text(["影子室数据"]).startswith("## 影子室数据"))
         self.assertIn("# nothing in FORMAT.md for 'zzz'", xq.explain_text(["zzz"]))
+
+    def test_format_headings_unique(self):
+        """explain finds a section by its heading, so two sections must not share one."""
+        headings = [s[0].lstrip("#").strip() for s in xq._format_doc()[1]]
+        self.assertEqual([h for h in dict.fromkeys(headings) if headings.count(h) > 1], [])
 
 
 if __name__ == "__main__":

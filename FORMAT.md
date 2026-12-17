@@ -337,7 +337,7 @@ after_export: none
 - `soldier` 还返回挂在别的士兵下、但另一方是这个士兵的 `S_COHESION`（`mate_id` 是他），放在他的记录最后；`soldier squad` 里两人都在时只返回一次。
 - 士兵的技能合成一行 `S_ABILS|id=<士兵>|abil=<显示名,…>|abil_t=<模板名,…>`，两个列表顺序一致，放在这个士兵的 `SOLDIER` 之后。显示名里的英文逗号写成 `,`。这一行是查询工具生成的，导出里没有。
 - 字段值已解码，只有三种字符保留转义，以免一条记录被拆开：`\` 写成 `\\`，`|` 写成 `|`，换行和其他控制字符写成 `\n` 或 `\uXXXX`。`read` 命令不受影响，仍和 `Read-XseExport.ps1` 一样全部解码。
-- `get --id`（MCP 工具 `ids`）：只返回 id 字段（`id`、`*_id`）或模板名（`*_t`）是这个值的主记录和它的子记录，不省略任何东西。用 `all` 时，没有匹配记录的段不输出；都没找到时有一行说明。
+- `get --id`（MCP 工具 `ids`）：按主记录和它的子记录成组匹配，匹配的组整组返回，不省略任何东西。主记录的 id 字段（`id`、`*_id`）或模板名（`*_t`）是这个值，或者某条子记录的模板名（`*_t`）是这个值，这一组就匹配；例如 `Chosen_Warlock` 只出现在 `MISSION` 下的 `M_CHOSEN` 里，按它能查到这个任务。子记录的 id 字段不参与匹配：它们是所属主记录的 id 或指向别的记录（如 `S_BOND.mate_id`），参与的话，按士兵 1 查会把和 1 结成羁绊的士兵也查出来。`SECTION` 行照常输出，`count` 仍是全段的；紧接着有一行 `# picked by id: 1 of the 10 records in this section`，两个数是筛选后和筛选前的组数。用 `all` 时，没有匹配记录的段不输出；都没找到时有一行说明。
 - `get` 默认省略（`soldier` 全部返回）：`summary`、`desc` 字段，`infinite=1` 的 `INV`，`R_DONE`。省略了东西时，末尾有一行 `# omitted: summary×20, R_DONE×35 (--full to include)`。命令行用 `--full` 取回，MCP 工具用 `full=true`。
 - 返回的记录里出现了界面不显示的字段时，末尾有一行 `# not shown in the game UI …`，列出这些字段（`记录.字段`）。哪些字段算界面不显示，由 `XseExportSpec.json` 里各记录的 `uiHidden` 决定，和本文标"界面不显示"的字段一致；只表示可能和界面不同，具体差别看本文。剧透不列在这一行，见下面的 visibility。
 - 结果为空时有说明，不返回空文本：段名写错时列出全部段名；导出里没有这一段时说明；段里没有记录时说明（`SECTION` 行的 `status` 照常输出）；`soldier` 找不到人时说明。
@@ -416,7 +416,7 @@ v7 的改动按主题分小节。
 - `MISSION`：`can_launch` 改为和任务界面一致。v6 只看 `CanLaunchMission`（任务来源和情境的条件），界面上"任务已锁定"的任务也是 1：外星设施所在地区还没联系、主线任务和天选者要塞还没满足条件（`bNotAtThreshold`）。锁定时新增 `locked=1`。
 - 文档补全：v6 已经输出、但这里之前没写的字段和规则（`BEGIN` 的 `realtime`、`END` 的 `export`、两种 `SKIP`、各条子记录的 `id`、`ENCTEST` 的 `raw` 不转义等）。这些不是格式变化。
 
-### 战役和时间线
+### 战役和时间线的改动
 
 - `BEGIN`：删除 `export`（随机编号），换成本进程内递增的 `seq`；新增 `load`、`load_kind`、`rewind`、`campaign_changed`，以及可选的 `selected_mission`。
 - `END`：`export` 换成 `seq`。

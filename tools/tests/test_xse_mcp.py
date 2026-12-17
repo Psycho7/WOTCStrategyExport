@@ -53,6 +53,7 @@ class McpTest(TempLogs):
         self.assertIn("S_ABILS|id=1|", soldier.content[0].text)
         self.assertEqual([l.split("|", 1)[0] for l in body(one.content[0].text)],
                          ["SECTION", "SOLDIER", "S_ITEM", "S_BOND"])
+        self.assertIn("# picked by id: 1 of the 2 records in this section", one.content[0].text)
         self.assertIn("M_ENEMIES: cached_fl（", explain.content[0].text)
         for name in ("get", "soldier"):
             self.assertIn("visibility", tools[name].input_schema["properties"])

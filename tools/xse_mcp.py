@@ -69,9 +69,13 @@ def get(
     full: Annotated[bool, Field(description="Also return what is omitted by default: summary and desc "
                                             "fields, infinite inventory items, completed research")] = False,
     visibility: Visibility = "player",
-    ids: Annotated[list[str] | None, Field(description="Only the records with one of these ids (fields "
-                                                       "id or *_id, e.g. a MISSION id) or template names "
-                                                       "(*_t), with their sub-records, shown whole")] = None,
+    ids: Annotated[list[str] | None, Field(description="Only the main records that have one of these "
+                                                       "values as an id (fields id or *_id, e.g. a MISSION "
+                                                       "id) or template name (*_t), or that have a "
+                                                       "sub-record with it as a template name (e.g. "
+                                                       "M_CHOSEN chosen_t under a MISSION; sub-record id "
+                                                       "fields do not count), each with all its "
+                                                       "sub-records, shown whole")] = None,
 ) -> str:
     """Sections of the latest export. Each record is followed by its sub-records; a soldier's
     abilities are merged into one S_ABILS line. The last lines say what was omitted and which

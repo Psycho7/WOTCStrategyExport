@@ -425,10 +425,15 @@ def section_types(spec, name):
     return set(counted) | {t for t, (_, dst, _) in _sub_rules(spec).items() if dst in counted}
 
 
-def _matches(main, ids):
-    """main has one of ids as an id field (id, *_id) or template name (*_t)."""
-    return any(v is not None and (k == "id" or k.endswith(("_id", "_t"))) and decode(v) in ids
-               for k, v in main.fields)
+def _matches(group, ids):
+    """The main record has one of ids as an id field (id, *_id) or template name (*_t), or a
+    sub-record has one as a template name. A sub-record's id fields name its parent or another
+    record (S_BOND.mate_id), so they do not count."""
+    main, kids = group
+    def has(r, is_key):
+        return any(v is not None and is_key(k) and decode(v) in ids for k, v in r.fields)
+    return (has(main, lambda k: k == "id" or k.endswith(("_id", "_t")))
+            or any(has(r, lambda k: k.endswith("_t")) for r in kids))
 
 
 def get_text(sections, full=False, log_path=None, full_hint="--full", visibility="player", ids=None) -> str:
@@ -453,13 +458,17 @@ def get_text(sections, full=False, log_path=None, full_hint="--full", visibility
             continue
         header, recs = ex.sections[name]
         groups = group_section(recs, ex.spec)
+        total = len(groups)
         if ids:
-            groups = [g for g in groups if _matches(g[0], ids)]
+            groups = [g for g in groups if _matches(g, ids)]
             if not groups:   # a section named only through "all" is left out silently
                 no_match += [name] if name in sections else []
                 continue
             found = True
         out.append(header.render())
+        if ids:   # count= on the SECTION line is still the whole section's
+            out.append(f"# picked by id: {len(groups)} of the {total} record{'s' if total != 1 else ''} "
+                       "in this section")
         out += _gap_note(ex, section_types(newest_spec, name), " to this section")
         n = 0
         for main, kids in groups:
@@ -477,7 +486,9 @@ def get_text(sections, full=False, log_path=None, full_hint="--full", visibility
     if ids and (no_match or not found):
         where = f"section {', '.join(no_match)}" if no_match else "any section asked for"
         out.append(f"# no record in {where} has the id or template name {', '.join(sorted(ids))} "
-                   "(ids are fields named id or *_id, e.g. MISSION id, ROOM room_id)")
+                   "(a main record matches by an id field, id or *_id, e.g. MISSION id, ROOM room_id, "
+                   "or by a template name, *_t; a sub-record only by a template name, e.g. M_CHOSEN "
+                   "chosen_t; the whole group is returned)")
     if omitted:
         out.append(f"# omitted: {', '.join(f'{k}×{v}' for k, v in omitted.items())} ({full_hint} to include)")
     return "\n".join(out + _footer(marks)) + "\n"
@@ -659,8 +670,9 @@ def main(argv=None) -> int:
     g.add_argument("sections", nargs="+", help="section names, or 'all'")
     g.add_argument("--full", action="store_true", help="do not omit long text, base items, completed research")
     g.add_argument("--id", action="append", dest="ids", metavar="ID",
-                   help="only the records with this id (id, *_id) or template name (*_t), with their sub-records; "
-                        "repeat for more")
+                   help="only the main records with this id (id, *_id) or template name (*_t), or with a "
+                        "sub-record that has it as a template name (sub-record id fields do not count), "
+                        "each with all its sub-records; repeat for more")
     s = sub.add_parser("soldier", parents=[vis], help="one soldier, or 'squad'")
     s.add_argument("who", help="soldier id, name or nickname (or part of one), or 'squad'")
     e = sub.add_parser("explain", help="what FORMAT.md says about records, fields or sections")

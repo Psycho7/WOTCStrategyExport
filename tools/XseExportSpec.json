@@ -483,6 +483,279 @@
         { "from": "CHOSEN_TRAIT.chosen_id", "to": ["CHOSEN.chosen_id"] },
         { "from": "EVENT.action_id", "to": ["COVERT.action_id"] }
       ]
+    },
+    "9": {
+      "pairField": "seq",
+      "records": {
+        "BEGIN": {
+          "scope": "block",
+          "required": ["v", "seq", "trigger", "date", "history", "realtime", "load", "load_kind", "rewind", "campaign_changed", "screen"],
+          "optional": ["selected_mission"]
+        },
+        "CAMPAIGN": {
+          "scope": "block",
+          "uiHidden": ["campaign", "tactical_difficulty_n", "strategy_difficulty_n", "game_length_n", "tutorial", "xpack_narrative", "integrated_dlc", "second_wave", "second_wave_t", "narrative_dlc_t", "required_dlc_t"],
+          "required": ["campaign"],
+          "optional": ["status"],
+          "variants": {
+            "field": "status",
+            "cases": {
+              "": {
+                "required": ["difficulty", "difficulty_n", "tactical_difficulty_n", "strategy_difficulty_n", "game_length_n", "ironman", "tutorial", "xpack_narrative", "integrated_dlc", "second_wave", "second_wave_t", "narrative_dlc_t", "required_dlc_t"],
+                "optional": []
+              },
+              "missing": { "required": [], "optional": [] }
+            }
+          }
+        },
+        "ENCTEST": { "scope": "block", "required": ["raw", "esc"], "optional": [], "raw": ["raw"] },
+        "SECTION": { "scope": "block", "required": ["name", "count"], "optional": ["status"] },
+        "RESOURCES": {
+          "scope": "block",
+          "uiHidden": ["reuse_upgrades", "reuse_pcs", "can_cure_traits"],
+          "required": ["supplies", "intel", "alloys", "elerium", "elerium_cores", "ability_points", "scientists", "engineers", "power", "power_state", "modular_weapons", "reuse_upgrades", "reuse_pcs", "can_cure_traits"],
+          "optional": ["monthly_supplies", "contacts"]
+        },
+        "INV": {
+          "scope": "block",
+          "required": ["item", "item_t", "qty", "cat", "tier"],
+          "optional": ["weapon_cat", "infinite", "modified", "upgrades", "upgrades_t", "upg_slots", "upg_used"],
+          "uiHidden": ["infinite", "upg_slots", "upg_used"]
+        },
+        "SOLDIER": {
+          "scope": "block",
+          "required": ["id", "name", "nick", "rank", "rank_n", "class", "class_t", "char_t", "status", "status_n", "status_unit", "hq_status", "mental", "mental_t", "will", "hp", "aim", "mob", "def", "dodge", "hack", "psi", "in_squad", "util_slots", "util_used", "pcs_slots", "armor"],
+          "optional": ["grenade_slot", "ammo_slot", "heavy_slot", "comint", "comint_t", "ap", "ap_hidden", "can_rank_up", "perk_available", "will_abil", "will_gear", "aim_abil", "aim_gear", "hp_abil", "hp_gear", "mob_abil", "mob_gear", "hack_abil", "hack_gear", "armor_abil", "armor_gear", "dodge_abil", "dodge_gear", "psi_abil", "psi_gear"],
+          "uiHidden": ["ap_hidden", "can_rank_up", "perk_available"],
+          "spoiler": ["ap_hidden"]
+        },
+        "S_BOND": { "scope": "block", "required": ["id", "mate_id", "mate", "level"], "optional": [] },
+        "S_BOND_AVAIL": { "scope": "block", "required": ["id", "mate_id", "mate", "next_level"], "optional": [] },
+        "S_COHESION": {
+          "scope": "block",
+          "uiHidden": ["cohesion", "threshold", "compat"],
+          "required": ["id", "mate_id", "mate", "level", "cohesion", "compat", "compat_label"],
+          "optional": ["threshold", "ready"]
+        },
+        "S_ABIL": { "scope": "block", "required": ["id", "abil", "abil_t"], "optional": [] },
+        "S_TRAIT": {
+          "scope": "block",
+          "uiHidden": ["perfect_missions"],
+          "spoiler": ["perfect_missions"],
+          "required": ["id", "trait", "trait_t", "desc"],
+          "optional": ["positive", "perfect_missions"]
+        },
+        "S_TRAIT_PENDING": {
+          "scope": "block",
+          "uiHidden": ["id", "trait", "trait_t", "desc", "positive"],
+          "spoilerRecord": true,
+          "required": ["id", "trait", "trait_t", "desc"],
+          "optional": ["positive"]
+        },
+        "S_PERK": {
+          "scope": "block",
+          "uiHidden": ["ap_cost"],
+          "required": ["id", "rank_n", "branch", "abil", "abil_t", "ap_cost", "can_buy"],
+          "optional": ["prereq", "prereq_t"]
+        },
+        "S_PERK_HIDDEN": {
+          "scope": "block",
+          "uiHidden": ["id", "rank_n", "branch", "abil", "abil_t", "ap_cost", "can_buy", "prereq", "prereq_t"],
+          "spoilerRecord": true,
+          "required": ["id", "rank_n", "branch", "abil", "abil_t", "ap_cost", "can_buy"],
+          "optional": ["prereq", "prereq_t"]
+        },
+        "S_ITEM": { "scope": "block", "required": ["id", "slot", "item", "item_t"], "optional": ["upgrades", "upgrades_t", "upg_slots", "upg_used"] },
+        "STAFF": {
+          "scope": "block",
+          "required": ["id", "name", "type", "char_t", "skill", "status", "status_text"],
+          "optional": ["location", "slot_t", "room_id", "head", "injured"]
+        },
+        "MISSION": {
+          "scope": "block",
+          "uiHidden": ["squad_max"],
+          "required": ["id", "source", "source_t", "mission", "mission_t", "op", "region", "region_t", "difficulty", "reward", "can_launch", "squad_max"],
+          "optional": ["expires_h", "locked", "launch_block", "rank_limit", "max_soldiers"]
+        },
+        "M_REWARD": { "scope": "block", "required": ["id", "reward", "reward_t"], "optional": [] },
+        "M_SITREP": { "scope": "block", "required": ["id"], "optional": ["hidden", "sitrep", "sitrep_t", "negative", "desc"] },
+        "M_DARKEVENT": { "scope": "block", "required": ["id", "hidden", "de", "de_t", "pre"], "optional": ["summary"] },
+        "M_CHOSEN": { "scope": "block", "required": ["id", "chosen", "class", "chosen_t"], "optional": [] },
+        "M_ENEMIES": {
+          "scope": "block",
+          "uiHidden": ["count", "types", "types_t", "unknown_types", "cached_fl", "cached_al"],
+          "spoiler": ["count", "types", "types_t", "unknown_types", "cached_fl", "cached_al"],
+          "required": ["id", "status"],
+          "optional": [],
+          "variants": {
+            "field": "status",
+            "cases": {
+              "ok": { "required": ["count", "types", "types_t", "unknown_types", "shadow_count", "shadow_crew", "cached_fl", "cached_al"], "optional": [] },
+              "no_shadow_chamber": { "required": [], "optional": [] },
+              "not_cached": { "required": [], "optional": [] }
+            }
+          }
+        },
+        "RESEARCH": { "scope": "block", "required": ["science", "shadow_chamber"], "optional": ["tree_exhausted"], "uiHidden": ["tree_exhausted"] },
+        "R_PROJECT": {
+          "scope": "block",
+          "required": ["list", "tech", "tech_t", "paused", "hours", "pct"],
+          "optional": ["days", "time", "instant", "breakthrough", "inspired", "repeatable", "autopsy"]
+        },
+        "R_AVAIL": {
+          "scope": "block",
+          "required": ["list", "tech", "tech_t", "hours", "cost", "cost_t", "afford", "can_start", "paused", "priority", "tier", "summary"],
+          "optional": ["days", "time", "instant", "meets_req", "req", "breakthrough", "inspired", "repeatable", "autopsy"]
+        },
+        "R_DONE": { "scope": "block", "required": ["tech", "tech_t"], "optional": ["times"] },
+        "PG": { "scope": "block", "required": ["rate", "discount_pct"], "optional": [] },
+        "PG_QUEUE": { "scope": "block", "required": ["pos", "tech", "tech_t", "hours"], "optional": ["days", "time", "instant", "pct"] },
+        "PG_AVAIL": {
+          "scope": "block",
+          "required": ["list", "tech", "tech_t", "hours", "cost", "cost_t", "afford", "can_start", "paused", "priority", "tier", "summary"],
+          "optional": ["days", "time", "instant", "meets_req", "req", "breakthrough", "inspired", "repeatable", "autopsy"]
+        },
+        "ENGINEERING": { "scope": "block", "required": ["engineering"], "optional": ["tutorial_lock"] },
+        "BUILD_QUEUE": { "scope": "block", "required": ["item", "item_t", "hours"], "optional": ["days", "time", "instant"] },
+        "BUILD": {
+          "scope": "block",
+          "required": ["tab", "item", "item_t", "cat", "tier", "owned", "hours", "cost", "cost_t", "afford", "can_build", "req"],
+          "optional": ["days", "time", "instant", "eng_discount_pct", "priority", "one_time"]
+        },
+        "AVENGER": { "scope": "block", "required": ["construction_rate", "power"], "optional": ["instant_excavation"] },
+        "ROOM": {
+          "scope": "block",
+          "required": ["room_id", "map", "row", "state"],
+          "optional": ["col", "facility", "facility_t", "power", "upkeep", "queue", "power_coil", "feature", "feature_t", "paused", "hours", "days", "time", "instant", "clear", "cost", "cost_t", "afford", "meets_req", "req", "loot", "loot_t", "build_slots", "clear_hours", "clear_days"]
+        },
+        "R_STAFF": {
+          "scope": "block",
+          "required": ["room_id", "kind", "slot", "type", "slot_t"],
+          "optional": ["ui_hidden", "locked", "empty", "unit", "unit_id", "ghost", "skill", "bonus"],
+          "uiHidden": ["ui_hidden"]
+        },
+        "R_UPGRADE": {
+          "scope": "block",
+          "required": ["room_id", "status", "upgrade", "upgrade_t"],
+          "optional": ["paused", "hours", "days", "time", "instant", "cost", "cost_t", "afford", "power", "has_power", "upkeep", "already_installed", "can_build", "req", "summary"]
+        },
+        "FAC_BUILD": {
+          "scope": "block",
+          "required": ["facility", "facility_t", "cost", "cost_t", "afford", "power", "has_power", "can_build", "req", "hours", "summary"],
+          "optional": ["upkeep", "staff_req", "has_staffing", "days", "time", "instant", "priority", "unique"]
+        },
+        "GTS_UNLOCK": {
+          "scope": "block",
+          "required": ["unlock", "unlock_t", "summary"],
+          "optional": ["purchased", "cost", "cost_t", "afford", "can_buy", "req", "classes_t"]
+        },
+        "RES_NETWORK": { "scope": "block", "required": ["contacts", "contact_researched", "outpost_researched"], "optional": ["instant_contacts", "free_contact"] },
+        "CONTINENT": {
+          "scope": "block",
+          "required": ["continent_id", "continent", "continent_t"],
+          "optional": ["hidden", "res_level", "relays", "bonus", "bonus_t", "bonus_summary", "bonus_active"]
+        },
+        "REGION": {
+          "scope": "block",
+          "required": ["region_id", "region", "region_t", "continent_id", "level", "linked"],
+          "optional": ["res_hq", "supply", "chosen", "chosen_t", "scan", "scan_hours", "scan_days", "next", "cost", "cost_t", "afford", "has_capacity", "next_days", "supply_after"]
+        },
+        "FACTION": {
+          "scope": "block",
+          "required": ["faction_id", "known"],
+          "optional": ["faction", "faction_t", "faction_name", "influence", "influence_level", "order_slots", "next_slot_locked"]
+        },
+        "R_ORDER": { "scope": "block", "required": ["column", "slot"], "optional": ["empty", "card", "card_t", "card_faction_t", "summary"] },
+        "R_HAND": { "scope": "block", "required": [], "optional": ["empty", "card", "card_t", "card_faction_t", "summary"] },
+        "COVERT": {
+          "scope": "block",
+          "required": ["action_id", "status", "faction", "faction_t", "objective", "action", "action_t", "hours", "days", "location", "cost", "cost_t", "afford"],
+          "optional": ["new", "req_influence", "availability_unchecked", "bond_bonus", "reward", "reward_details", "can_begin", "risks", "risks_t", "ambush"]
+        },
+        "CA_STAFF": {
+          "scope": "block",
+          "required": ["action_id", "slot", "type", "slot_t"],
+          "optional": ["required", "optional", "famous", "unit", "unit_id", "empty", "label", "min_rank", "req_class_t", "reward", "reward_t"]
+        },
+        "CA_COST": { "scope": "block", "required": ["action_id", "slot", "cost", "cost_t", "afford"], "optional": ["purchased", "reward", "reward_t"] },
+        "AVATAR": { "scope": "block", "required": ["doom"], "optional": ["meter_hidden", "lose_timer", "new_facility_weeks", "retaliation_weeks"] },
+        "DOOM_SOURCE": { "scope": "block", "required": ["mission_id", "source_t", "region", "doom"], "optional": [] },
+        "DARK_EVENT": {
+          "scope": "block",
+          "required": ["de_id", "list", "de"],
+          "optional": ["secret", "cost", "cost_t", "afford", "de_t", "summary", "chosen"]
+        },
+        "CHOSEN": {
+          "scope": "block",
+          "required": ["chosen_id", "known"],
+          "optional": ["chosen", "nickname", "class", "chosen_t", "defeated", "knowledge_pct", "encounters", "extracts", "captured", "action", "hunt_stage", "rival_faction", "rival_faction_t"]
+        },
+        "CHOSEN_TRAIT": { "scope": "block", "required": ["chosen_id", "kind", "slot"], "optional": ["hidden", "trait", "trait_t", "desc"] },
+        "RULER": { "scope": "block", "required": ["ruler", "ruler_t", "seen"], "optional": ["defeated"] },
+        "EVENT": { "scope": "block", "required": ["pos", "text", "kind", "hours"], "optional": ["days", "paused", "prompt", "action_id", "action_t"] },
+        "END": { "scope": "block", "required": ["seq", "lines"], "optional": [] },
+        "SKIP": {
+          "scope": "outside",
+          "required": ["trigger", "reason"],
+          "optional": [],
+          "variants": {
+            "field": "reason",
+            "cases": {
+              "not_in_strategy": { "required": [], "optional": [] },
+              "unchanged": { "required": ["load", "history"], "optional": [] },
+              "not_on_trigger_screen": { "required": ["screen"], "optional": [] }
+            }
+          }
+        },
+        "PHASE": { "scope": "outside", "required": ["phase", "seq", "campaign", "date"], "optional": ["mission", "mission_id"] }
+      },
+      "sections": {
+        "resources": ["RESOURCES"],
+        "inventory": ["INV"],
+        "soldiers": ["SOLDIER"],
+        "staff": ["STAFF"],
+        "missions": ["MISSION"],
+        "research": ["R_AVAIL", "R_DONE"],
+        "proving_ground": ["PG_QUEUE", "PG_AVAIL"],
+        "build_items": ["BUILD"],
+        "facilities": ["ROOM"],
+        "gts": ["GTS_UNLOCK"],
+        "resistance": ["CONTINENT", "REGION", "FACTION"],
+        "covert_actions": ["COVERT"],
+        "threats": ["DARK_EVENT", "CHOSEN", "RULER"],
+        "events": ["EVENT"]
+      },
+      "refs": [
+        { "from": "BEGIN.selected_mission", "to": ["MISSION.id"] },
+        { "from": "S_BOND.id", "to": ["SOLDIER.id"] },
+        { "from": "S_BOND_AVAIL.id", "to": ["SOLDIER.id"] },
+        { "from": "S_COHESION.id", "to": ["SOLDIER.id"] },
+        { "from": "S_COHESION.mate_id", "to": ["SOLDIER.id"] },
+        { "from": "S_ABIL.id", "to": ["SOLDIER.id"] },
+        { "from": "S_TRAIT.id", "to": ["SOLDIER.id"] },
+        { "from": "S_TRAIT_PENDING.id", "to": ["SOLDIER.id"] },
+        { "from": "S_PERK.id", "to": ["SOLDIER.id"] },
+        { "from": "S_PERK_HIDDEN.id", "to": ["SOLDIER.id"] },
+        { "from": "S_ITEM.id", "to": ["SOLDIER.id"] },
+        { "from": "STAFF.room_id", "to": ["ROOM.room_id"] },
+        { "from": "M_REWARD.id", "to": ["MISSION.id"] },
+        { "from": "M_SITREP.id", "to": ["MISSION.id"] },
+        { "from": "M_DARKEVENT.id", "to": ["MISSION.id"] },
+        { "from": "M_CHOSEN.id", "to": ["MISSION.id"] },
+        { "from": "M_ENEMIES.id", "to": ["MISSION.id"] },
+        { "from": "R_STAFF.room_id", "to": ["ROOM.room_id"] },
+        { "from": "R_STAFF.unit_id", "to": ["SOLDIER.id", "STAFF.id"] },
+        { "from": "R_UPGRADE.room_id", "to": ["ROOM.room_id"] },
+        { "from": "REGION.continent_id", "to": ["CONTINENT.continent_id"] },
+        { "from": "REGION.linked", "to": ["REGION.region_id"], "list": true },
+        { "from": "R_ORDER.column", "to": ["FACTION.faction_t"], "allow": ["wild"] },
+        { "from": "CA_STAFF.action_id", "to": ["COVERT.action_id"] },
+        { "from": "CA_STAFF.unit_id", "to": ["SOLDIER.id", "STAFF.id"] },
+        { "from": "CA_COST.action_id", "to": ["COVERT.action_id"] },
+        { "from": "DOOM_SOURCE.mission_id", "to": ["MISSION.id"] },
+        { "from": "CHOSEN_TRAIT.chosen_id", "to": ["CHOSEN.chosen_id"] },
+        { "from": "EVENT.action_id", "to": ["COVERT.action_id"] }
+      ]
     }
   }
 }

@@ -13,10 +13,14 @@
 //---------------------------------------------------------------------------------------
 class XSE_Exporter extends Object;
 
-const XSE_FORMAT_VERSION = 8;
+const XSE_FORMAT_VERSION = 9;
 
 var int LineCount;
 var int Seq;
+
+// Soldiers of this export and their bondmates (0 = no bond), same order. Used by S_COHESION.
+var array<int> BondSoldierIDs;
+var array<int> BondMateIDs;
 
 //---------------------------------------------------------------------------------------
 // Entry point
@@ -1696,6 +1700,8 @@ function ExportThreats(XComGameState_HeadquartersXCom XComHQ)
 	local array<XComGameState_AdventChosen> AllChosen;
 	local XComGameState_DarkEvent DE;
 	local array<XComGameState_DarkEvent> PendingDEs, ActiveDEs;
+	local array<string> RulerLines;
+	local string S;
 	local int i;
 
 	History = `XCOMHISTORY;
@@ -1720,8 +1726,9 @@ function ExportThreats(XComGameState_HeadquartersXCom XComHQ)
 	}
 	foreach History.IterateByClassType(class'XComGameState_AdventChosen', Chosen)
 		AllChosen.AddItem(Chosen);
+	GetRulerLines(XComHQ, RulerLines);
 
-	Emit("SECTION|name=threats|count=" $ (PendingDEs.Length + ActiveDEs.Length + AllChosen.Length));
+	Emit("SECTION|name=threats|count=" $ (PendingDEs.Length + ActiveDEs.Length + AllChosen.Length + RulerLines.Length));
 
 	ExportAvatar(AlienHQ);
 
@@ -1732,6 +1739,50 @@ function ExportThreats(XComGameState_HeadquartersXCom XComHQ)
 
 	foreach AllChosen(Chosen)
 		ExportChosen(Chosen);
+
+	foreach RulerLines(S)
+		Emit(S);
+}
+
+// Alien Rulers (DLC_2), only those XCOM has seen or killed. Only XComGame data is read, so the mod
+// does not depend on the DLC_2 script package: seen = the ruler's character group is in
+// SeenCharacterTemplates (the check the Shadow Chamber uses for "unknown"); killed = the dead tag
+// XComGameState_AlienRulerManager.OnEndTacticalPlay adds to XComHQ.TacticalGameplayTags (never
+// removed). Template names and tags are those of AlienRulerTemplates in DLC_2's XComGameData.ini.
+// Without DLC_2 the templates are not found and nothing is written.
+function GetRulerLines(XComGameState_HeadquartersXCom XComHQ, out array<string> Lines)
+{
+	local X2CharacterTemplateManager CharMgr;
+	local X2CharacterTemplate Template;
+	local array<name> Rulers, DeadTags;
+	local string S;
+	local bool bSeen, bDead;
+	local int i;
+
+	Rulers.AddItem('ViperKing');
+	DeadTags.AddItem('Ruler_ViperKingDead');
+	Rulers.AddItem('BerserkerQueen');
+	DeadTags.AddItem('Ruler_BerserkerQueenDead');
+	Rulers.AddItem('ArchonKing');
+	DeadTags.AddItem('Ruler_ArchonKingDead');
+
+	Lines.Length = 0;
+	CharMgr = class'X2CharacterTemplateManager'.static.GetCharacterTemplateManager();
+	for (i = 0; i < Rulers.Length; i++)
+	{
+		Template = CharMgr.FindCharacterTemplate(Rulers[i]);
+		if (Template == none)
+			continue;
+		bSeen = XComHQ.HasSeenCharacterTemplate(Template);
+		bDead = XComHQ.TacticalGameplayTags.Find(DeadTags[i]) != INDEX_NONE;
+		if (!bSeen && !bDead)
+			continue;
+		S = "RULER|ruler=" $ Esc(Template.strCharacterName) $ "|ruler_t=" $ Rulers[i];
+		S $= "|seen=" $ (bSeen ? "1" : "0");
+		if (bDead)
+			S $= "|defeated=1";
+		Lines.AddItem(S);
+	}
 }
 
 function ExportAvatar(XComGameState_HeadquartersAlien AlienHQ)
@@ -2004,11 +2055,22 @@ function ExportSoldiers(XComGameState_HeadquartersXCom XComHQ)
 {
 	local array<XComGameState_Unit> Soldiers;
 	local XComGameState_Unit Unit;
+	local StateObjectReference BondmateRef;
 	local bool bTrainingCenter;
 
 	Soldiers = XComHQ.GetSoldiers();
 	bTrainingCenter = XComHQ.HasFacilityByName('RecoveryCenter');
 	Emit("SECTION|name=soldiers|count=" $ Soldiers.Length);
+
+	BondSoldierIDs.Length = 0;
+	BondMateIDs.Length = 0;
+	foreach Soldiers(Unit)
+	{
+		if (!Unit.HasSoldierBond(BondmateRef))
+			BondmateRef.ObjectID = 0;
+		BondSoldierIDs.AddItem(Unit.ObjectID);
+		BondMateIDs.AddItem(BondmateRef.ObjectID);
+	}
 
 	foreach Soldiers(Unit)
 	{
@@ -2055,6 +2117,8 @@ function ExportSoldier(XComGameState_HeadquartersXCom XComHQ, XComGameState_Unit
 	S $= "|dodge=" $ int(Unit.GetCurrentStat(eStat_Dodge));
 	S $= "|hack=" $ int(Unit.GetCurrentStat(eStat_Hacking));
 	S $= "|psi=" $ int(Unit.GetCurrentStat(eStat_PsiOffense));
+	S $= "|armor=" $ int(Unit.GetCurrentStat(eStat_ArmorMitigation));
+	S $= UIStatBonusFields(Unit);
 	// XComHQ.Squad itself, not the native IsUnitInSquad: after the after-action screen that one
 	// still reported a wounded soldier whom RemoveInvalidSoldiersFromSquad had taken out of Squad.
 	S $= "|in_squad=" $ (XComHQ.Squad.Find('ObjectID', Unit.ObjectID) != INDEX_NONE ? "1" : "0");
@@ -2086,10 +2150,46 @@ function ExportSoldier(XComGameState_HeadquartersXCom XComHQ, XComGameState_Unit
 	Emit(S);
 
 	ExportSoldierBonds(Unit);
+	ExportSoldierCohesion(Unit);
 	ExportSoldierAbilities(Unit, Earned);
 	ExportSoldierPerks(XComHQ, Unit, Earned, bTrainingCenter);
 	ExportSoldierTraits(Unit);
 	ExportSoldierItems(XComHQ, Unit);
+}
+
+// The soldier header (UISoldierHeader.PopulateData) shows each stat as current value plus the
+// abilities' UI markup, then "+N" from equipment. Both parts are written here when not 0:
+// <stat>_abil (GetUIStatFromAbilities) and <stat>_gear (GetUIStatFromInventory). Both only read
+// templates and states. Psi is only shown for Psi Operatives; the header has no defense.
+static function string UIStatBonusFields(XComGameState_Unit Unit)
+{
+	local array<ECharStatType> Stats;
+	local array<string> Keys;
+	local string S;
+	local int i, Value;
+
+	Stats.AddItem(eStat_Will);             Keys.AddItem("will");
+	Stats.AddItem(eStat_Offense);          Keys.AddItem("aim");
+	Stats.AddItem(eStat_HP);               Keys.AddItem("hp");
+	Stats.AddItem(eStat_Mobility);         Keys.AddItem("mob");
+	Stats.AddItem(eStat_Hacking);          Keys.AddItem("hack");
+	Stats.AddItem(eStat_ArmorMitigation);  Keys.AddItem("armor");
+	Stats.AddItem(eStat_Dodge);            Keys.AddItem("dodge");
+	if (Unit.IsPsiOperative())
+	{
+		Stats.AddItem(eStat_PsiOffense);   Keys.AddItem("psi");
+	}
+
+	for (i = 0; i < Stats.Length; i++)
+	{
+		Value = Unit.GetUIStatFromAbilities(Stats[i]);
+		if (Value != 0)
+			S $= "|" $ Keys[i] $ "_abil=" $ Value;
+		Value = Unit.GetUIStatFromInventory(Stats[i]);
+		if (Value != 0)
+			S $= "|" $ Keys[i] $ "_gear=" $ Value;
+	}
+	return S;
 }
 
 // XComGameState_Unit.HasAvailablePerksToAssign with its native HasSoldierAbility replaced by a
@@ -2219,6 +2319,56 @@ function ExportSoldierBonds(XComGameState_Unit Unit)
 		Emit("S_BOND_AVAIL|id=" $ Unit.ObjectID $ "|mate_id=" $ BondmateRef.ObjectID
 			$ "|mate=" $ Esc(Bondmate != none ? Bondmate.GetName(eNameType_Full) : "")
 			$ "|next_level=" $ (BondData.BondLevel + 1));
+	}
+}
+
+// Bond progress per pair of soldiers in this export, once per pair (under the lower id).
+// AllSoldierBonds holds the same Cohesion / BondLevel on both sides (ModifySoldierCohesion,
+// SetBondLevel). A bonded soldier gains cohesion only with the bondmate (AdjustSoldierBonds), so
+// for bonded soldiers only that pair is written; other pairs only when there is cohesion or a
+// bond can be formed. ready is the check behind the bond screen's "Create Bond" button.
+function ExportSoldierCohesion(XComGameState_Unit Unit)
+{
+	local array<int> Thresholds;
+	local SoldierBond Bond;
+	local XComGameState_Unit Mate;
+	local string S;
+	local int Index, MateIndex, MyMate, NextLevel;
+	local bool bReady;
+
+	Index = BondSoldierIDs.Find(Unit.ObjectID);
+	if (Index == INDEX_NONE)
+		return;
+	MyMate = BondMateIDs[Index];
+	Thresholds = class'X2StrategyGameRulesetDataStructures'.default.CohesionThresholds;
+
+	foreach Unit.AllSoldierBonds(Bond)
+	{
+		MateIndex = BondSoldierIDs.Find(Bond.Bondmate.ObjectID);
+		if (MateIndex == INDEX_NONE || Bond.Bondmate.ObjectID <= Unit.ObjectID)
+			continue;
+		if ((MyMate != 0 || BondMateIDs[MateIndex] != 0) && MyMate != Bond.Bondmate.ObjectID)
+			continue;
+		Mate = XComGameState_Unit(`XCOMHISTORY.GetGameStateForObjectID(Bond.Bondmate.ObjectID));
+		if (Mate == none)
+			continue;
+
+		NextLevel = Bond.BondLevel + 1;
+		bReady = class'X2StrategyGameRulesetDataStructures'.static.CanHaveBondAtLevel(Unit, Mate, NextLevel);
+		if (MyMate == 0 && Bond.Cohesion <= 0 && !bReady)
+			continue;
+
+		S = "S_COHESION|id=" $ Unit.ObjectID $ "|mate_id=" $ Mate.ObjectID;
+		S $= "|mate=" $ Esc(Mate.GetName(eNameType_Full));
+		S $= "|level=" $ Bond.BondLevel;
+		S $= "|cohesion=" $ Bond.Cohesion;
+		if (NextLevel < Thresholds.Length)
+			S $= "|threshold=" $ Thresholds[NextLevel];
+		S $= "|compat=" $ Bond.Compatibility;
+		S $= "|compat_label=" $ Esc(class'X2StrategyGameRulesetDataStructures'.static.GetSoldierCompatibilityLabel(Bond.Compatibility));
+		if (bReady)
+			S $= "|ready=1";
+		Emit(S);
 	}
 }
 

@@ -53,6 +53,23 @@ def export(seq=1, screen="UIFacilityGrid"):
     return body
 
 
+def cohesion_export(seq=1):
+    """A v9 export: soldiers 1 and 2 share one S_COHESION (under 1), soldier 3 has none; rulers in threats."""
+    body = [
+        BEGIN.format(seq=seq, screen="UISquadSelect").replace("v=7", "v=9"),
+        "SECTION|name=soldiers|count=3",
+        "SOLDIER|id=1|name=Ann|nick=|in_squad=1",
+        "S_COHESION|id=1|mate_id=2|mate=Bob|level=0|cohesion=12|threshold=30|compat=1.2000"
+        "|compat_label=High (6.0)",
+        "SOLDIER|id=2|name=Bob|nick=|in_squad=1",
+        "SOLDIER|id=3|name=Cid|nick=|in_squad=0",
+        "SECTION|name=threats|count=1",
+        "RULER|ruler=Viper King|ruler_t=ViperKing|seen=1|defeated=1",
+    ]
+    body.append(f"END|seq={seq}|lines={len(body) + 1}")
+    return body
+
+
 def log_text(*bodies):
     lines = ["Log: Log file open, 12/17/26 11:00:00", "Init: synthetic"]
     lines += [f"[0006.{i:02d}] XSE: XSE|{b}" for i, b in enumerate(bodies)]
@@ -244,6 +261,21 @@ class SoldierTest(TempLogs):
         empty = xq.soldier_text(" ", log_path=path)
         self.assertIn("# no soldier with id or name ''", empty)
         self.assertNotIn("SOLDIER|", empty)
+
+    def test_pair_record_under_both_soldiers(self):  # v9: one S_COHESION per pair, under the lower id
+        path = self.launch(*cohesion_export())
+        cohesion = "S_COHESION|id=1|mate_id=2|mate=Bob|level=0|cohesion=12|threshold=30|compat=1.2000"
+        for who in ("1", "2"):
+            with self.subTest(who=who):
+                out = xq.soldier_text(who, log_path=path).splitlines()
+                self.assertEqual([l.split("|", 1)[0] for l in out[1:3]], ["SOLDIER", "S_COHESION"])
+                self.assertTrue(out[2].startswith(cohesion))
+                self.assertIn("S_COHESION.cohesion", out[-1])
+        squad = xq.soldier_text("squad", log_path=path)
+        self.assertEqual(squad.count("S_COHESION|"), 1)
+        self.assertNotIn("S_COHESION", xq.soldier_text("3", log_path=path))
+        self.assertIn("RULER|ruler=Viper King|ruler_t=ViperKing|seen=1|defeated=1",
+                      xq.get_text(["threats"], log_path=path))
 
     def test_part_of_name_and_close_spelling(self):
         path = self.launch(*export())

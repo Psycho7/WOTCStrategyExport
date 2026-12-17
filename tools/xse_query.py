@@ -166,12 +166,8 @@ def parse_export(block) -> Export:
     return ex
 
 
-def group_section(recs, spec):
-    """Records in their original order, each main record followed by its sub-records.
-
-    A sub-record is a record type not counted in any section whose single-target ref points to a
-    counted type (S_ITEM.id -> SOLDIER.id, ...). One whose parent is not in the section stays put.
-    """
+def _sub_rules(spec):
+    """Sub-record type -> (its field, parent type, parent field), from the first such ref."""
     counted = {t for types in spec["sections"].values() for t in types}
     rules = {}
     for ref in spec["refs"]:
@@ -180,6 +176,16 @@ def group_section(recs, spec):
             dst, dst_f = ref["to"][0].split(".", 1)
             if dst in counted:
                 rules.setdefault(src, (src_f, dst, dst_f))
+    return rules
+
+
+def group_section(recs, spec):
+    """Records in their original order, each main record followed by its sub-records.
+
+    A sub-record is a record type not counted in any section whose single-target ref points to a
+    counted type (S_ITEM.id -> SOLDIER.id, ...). One whose parent is not in the section stays put.
+    """
+    rules = _sub_rules(spec)
     parent = {}
     for r in recs:
         for _, dst, dst_f in rules.values():
@@ -194,6 +200,22 @@ def group_section(recs, spec):
         else:
             mains.append(r)
     return [(r, kids.get(id(r), [])) for r in mains]
+
+
+def linked_records(recs, spec, main):
+    """Sub-records filed under another main record whose second ref to the same type points at main.
+
+    A pair of soldiers has one S_COHESION, under one of the two (id); mate_id names the other.
+    """
+    rules = _sub_rules(spec)
+    links = []
+    for ref in spec["refs"]:
+        src, src_f = ref["from"].split(".", 1)
+        rule = rules.get(src)
+        if (rule and rule[1] == main.type and src_f != rule[0] and not ref.get("list")
+                and ref["to"] == [f"{rule[1]}.{rule[2]}"]):
+            links.append((src, src_f, rule[2]))
+    return [r for r in recs for src, f, dst_f in links if r.type == src and r.get(f) == main.get(dst_f)]
 
 
 def visible_drop(spec, r, visibility):
@@ -375,7 +397,8 @@ def soldier_text(who, log_path=None, visibility="player") -> str:
     _, ex, out = _latest(log_path)
     if "soldiers" not in ex.sections:
         return "\n".join(out + ["# section 'soldiers' is not in this export"]) + "\n"
-    groups = [g for g in group_section(ex.sections["soldiers"][1], ex.spec) if g[0].type == "SOLDIER"]
+    recs = ex.sections["soldiers"][1]
+    groups = [g for g in group_section(recs, ex.spec) if g[0].type == "SOLDIER"]
     key = who.strip()
     if key.lower() == "squad":
         chosen = [(m, k) for m, k in groups if m.get("in_squad") == "1"]
@@ -387,7 +410,10 @@ def soldier_text(who, log_path=None, visibility="player") -> str:
     else:
         chosen = _find_soldiers(groups, key, out)
     marks = ({}, {})
-    shown = [_show(ex, r, visibility, out, marks) for m, k in chosen for r in [m] + merge_abilities(m, k)]
+    # A pair record of two chosen soldiers (squad) is shown once, under the first.
+    rows = [r for m, k in chosen for r in [m] + merge_abilities(m, k) + linked_records(recs, ex.spec, m)]
+    rows = list({id(r): r for r in rows}.values())
+    shown = [_show(ex, r, visibility, out, marks) for r in rows]
     if chosen and not any(shown):
         out.append("# no spoilers for this soldier")
     return "\n".join(out + _footer(marks)) + "\n"

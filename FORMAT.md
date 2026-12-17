@@ -102,9 +102,10 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 | `SECTION` | `name`、`count`（这一段实际输出的计入行数，见下文"段和计数"）。试验场没建、或取不到外星总部时另有 `status`，`count=0`；其他段没有内容时只有 `count=0` |
 | `RESOURCES` | supplies、monthly_supplies（顶部栏显示的月收入，取得到抵抗总部时才有）、intel、alloys、elerium、elerium_cores、ability_points、scientists、engineers、contacts 当前/上限（研究抵抗通讯后才有）、power 已用/产出、power_state；以下 4 个是 0/1：modular_weapons（研究了模块化武器，军械库的"武器改装"能用）、reuse_upgrades（替换下的武器配件回到仓库，不再销毁）、reuse_pcs（拆下的芯片回到仓库，不再销毁；芯片槽已满也能进芯片界面替换）、can_cure_traits（建了高级作战中心，负面特质可以靠完美任务自然痊愈）。后三个界面不直接显示：前两个由突破科研决定（`R_DONE` 里能看到），只在替换时不再弹"会被销毁"的确认框 |
 | `INV` | 仓库物品：item、item_t、qty（未改装的无限物品为 `inf`）、cat（ItemCat）、weapon_cat（武器才有）、tier、`infinite=1`、`modified=1`，改装过并装了配件的另有 upgrades、upgrades_t。能装配件的武器另有 upg_slots（配件槽总数）和 upg_used（已装配件数），界面不显示：仓库里的武器要装到士兵身上才看得到，数值就是装上后改装界面显示的。筛选规则和仓库界面一样（HideInInventory、HideIfResearched、HideIfPurchased）；无限物品仓库界面不显示，但这里会导出 |
-| `SOLDIER` | id、name、nick、rank/rank_n、class/class_t、char_t、status/status_n/status_unit（界面上显示的状态）、hq_status、mental/mental_t、will 当前/上限、hp 当前/上限、aim、mob、def、dodge、hack、psi、in_squad（在 XCOM 总部的小队名单里。编队界面之外，它表示"上一次出击的小队里还能出任务的人"，见下文"战役和时间线"）、util_slots（通用物品格数，0 时军械库不显示这一栏，如死神）、util_used（已占的通用物品格，不算不占格的物品，如骇客手环）、`grenade_slot=1`、`ammo_slot=1`、`heavy_slot=1`（有手雷、弹药、重武器槽）、pcs_slots（芯片格数，在"神经芯片植入"界面里；已装的芯片是 `slot=eInvSlot_CombatSim` 的 `S_ITEM`）、comint / comint_t（战斗智力）、ap（个人能力点）；不用意志的单位（如 SPARK）没有这三项。普通兵种在训练中心建成前 ap 换成 ap_hidden（剧透：兵营显示"??"）。`can_rank_up=1`（可以升军衔）、`perk_available=1`（本军衔还没选技能），界面不显示：界面上只有一个晋升图标，两者之一为 1 时显示；perk_available 是否已选按 `S_ABIL` 判断，见 `S_PERK` |
+| `SOLDIER` | id、name、nick、rank/rank_n、class/class_t、char_t、status/status_n/status_unit（界面上显示的状态）、hq_status、mental/mental_t、will 当前/上限、hp 当前/上限、aim、mob、def、dodge、hack、psi、armor（护甲），这些都不含装备和技能给的加成：士兵面板上显示的是"值 + 技能加成"，后面再接装备加成"+N"，两种加成分别输出为 `<属性>_abil` 和 `<属性>_gear`（属性是 will、aim、hp、mob、hack、armor、dodge、psi，非 0 时才有；psi 的两项只有灵能兵有，和面板一样；面板不显示 def），例如面板上的"生命值 11+4"是 `hp=11/11|hp_gear=4`、in_squad（在 XCOM 总部的小队名单里。编队界面之外，它表示"上一次出击的小队里还能出任务的人"，见下文"战役和时间线"）、util_slots（通用物品格数，0 时军械库不显示这一栏，如死神）、util_used（已占的通用物品格，不算不占格的物品，如骇客手环）、`grenade_slot=1`、`ammo_slot=1`、`heavy_slot=1`（有手雷、弹药、重武器槽）、pcs_slots（芯片格数，在"神经芯片植入"界面里；已装的芯片是 `slot=eInvSlot_CombatSim` 的 `S_ITEM`）、comint / comint_t（战斗智力）、ap（个人能力点）；不用意志的单位（如 SPARK）没有这三项。普通兵种在训练中心建成前 ap 换成 ap_hidden（剧透：兵营显示"??"）。`can_rank_up=1`（可以升军衔）、`perk_available=1`（本军衔还没选技能），界面不显示：界面上只有一个晋升图标，两者之一为 1 时显示；perk_available 是否已选按 `S_ABIL` 判断，见 `S_PERK` |
 | `S_BOND` | 当前羁绊：id（士兵）、mate、mate_id、level |
-| `S_BOND_AVAIL` | 可以建立的羁绊：id（士兵）、mate、mate_id、next_level。游戏只在一对士兵中的一方记"可以结羁绊"，所以通常只有其中一人有这一行，另一人身上没有反向的记录；要知道某个士兵能和谁结羁绊，两个方向都要找（`id` 或 `mate_id` 是他） |
+| `S_BOND_AVAIL` | 可以建立的羁绊：id（士兵）、mate、mate_id、next_level。游戏只在一对士兵中的一方记"可以结羁绊"，所以通常只有其中一人有这一行，另一人身上没有反向的记录；要知道某个士兵能和谁结羁绊，两个方向都要找（`id` 或 `mate_id` 是他）。`S_COHESION` 的 `ready=1` 也表示这一对可以结成或升级羁绊，按游戏的判断函数现算，不分哪一方 |
+| `S_COHESION` | 羁绊进度，每对士兵一行，挂在 id 较小的那个士兵下：id、mate_id（两人都在本次导出的士兵里）、mate、level（当前羁绊等级，0 = 未结）、cohesion（凝聚力）、threshold（下一级的门槛，满级时没有）、compat（契合度原始值）、compat_label（羁绊界面上的契合度文字，如"高 (6.2)"）、`ready=1`（可以结成或升级羁绊，和羁绊界面"创造羁绊"按钮同一个判断；升 2、3 级还要在康复中心训练）。只输出两种对：已结羁绊的两人；两人都没有羁绊，且凝聚力大于 0 或 `ready=1`。cohesion、threshold、compat 界面不显示：羁绊界面只有进度条（cohesion / threshold）和一位小数的契合度。涨分规则见下文"羁绊进度" |
 | `S_ABIL` | 已获得的技能：id（士兵）、abil、abil_t |
 | `S_TRAIT` | 性格特质：id（士兵）、trait、trait_t、desc、`positive=1`（正面特质；原版不会给）。军械库特质列表里的全部条目。新兵（rank_n=0）的特质列表界面不显示。负面特质另有 perfect_missions（带着这个特质完成的完美任务数，用于自然痊愈；剧透） |
 | `S_TRAIT_PENDING` | 整条是剧透：任务中满足了条件、还没获得的特质，任务后获得负面特质时先从这些里抽。id（士兵）、trait、trait_t、desc、`positive=1` |
@@ -135,7 +136,7 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 | `FAC_BUILD` | 建造设施列表中的一项：facility、facility_t、费用字段、power、has_power、upkeep、staff_req + has_staffing、can_build、req、时间字段（按未分配建造人员估算）、priority、unique、summary。电力检查按普通房间算：建在电力线圈房间里的设施不耗电 |
 | `GTS_UNLOCK` | 游击战术学院界面里的一项，按模板顺序，不按界面的排序：unlock、unlock_t、`purchased=1`；没买的另有费用字段、can_buy（满足要求且买得起）、req；只适用于某些兵种的另有 classes_t（兵种模板名，逗号分隔）；summary。抵抗命令卡给的同类解锁不在这里 |
 | `RES_NETWORK` | contacts（已用/上限，和联系容量检查的算法相同：正在联系的地区算已用）、contact_researched、outpost_researched、`instant_contacts=1`、`free_contact=1` |
-| `CONTINENT` | continent_id、continent、continent_t；地图显示大陆信息后（研究了无线电中继且有一个地区已解锁）另有：res_level（x/上限）、relays（x/上限）、bonus / bonus_t / bonus_summary（大陆加成卡，有卡时才有）、bonus_active。否则 `hidden=1` |
+| `CONTINENT` | continent_id、continent、continent_t；地图显示大陆信息后（研究了无线电中继且有一个地区已解锁）另有：res_level（x/上限）、relays（x/上限）、bonus / bonus_t / bonus_summary（大陆加成卡，有卡时才有）、bonus_active。否则 `hidden=1`，有加成卡时另有 hidden_bonus / hidden_bonus_t / hidden_bonus_summary（剧透：加成卡开局就定了，地图还不显示） |
 | `REGION` | region_id、region、region_t、continent_id、level（`locked` / `unlocked` / `contact` / `outpost`）、`res_hq=1`、linked（相邻地区的 region_id）。`unlocked` 及以上另有：supply（地图上显示的月收入）、chosen / chosen_t（控制该地区的天选者，只在地图显示时输出）、scan（正在进行的 `contact` / `outpost`）+ scan_hours / scan_days，以及地图上提供的下一步：`next=contact` 或 `next=outpost`，带费用字段、next_days（`最少-最多`，0 = 瞬间）、supply_after；联系另有 has_capacity（抵抗通讯容量是否足够） |
 | `FACTION` | faction_id；玩家还没揭示的势力只输出 `known=0`。已知的：`known=1`、faction、faction_t、faction_name、influence（文字）、influence_level（0-2）、order_slots；再提升影响力能解锁新槽位时 `next_slot_locked=1` |
 | `R_ORDER` | 抵抗命令槽：column（`wild` 或 faction_t）、slot，然后是 card、card_t、card_faction_t、summary，或 `empty=1` |
@@ -148,6 +149,7 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 | `DARK_EVENT` | de_id、list（`pending` = 准备中，`active` = 进行中）、de。秘密事件：`secret=1`，de 为秘密标题，另有揭示费用字段，其他一概不输出。其他事件：de_t、summary，天选者打出的标 `chosen=1` |
 | `CHOSEN` | chosen_id；还没遇到的天选者只输出 `known=0`。已知的：`known=1`、chosen（名字）、nickname、class、chosen_t、`defeated=1`、knowledge_pct（情报条，含本月增长）、encounters、extracts、captured、action（本月行动，可能为空）、hunt_stage（0-2 = 敌对势力影响力，3 = 要塞已可进攻）、rival_faction、rival_faction_t（有敌对势力时才有） |
 | `CHOSEN_TRAIT` | chosen_id、kind（`strength` / `weakness`）、slot，然后是 trait、trait_t、desc，未揭示的为 `hidden=1` |
+| `RULER` | 外星统治者（DLC_2"外星猎人"），只输出 XCOM 见过或击杀过的：ruler、ruler_t、seen（0/1，XCOM 见过这种敌人，和影子室显示名字还是"未知"同一个判断）、`defeated=1`（已击杀）。没装 DLC_2 时没有这一行。战略层界面不显示统治者，这是玩家在战术层见过的信息。逃跑、遭遇次数、剩余血量、在守哪个设施都不导出 |
 | `EVENT` | 地球仪右侧的事件列表，按界面顺序：pos、text（界面文字）、kind（图标：`staff` / `science` / `engineer` / `construction` / `psi` / `resistance`，认不出的为 `other`）、hours；hours >= 0 时另有 days，否则为 `paused=1`（暂停）或 `prompt=1`（没有进行中的隐秘行动时的提示），界面显示"--"；进行中的隐秘行动另有 action_id（对应 `COVERT`）、action_t。其他项没有模板名：游戏的事件数据里没有，要看 `R_PROJECT`、`PG_QUEUE`、`ROOM` 等记录 |
 | `END` | `seq`（和本块 `BEGIN` 相同）、`lines` = 本次导出的行数（含 `BEGIN` 和 `END` 本身） |
 | `SKIP` | 块外，见上文"触发" |
@@ -161,7 +163,7 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 |---|---|---|---|
 | resources | `RESOURCES`（总是 1） | | |
 | inventory | `INV` | | |
-| soldiers | `SOLDIER` | `S_BOND`、`S_BOND_AVAIL`、`S_ABIL`、`S_PERK`、`S_PERK_HIDDEN`、`S_TRAIT`、`S_TRAIT_PENDING`、`S_ITEM` | |
+| soldiers | `SOLDIER` | `S_BOND`、`S_BOND_AVAIL`、`S_COHESION`、`S_ABIL`、`S_PERK`、`S_PERK_HIDDEN`、`S_TRAIT`、`S_TRAIT_PENDING`、`S_ITEM` | |
 | staff | `STAFF` | | |
 | missions | `MISSION` | `M_REWARD`、`M_SITREP`、`M_DARKEVENT`、`M_CHOSEN`、`M_ENEMIES` | |
 | research | `R_AVAIL` + `R_DONE` | `RESEARCH`、`R_PROJECT` | |
@@ -171,7 +173,7 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 | gts | `GTS_UNLOCK` | | 游击战术学院没建：`no_facility` |
 | resistance | `CONTINENT` + `REGION` + `FACTION` | `RES_NETWORK`、`R_ORDER`、`R_HAND` | |
 | covert_actions | `COVERT` | `CA_STAFF`、`CA_COST` | |
-| threats | `DARK_EVENT` + `CHOSEN` | `AVATAR`、`DOOM_SOURCE`、`CHOSEN_TRAIT` | 取不到外星总部：`no_alien_hq` |
+| threats | `DARK_EVENT` + `CHOSEN` + `RULER` | `AVATAR`、`DOOM_SOURCE`、`CHOSEN_TRAIT` | 取不到外星总部：`no_alien_hq` |
 | events | `EVENT` | | |
 
 ## 共用字段
@@ -192,6 +194,18 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 - `count` 在导出时按缓存里的遭遇数据现算，通常和 `shadow_count` 相同（可能和面板不同）。游戏改了遭遇数据、却没有重新生成那两段文字时，两者会不一样。例如出击时任务还没有缓存，游戏进入战术层时直接写缓存（`XComTacticalMissionManager.InitMission`），不生成文字；这样的任务回到战略层后如果仍在地图上，`shadow_count` 为空，`count` 却有数字。
 - 类型列表（`types` 和 `shadow_crew`）不含平民和不在影子室显示的单位（如外星统治者）。`count` 不含平民，但含后者。
 - 装了 DLC_2 或某些 mod 时，影子室建成之前打开外星设施的任务界面，游戏也会写缓存，只是面板隐藏。影子室建成后，这些任务导出的是那次缓存的内容，可能早于影子室建成。
+
+## 羁绊进度
+
+`S_COHESION` 的 cohesion 是累计值，升级后不清零。原版的涨分规则（任务结算时，`AdjustSoldierBonds`）：
+
+- 每次任务掷一次 M = 5–10。抵抗命令"战争纽带"（`ResCard_BondsOfWar`，见 `R_ORDER`）生效时 M 先乘 1.25 再四舍五入。
+- 活着回来的士兵两两之间，每对增加 Round(M × compat²)。已有羁绊的士兵只和同去的搭档涨，和别人不涨。
+- cohesion 不会超过 threshold（满级时不超过最后一级的门槛）。
+- 结成 1 级羁绊时，两人和其他所有人的凝聚力清零。
+- 隐秘行动的羁绊奖励直接补到下一级门槛。
+
+还要几次任务：(threshold − cohesion) ÷ Round(M × compat²)，M 取 5 和 10 得到范围。
 
 ## 战役和时间线
 
@@ -314,6 +328,7 @@ after_export: none
 
 - 第一行是 `# export v=… seq=… load=… date=… screen=… trigger=…`，说明这份切片出自哪一份导出，没有的字段不写。读备份日志时，前面还有上一节的 `#` 说明行。
 - 每段先输出它的 `SECTION` 行，再输出记录。记录保持导出里的顺序，子记录紧跟在所属的主记录后面。哪些是子记录，由 `XseExportSpec.json` 的 `refs` 推出：不计入 count、而且指向本段一种计入 count 的记录（如 `S_ITEM.id` → `SOLDIER.id`，`R_STAFF.room_id` → `ROOM.room_id`）。找不到所属主记录的子记录留在原处。
+- `soldier` 还返回挂在别的士兵下、但另一方是这个士兵的 `S_COHESION`（`mate_id` 是他），放在他的记录最后；`soldier squad` 里两人都在时只返回一次。
 - 士兵的技能合成一行 `S_ABILS|id=<士兵>|abil=<显示名,…>|abil_t=<模板名,…>`，两个列表顺序一致，放在这个士兵的 `SOLDIER` 之后。显示名里的英文逗号写成 `,`。这一行是查询工具生成的，导出里没有。
 - 字段值已解码，只有三种字符保留转义，以免一条记录被拆开：`\` 写成 `\\`，`|` 写成 `|`，换行和其他控制字符写成 `\n` 或 `\uXXXX`。`read` 命令不受影响，仍和 `Read-XseExport.ps1` 一样全部解码。
 - `get` 默认省略（`soldier` 全部返回）：`summary`、`desc` 字段，`infinite=1` 的 `INV`，`R_DONE`。省略了东西时，末尾有一行 `# omitted: summary×20, R_DONE×35 (--full to include)`。命令行用 `--full` 取回，MCP 工具用 `full=true`。
@@ -359,6 +374,14 @@ Claude 桌面应用：在 `claude_desktop_config.json` 的 `mcpServers` 里加�
 - 隐秘行动和抵抗命令：不调用 `XComGameState_CovertAction.CanActionBeDisplayed()`，因为它可能调用的工程师、科学家奖励检查会掷随机数。导出器自己重写了这个判断，只调用 7 个已确认只读的原版奖励检查（势力影响力、揭示 / 解锁要塞、取消天选者行动、减少化身进度、寻找势力 ×2）。也不调用 `StrategyCard.CanBeRemoved()`（会建临时游戏状态）。隐秘行动风险只导出界面上显示的等级文字，从不导出预先掷好的结果或具体概率。
 - 设施：不调用 `Room.GetLootString`、`Room.GetEstimatedClearHours` 和 `XComHQ.GetFacilityBuildEstimateString`（都会建临时游戏状态）；战利品和时间根据房间里存的数值重新计算。
 - 从不调用 `XComHQ.GetAvailableTechsForResearch()`：科研树耗尽时它会随机抽一个突破科研并提交游戏状态。导出器复刻了它的筛选逻辑，但去掉了这个分支。
+
+## v8 → v9 变更
+
+- `BEGIN`：`v=9`。
+- `SOLDIER`：新增 armor，以及面板上的技能加成 `<属性>_abil` 和装备加成 `<属性>_gear`。原有的 hp、aim 等含义不变（不含这两种加成）。
+- 新记录 `S_COHESION`：羁绊进度，在 soldiers 段，不计入 count。
+- 新记录 `RULER`：外星统治者，在 threats 段，计入 count。
+- `CONTINENT`：地图还不显示的大陆新增 hidden_bonus、hidden_bonus_t、hidden_bonus_summary（剧透）。
 
 ## v7 → v8 变更
 

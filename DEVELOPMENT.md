@@ -16,7 +16,7 @@
    - 有 `Checking DLC installation for ...\Mods\WOTCStrategyExport`，说明 mod 被扫描到了；
    - 有成对的 `XSE|BEGIN` / `XSE|END`；
    - 没有与 XSE 相关的 `Error:` 或 `Accessed None`。
-5. **验证**：用 `tools\xse_query.py read` 或 `tools\Read-XseExport.ps1` 读出导出，和游戏界面截图逐项对照（见下文"验证方法"）。
+5. **验证**：用 `tools\xse_query.py read` 读出导出，和游戏界面截图逐项对照（见下文"验证方法"）。
 6. **更新文档**：改了输出就升 `XSE_Exporter.uc` 里的 `XSE_FORMAT_VERSION`，并更新 FORMAT.md。改 FORMAT.md 时必须同步改 `tools/XseExportSpec.json`，这是 `tools/Test-XseExport.ps1` 检查导出用的字段规范；查询工具也用它把子记录归到主记录下（`refs`），并标注界面不显示的字段（各记录的 `uiHidden`，和 FORMAT.md 里标"界面不显示"的字段一致），默认不返回剧透（`spoiler`、`spoilerRecord`，和 FORMAT.md 里标"剧透"的一致；什么算剧透见 CLAUDE.md）。
 
 ## 分支和提交
@@ -30,7 +30,7 @@
   - 类型：`feat`（新的导出内容）、`fix`（修正导出错误）、`docs`（只改文档）、`refactor`（不改输出的代码调整）、`build`（构建和启动脚本）、`chore`（其他杂项）。
   - 范围：`exporter`、`listener`、`scripts`、`docs` 等。
   - 输出格式有不兼容的变化（字段改名、删除或含义改变）时，在类型后加 `!`，如 `feat(exporter)!: ...`，并在正文写明变化。
-- 什么时候升 `XSE_FORMAT_VERSION`：工具和文档只支持一个格式版本（`XseExportSpec.json` 的 `version`），不做向后兼容。导出的版本和它不一样时，查询工具和 `Read-XseExport.ps1` 直接报错，`Test-XseExport.ps1` 报一个错误、不检查内容（见 FORMAT.md 的"格式版本"）。版本号的用处是发现游戏里装的 mod 和仓库里的工具对不上，比如改了格式却忘了重新编译。所以只要 `XseExportSpec.json` 要跟着改，也就是增删了记录或字段、或字段含义变了，就升版本，同一个 PR 里一起改：spec 的 `version`、FORMAT.md、`tools/tests` 里样本的 `v=`（`check-*.txt`、`watch-*.txt`；单元测试从 spec 读版本）。FORMAT.md 不写版本变更记录，变化写在 PR 和提交正文里。只把输出改成符合 FORMAT.md 的修复（比如在建设施原来错导成空房）不升，在 PR 里写明即可。
+- 什么时候升 `XSE_FORMAT_VERSION`：工具和文档只支持一个格式版本（`XseExportSpec.json` 的 `version`），不做向后兼容。导出的版本和它不一样时，查询工具直接报错，`Test-XseExport.ps1` 报一个错误、不检查内容（见 FORMAT.md 的"格式版本"）。版本号的用处是发现游戏里装的 mod 和仓库里的工具对不上，比如改了格式却忘了重新编译。所以只要 `XseExportSpec.json` 要跟着改，也就是增删了记录或字段、或字段含义变了，就升版本，同一个 PR 里一起改：spec 的 `version`、FORMAT.md、`tools/tests` 里样本的 `v=`（`check-*.txt`；单元测试从 spec 读版本）。FORMAT.md 不写版本变更记录，变化写在 PR 和提交正文里。只把输出改成符合 FORMAT.md 的修复（比如在建设施原来错导成空房）不升，在 PR 里写明即可。
 
 ### CI
 
@@ -38,8 +38,7 @@ GitHub Actions（`.github/workflows/script-tests.yml`）在 PR 和 `main` 上跑
 
 ```powershell
 pwsh -File tools/tests/Invoke-CheckSamples.ps1     # 格式自检脚本和 XseExportSpec.json
-pwsh -File tools/tests/Test-WatchXseExport.ps1     # 归档脚本，约 40 秒
-python -m unittest discover -s tools/tests -p "test_*.py"   # 查询工具，含和 Read-XseExport.ps1 的一致性测试
+python -m unittest discover -s tools/tests -p "test_*.py"   # 查询工具
 ```
 
 Python 测试只用标准库；没装 `mcp` 包时，MCP 入口的冒烟测试会跳过。CI 里装了 `mcp`，本机要连它一起跑：`uv run --python 3.12 --with "mcp>=2,<3" python -m unittest discover -s tools/tests -p "test_*.py"`。
@@ -84,7 +83,7 @@ War of the Chosen SDK 装好后不能直接命令行编译，需要先改三处�
 | 没有 `Trim()`；字符串里 `"\\"` 是一个反斜杠，`"\n"` 不是换行 | 写代码前查 `Core\Classes\Object.uc` 和 `Globals.uci`。日志用 `` `log(msg,,'Tag') ``，枚举转名字用 `GetEnum(Enum'X', v)` |
 | `SetTimer` 挂在 `WorldInfo` 上被拒（`SetTimer() called on bStatic Actor`） | WorldInfo 是静态 Actor。计时器挂到 `` `HQPRES `` 或一个正常的 UIScreen 上。注意 HQPRES 不是一直存在的：每次换地图（读档、战术层和战略层之间切换）后它都是新对象，不要保存它的引用 |
 | 要跨读档、跨换地图保留的状态（导出序号、load 计数、去重记录） | listener 和其他对象的实例变量能不能跨读档保留，源码里看不出来。状态放在 DLCInfo 类的类默认值上，只在它自己的 static 函数里用 `default.X = ...` 修改。运行时给 `default.X` 赋值只能用于 config 变量（`Engine\Classes\GameInfo.uc` 的注释说非 config 变量会编译报错），所以声明成 `var config`，但绝不调用 `SaveConfig` / `StaticSaveConfig`，也不加 ini 条目。只存 int、string 和它们的数组，不存 Actor、界面或游戏状态的引用。写法还没编译验证，见"还没验证的情况" |
-| Launch.log 里中文变成乱码 | Launch.log 只能写 ASCII。所有显示名都转成 `\uXXXX`，由 `Read-XseExport.ps1` 解码，不要改回直接输出中文 |
+| Launch.log 里中文变成乱码 | Launch.log 只能写 ASCII。所有显示名都转成 `\uXXXX`，由 `xse_query.py` 解码，不要改回直接输出中文 |
 | 散兵、圣殿骑士的左手武器显示名是 `Error! WristBladeLeft_MG has no FriendlyName!` | 外观用的副手物品没有本地化名。`CleanItemName()` 把这种名字置空，只保留模板名 |
 | 正在建造的房间导成了 `state=empty` | 设施建好之前没有挂到房间上（`Room.GetFacility()` 为空），而是房间的建造项目（`XComGameState_HeadquartersProjectBuildFacility`）的 `ProjectFocus`。照原版 `UIFacilityGrid_FacilityOverlay.GetFacility` 从项目取 |
 

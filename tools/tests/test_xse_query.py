@@ -2,8 +2,7 @@
 
     python -m unittest discover -s tools/tests -p "test_*.py"
 
-Logs are written to a temporary folder. The consistency test also runs Read-XseExport.ps1 and is
-skipped when pwsh is not installed.
+Logs are written to a temporary folder.
 """
 import os
 import shutil
@@ -385,36 +384,6 @@ class VisibilityTest(TempLogs):
         self.assertNotIn("SOLDIER|", "\n".join(out))
         self.assertIn("# no spoilers for this soldier", xq.soldier_text("1", log_path=self.launch(*export())
                                                                          , visibility="spoiler"))
-
-
-@unittest.skipUnless(shutil.which("pwsh"), "pwsh not installed")
-class SameAsPowerShellTest(unittest.TestCase):
-    """read gives the same text as Read-XseExport.ps1 for every synthetic log in tools/tests."""
-
-    def pwsh(self, log, all_exports):
-        script = TOOLS / "Read-XseExport.ps1"
-        cmd = ("[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); "
-               f"& '{script}' -LogPath '{log}'" + (" -All" if all_exports else ""))
-        r = subprocess.run(["pwsh", "-NoProfile", "-Command", cmd], capture_output=True)
-        return r.stdout.decode("utf-8").replace("\r\n", "\n").rstrip("\n")
-
-    def test_samples(self):
-        samples = sorted((TOOLS / "tests").glob("watch-*.txt"))
-        self.assertTrue(samples)
-        tmp = Path(tempfile.mkdtemp(prefix="xse_query_test_"))
-        self.addCleanup(shutil.rmtree, tmp, True)
-        for name, v in (("older.log", "v=1"), ("newer.log", f"v={V + 1}"), ("none.log", None)):
-            lines = [l.replace(f"v={V}|", f"{v}|" if v else "") for l in export(3)]
-            (tmp / name).write_text(log_text(*export(1), *lines), encoding="utf-8")
-            samples.append(tmp / name)   # another format version: the same error from both
-        for log in samples:
-            for all_exports in (False, True):
-                with self.subTest(log=log.name, all=all_exports):
-                    try:
-                        mine = xq.read_text(all_exports, log_path=str(log), visibility="all").rstrip("\n")
-                    except xq.XseError as e:
-                        mine = str(e)
-                    self.assertEqual(mine, self.pwsh(log, all_exports))
 
 
 class UsabilityTest(TempLogs):

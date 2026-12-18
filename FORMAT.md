@@ -295,7 +295,7 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 
 ## 读取导出
 
-`xse_query.py read --visibility all` 和 `Read-XseExport.ps1` 的输出相同，测试里逐字节对照。`read` 默认不含剧透，规则和查询命令一样（见"查询工具"的 visibility）；`Read-XseExport.ps1` 不过滤。`xse_query.py` 只用 Python 3.9+ 标准库，没有 pwsh 的环境也能用。
+`xse_query.py read` 默认不含剧透，规则和查询命令一样（见"查询工具"的 visibility）；`--visibility all` 时不过滤。`xse_query.py` 只用 Python 3.9+ 标准库。
 
 ```
 python tools/xse_query.py read                        # 最新一次导出，已解码
@@ -303,11 +303,6 @@ python tools/xse_query.py read --all                  # 这个日志里的全部
 python tools/xse_query.py read --log-path <文件>      # 读别的日志，如某个 Launch-backup-*.log
 python tools/xse_query.py read --raw                  # 不解码 \uXXXX
 python tools/xse_query.py read --visibility all       # 包括剧透
-
-pwsh -File tools\Read-XseExport.ps1                   # 最新一次导出，已解码
-pwsh -File tools\Read-XseExport.ps1 -All              # 这个日志里的全部导出
-pwsh -File tools\Read-XseExport.ps1 -LogPath <文件>   # 读别的日志，如某个 Launch-backup-*.log
-pwsh -File tools\Read-XseExport.ps1 -Raw              # 不解码 \uXXXX
 ```
 
 `xse_query.py` 默认读 `Launch.log` 的位置：设了环境变量 `XSE_LOG_DIR` 时是这个目录下的 `Launch.log`；否则（Windows）是"文档"文件夹下的 `my games\XCOM2 War of the Chosen\XComGame\Logs\Launch.log`，"文档"被 OneDrive 重定向时也能找到。其他系统上必须设 `XSE_LOG_DIR` 或用 `--log-path`。`--log-path` 也可以是日志目录。
@@ -318,17 +313,17 @@ pwsh -File tools\Read-XseExport.ps1 -Raw              # 不解码 \uXXXX
 # Launch.log has no complete export. Reading an earlier game process's log: <文件名> (last written <修改时间>)
 ```
 
-这一行说明读到的是上一次游戏进程的导出，不一定是玩家现在的状态。`-LogPath` 指向备份日志时只读那一个文件。都没有导出时输出一行错误，退出码为 1。
+这一行说明读到的是上一次游戏进程的导出，不一定是玩家现在的状态。`--log-path` 指向备份日志时只读那一个文件。都没有导出时输出一行错误，退出码为 1。
 
 ### 格式版本
 
-工具和本文只支持一个格式版本，即 `XseExportSpec.json` 的 `version`（和 mod 的 `XSE_FORMAT_VERSION` 一致），不兼容旧版本。读到的导出 `BEGIN` 的 `v` 不是这个版本时（游戏里装的是旧 mod，或者 mod 比工具新），`xse_query.py` 的所有命令和 `Read-XseExport.ps1` 都不输出导出，只输出一行错误，退出码为 1；MCP 工具返回 `# error: ` 开头的这一行。错误写明是哪一份导出、它的版本和工具的版本，以及该怎么做：导出比工具旧时部署新版 mod、重启游戏再导出一次，比工具新时把工具更新到 mod 对应的版本。`read --all` 里只要有一份不是这个版本也是这样。
+工具和本文只支持一个格式版本，即 `XseExportSpec.json` 的 `version`（和 mod 的 `XSE_FORMAT_VERSION` 一致），不兼容旧版本。读到的导出 `BEGIN` 的 `v` 不是这个版本时（游戏里装的是旧 mod，或者 mod 比工具新），`xse_query.py` 的所有命令都不输出导出，只输出一行错误，退出码为 1；MCP 工具返回 `# error: ` 开头的这一行。错误写明是哪一份导出、它的版本和工具的版本，以及该怎么做：导出比工具旧时部署新版 mod、重启游戏再导出一次，比工具新时把工具更新到 mod 对应的版本。`read --all` 里只要有一份不是这个版本也是这样。
 
 ```
 This export (seq=53) is format v10, but these tools read only format v11: the mod in the game and the tools do not match. Deploy the newest mod (build.cmd), restart the game and export again.
 ```
 
-`Test-XseExport.ps1` 对这样的导出报一个错误，不检查它的内容。归档脚本 `Watch-XseExport.ps1` 只读 `BEGIN`、`CAMPAIGN` 和 `PHASE`，什么版本的导出都照常归档。
+`Test-XseExport.ps1` 对这样的导出报一个错误，不检查它的内容。
 
 ## 查询工具
 
@@ -370,7 +365,7 @@ after_export: none
 - 每段先输出它的 `SECTION` 行，再输出记录。记录保持导出里的顺序，子记录紧跟在所属的主记录后面。哪些是子记录，由 `XseExportSpec.json` 的 `refs` 推出：不计入 count、而且指向本段一种计入 count 的记录（如 `S_ITEM.id` → `SOLDIER.id`，`R_STAFF.room_id` → `ROOM.room_id`）。找不到所属主记录的子记录留在原处。
 - `soldier` 还返回挂在别的士兵下、但另一方是这个士兵的 `S_COHESION`（`mate_id` 是他），放在他的记录最后；`soldier squad` 里两人都在时只返回一次。
 - 士兵的技能合成一行 `S_ABILS|id=<士兵>|abil=<显示名,…>|abil_t=<模板名,…>`，两个列表顺序一致，放在这个士兵的 `SOLDIER` 之后。显示名里的英文逗号写成 `,`。这一行是查询工具生成的，导出里没有；`explain S_ABILS` 返回 `S_ABIL` 的说明。
-- 字段值已解码，只有三种字符保留转义，以免一条记录被拆开：`\` 写成 `\\`，`|` 写成 `|`，换行和其他控制字符写成 `\n` 或 `\uXXXX`。`read` 命令不受影响，仍和 `Read-XseExport.ps1` 一样全部解码。
+- 字段值已解码，只有三种字符保留转义，以免一条记录被拆开：`\` 写成 `\\`，`|` 写成 `|`，换行和其他控制字符写成 `\n` 或 `\uXXXX`。`read` 命令不受影响，仍全部解码。
 - `get --id`（MCP 工具 `ids`）：按主记录和它的子记录成组匹配，匹配的组整组返回，不省略任何东西。主记录的 id 字段（`id`、`*_id`）或模板名（`*_t`）是这个值，或者某条子记录的模板名（`*_t`）是这个值，这一组就匹配；例如 `Chosen_Warlock` 只出现在 `MISSION` 下的 `M_CHOSEN` 里，按它能查到这个任务。子记录的 id 字段不参与匹配：它们是所属主记录的 id 或指向别的记录（如 `S_BOND.mate_id`），参与的话，按士兵 1 查会把和 1 结成羁绊的士兵也查出来。`SECTION` 行照常输出，`count` 仍是全段的；紧接着有一行 `# picked by id: 1 of the 10 records in this section`，两个数是筛选后和筛选前的组数。用 `all` 时，没有匹配记录的段不输出；都没找到时有一行说明。写成 `段名:id`（如 `build_items:SniperRifle_MG_Schematic`）时只在这一段里筛选；不加段名的 id 对所有段生效。没有任何 id 作用于的段整段返回，所以 `get resources build_items --id build_items:X` 返回全部 resources 和筛选后的 build_items。
 - `get` 默认省略（`soldier` 全部返回）：`summary`、`desc` 字段，`infinite=1` 的 `INV`，`R_DONE`。省略了东西时，末尾有一行 `# omitted: summary×20, R_DONE×35 (--full to include)`。命令行用 `--full` 取回，MCP 工具用 `full=true`。
 - 返回的记录里出现了界面不显示的字段时，末尾有一行 `# not shown in the game UI …`，列出这些字段（`记录.字段`）。哪些字段算界面不显示，由 `XseExportSpec.json` 里各记录的 `uiHidden` 决定，和本文标"界面不显示"的字段一致；只表示可能和界面不同，具体差别看本文。剧透不列在这一行，见下面的 visibility。

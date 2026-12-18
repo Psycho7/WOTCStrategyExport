@@ -32,7 +32,7 @@ _UNSAFE = re.compile(r"[\\|\x00-\x1f]")
 
 
 def decode(s: str) -> str:
-    """Undo the exporter's escapes (\\uXXXX, \\n, \\\\) like Read-XseExport.ps1; join UTF-16 surrogates."""
+    """Undo the exporter's escapes (\\uXXXX, \\n, \\\\); join UTF-16 surrogates."""
     s = _ESC.sub(lambda m: chr(int(m[1], 16)) if m[1] else "\n" if m[0] == "\\n" else "\\", s)
     return s.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
 
@@ -85,7 +85,7 @@ def scan_log(path: Path) -> Log:
     text = data.decode("utf-16" if utf16 else "utf-8-sig", "replace")
     log.opened = _log_opened(text)
     cur, secs = None, None
-    # Everything after the first "XSE|" of a line, like Read-XseExport.ps1
+    # Everything after the first "XSE|" of a line
     for m in re.finditer(r"XSE\|([^\r\n]*)", text):
         body = m[1]
         if body.startswith("BEGIN|"):
@@ -105,7 +105,7 @@ def scan_log(path: Path) -> Log:
 
 
 def locate(log_path: str | None = None) -> Log:
-    """The log with the latest complete export, falling back to backups like Read-XseExport.ps1."""
+    """The log with the latest complete export, falling back to backups."""
     path = resolve_log_path(log_path)
     log = scan_log(path)
     if log.blocks:
@@ -159,8 +159,7 @@ def load_spec():
 
 
 def check_version(begin, spec):
-    """An export of another format version than the spec's is an error: the tools read only one.
-    Read-XseExport.ps1 prints the same message."""
+    """An export of another format version than the spec's is an error: the tools read only one."""
     v, want = begin.value("v"), str(spec["version"])
     if v == want:
         return
@@ -305,8 +304,8 @@ def _latest(log_path, keys=("v", "seq", "load", "date", "screen", "trigger", "se
 
 
 def read_text(all_exports=False, raw=False, log_path=None, visibility="player") -> str:
-    """The latest (or every) complete export, decoded. With visibility "all" this is the output
-    of Read-XseExport.ps1; otherwise records and fields are left out as in get."""
+    """The latest (or every) complete export, decoded. With visibility "all" nothing is left out;
+    otherwise records and fields are left out as in get."""
     log = locate(log_path)
     out = [log.note, ""] if log.note else []
     spec = load_spec()

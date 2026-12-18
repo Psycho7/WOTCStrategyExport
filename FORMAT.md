@@ -351,7 +351,7 @@ after_export: none
 # nothing was logged after this export; this does not mean the game state is unchanged
 ```
 
-- `old_process=1`：读的是备份日志，这时第一行是上一节的 `#` 说明行。
+- `old_process=1`：读的是备份日志（`Launch-backup-*.log`），自动改读的和用 `--log-path` 指定的都算。只有自动改读时，第一行才是上一节的 `#` 说明行。
 - `export`：最新导出的 `BEGIN` 字段，`campaign` 取自 `CAMPAIGN`。
 - `selected_mission`：`BEGIN` 有 `selected_mission` 时（停在任务界面或编队界面），下一行给出这个任务的 id、mission、op、source_t、region、difficulty（取自同一份导出的 `MISSION`）。
 - `real_time`：本机时间。`exported` 是导出写进日志的时间，由日志第一行 `Log file open` 的时间加上 `BEGIN` 行开头的秒数算出，可能差一两秒；日志里没有这两样时不输出。`log_written` 是日志文件最后写入的时间。

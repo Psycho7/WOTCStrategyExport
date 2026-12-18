@@ -67,7 +67,8 @@ class Log:
     blocks: list = field(default_factory=list)  # complete BEGIN..END blocks, line bodies
     after: list = field(default_factory=list)   # SKIP / PHASE lines after the last complete block
     open_block: bool = False                    # a BEGIN without END after the last block
-    note: str | None = None                     # the "# ..." line when a backup is read
+    backup: bool = False                        # a Launch-backup-*.log: an earlier game process's log
+    note: str | None = None                     # the "# ..." line when the fallback reads a backup
     opened: datetime | None = None              # "Log file open, 12/16/26 18:36:56" (local time)
     begin_secs: list = field(default_factory=list)  # each block's "[0728.81]": seconds after opened
 
@@ -80,13 +81,14 @@ def _log_opened(text):
         return None
 
 
+_BACKUP_NAME = re.compile(r"launch-backup-.*\.log", re.I)
 # "[0035.89] XSE: XSE|RECORD|key=value|..." (the timestamp can be turned off in the engine). Other
 # lines that merely contain "XSE|" (a script quoting an export line) are not export lines.
 _XSE_LINE = re.compile(r"^(?:\[(?:(\d+\.\d+)|[^\]\r\n]*)\] )?XSE: XSE\|([^\r\n]*)", re.M)
 
 
 def scan_log(path: Path) -> Log:
-    log = Log(path)
+    log = Log(path, backup=bool(_BACKUP_NAME.fullmatch(path.name)))
     if not path.is_file():
         return log
     data = path.read_bytes()  # shared access on Windows: the running game is not disturbed
@@ -370,7 +372,7 @@ def _selected_mission_line(ex):
 def status_text(log_path=None) -> str:
     log, ex, _ = _latest(log_path)
     out = [log.note] if log.note else []
-    out.append(f"source={log.path.name} old_process={int(bool(log.note))}")
+    out.append(f"source={log.path.name} old_process={int(log.backup)}")
     keys = ("v", "seq", "load", "load_kind", "date", "screen", "trigger", "rewind", "history",
             "selected_mission")
     out.append("export: " + " ".join(f"{k}={ex.begin.value(k)}" for k in keys if ex.begin.get(k) is not None))

@@ -208,6 +208,12 @@ class StatusTest(TempLogs):
         self.assertIn("old_process=1", out)
         self.assertIn("after_export: PHASE|phase=tactical", out)
 
+    def test_backup_passed_directly(self):
+        # Read on purpose, the backup is still an earlier process's log; only the fallback has the note.
+        path = self.write("Launch-backup-2026.12.16-10.00.00.log", *export(7))
+        out = xq.status_text(str(path))
+        self.assertTrue(out.startswith("source=Launch-backup-2026.12.16-10.00.00.log old_process=1\n"))
+
     def test_open_block(self):
         out = xq.status_text(self.launch(*export(1), *export(2)[:4]))
         self.assertIn("seq=1", out)

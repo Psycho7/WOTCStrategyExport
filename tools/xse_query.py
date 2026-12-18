@@ -80,6 +80,11 @@ def _log_opened(text):
         return None
 
 
+# "[0035.89] XSE: XSE|RECORD|key=value|..." (the timestamp can be turned off in the engine). Other
+# lines that merely contain "XSE|" (a script quoting an export line) are not export lines.
+_XSE_LINE = re.compile(r"^(?:\[(?:(\d+\.\d+)|[^\]\r\n]*)\] )?XSE: XSE\|([^\r\n]*)", re.M)
+
+
 def scan_log(path: Path) -> Log:
     log = Log(path)
     if not path.is_file():
@@ -89,13 +94,11 @@ def scan_log(path: Path) -> Log:
     text = data.decode("utf-16" if utf16 else "utf-8-sig", "replace")
     log.opened = _log_opened(text)
     cur, secs = None, None
-    # Everything after the first "XSE|" of a line
-    for m in re.finditer(r"XSE\|([^\r\n]*)", text):
-        body = m[1]
+    for m in _XSE_LINE.finditer(text):
+        body = m[2]
         if body.startswith("BEGIN|"):
             cur = []
-            stamp = re.match(r"\[(\d+\.\d+)\]", text[text.rfind("\n", 0, m.start()) + 1:m.start()])
-            secs = float(stamp[1]) if stamp else None
+            secs = float(m[1]) if m[1] else None
         if body.startswith(("SKIP|", "PHASE|")):  # outside blocks; kept even after an unfinished BEGIN
             log.after.append(body)
         if cur is not None:

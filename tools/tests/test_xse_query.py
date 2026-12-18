@@ -213,6 +213,20 @@ class StatusTest(TempLogs):
         self.assertIn("seq=1", out)
         self.assertIn("started but not finished", out)
 
+    def test_only_xse_log_lines(self):
+        # A line that only quotes "XSE|BEGIN" is not an export line, so no export is left open.
+        out = xq.status_text(str(TOOLS / "tests" / "check-valid.txt"))
+        self.assertIn("seq=4", out)
+        self.assertNotIn("started but not finished", out)
+
+    def test_lines_without_timestamp(self):
+        text = "Log: Log file open, 12/17/26 11:00:00\r\n" + "".join(f"XSE: XSE|{b}\r\n" for b in export(5))
+        (self.dir / "Launch.log").write_bytes(text.encode("utf-8"))
+        log = xq.locate(str(self.dir / "Launch.log"))
+        self.assertEqual(log.begin_secs, [None])
+        self.assertEqual(log.blocks[0], export(5))   # no "\r" left at the ends
+        self.assertIn("seq=5", xq.status_text(str(self.dir / "Launch.log")))
+
     def test_phase_after_aborted_export(self):
         # An export that never wrote END must not hide the lines logged after it.
         path = self.launch(*export(1), *export(2)[:4], "PHASE|phase=tactical|seq=3|campaign=c|date=d")

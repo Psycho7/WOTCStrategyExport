@@ -41,7 +41,9 @@ pwsh -File tools/tests/Invoke-CheckSamples.ps1     # 格式自检脚本和 XseEx
 python -m unittest discover -s tools/tests -p "test_*.py"   # 查询工具
 ```
 
-Python 测试只用标准库；没装 `mcp` 包时，MCP 入口的冒烟测试会跳过。CI 里装了 `mcp`，本机要连它一起跑：`uv run --python 3.12 --with "mcp>=2,<3" python -m unittest discover -s tools/tests -p "test_*.py"`。
+Python 测试只用标准库；没装 `mcp` 包时，MCP 入口的冒烟测试会跳过。CI 里装了 `mcp`，本机要连它一起跑：`uv run --with "mcp>=2,<3" python -m unittest discover -s tools/tests -p "test_*.py"`。
+
+Windows 上如果智能应用控制（Smart App Control）拦下 uv 自带的 Python，会报 `os error 4551` 或 "Application Control policy has blocked this file"。这时改装 python.org 的 Python，并在 uv 的配置文件里设 `python-preference = "only-system"`。
 
 CI 不编译 mod，也不碰游戏：编译要用 War of the Chosen SDK，CI 里没有。所以 CI 通过只说明脚本没问题，改了 UnrealScript 仍要在本机编译、进游戏验证。改了 `tools/` 下的脚本，推送前先在本机跑一遍上面的测试。
 

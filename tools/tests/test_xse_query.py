@@ -532,7 +532,7 @@ def roster_export(seq=1):
 
 
 class IssuesTest(TempLogs):
-    """xse-issues.md: selected_mission, ids per section, explain S_ABILS, the roster."""
+    """Reported usability issues: selected_mission, ids per section, explain S_ABILS, the roster."""
 
     def setUp(self):
         super().setUp()

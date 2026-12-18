@@ -804,7 +804,8 @@ def roster_text(top=20, log_path=None, visibility="player") -> str:
 
 BRIEFING_VERSION = 2
 
-# What an empty staff slot does when filled (FORMAT.md, 战略概览; KB strategy/base-facilities.md §7)
+# What an empty staff slot does when filled (FORMAT.md, 战略概览): the slot templates' FillFn in
+# X2StrategyElement_DefaultStaffSlots, _XpackStaffSlots, _DLC_Day90StaffSlots; the amounts are config
 SLOT_EFFECTS = {
     "ResCommsStaffSlot": "联络容量 +2",
     "ResCommsBetterStaffSlot": "联络容量 +4",
@@ -828,7 +829,8 @@ CHOSEN_LEVELS = ((24, "开始"), (49, "破坏者"), (74, "哨兵"), (99, "收藏
 CHOSEN_LEVEL_EFFECTS = {"哨兵": "宿敌派系隐秘行动风险几率 +25", "收藏家": "战斗中绑架几率 ×2",
                         "突袭者": "可执行复仇者号突袭"}
 # Monthly actions the rival faction's "counter Chosen activity" covert action cancels when it starts
-# before they fire: the timed ones (KB enemies/chosen.md §5)
+# before they fire: the timed ones (X2StrategyElement_DefaultCovertActions.OnCancelChosenActivityStarted
+# counters only an action with bActionUsesTimer)
 CHOSEN_COUNTERABLE = {"ChosenAction_Retribution", "ChosenAction_Sabotage", "ChosenAction_AvengerAssault"}
 CHOSEN_NOT_COUNTERABLE = {"ChosenAction_Training", "ChosenAction_DarkEvent"}
 HUNT_STEPS = {"CovertAction_RevealChosenMovements": "I", "CovertAction_RevealChosenStrengths": "II",
@@ -1286,7 +1288,7 @@ class _Briefing:
 
     def contact_plan(self, regions):
         """dist_to_outpost per region, unit intel price per link (est), and a function that finds
-        the cheapest chain of contacts to a region. KB strategy/geo-resistance.md §2."""
+        the cheapest chain of contacts to a region. XComGameState_WorldRegion.GetContactCostAmount."""
         links = {rid: [x for x in r.get("linked", "").split(",") if x in regions] for rid, r in regions.items()}
         outposts = [rid for rid, r in regions.items() if r.get("level") == "outpost" or r.get("res_hq") == "1"]
         dist = {rid: 0 for rid in outposts}

@@ -49,9 +49,13 @@ def resolve_log_path(log_path: str | None) -> Path:
     if os.environ.get("XSE_LOG_DIR"):
         return Path(os.environ["XSE_LOG_DIR"]) / "Launch.log"
     if os.name == "nt":  # the real Documents folder, also when it is redirected (OneDrive)
-        import ctypes
-        buf = ctypes.create_unicode_buffer(260)
-        if ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buf) == 0:  # CSIDL_PERSONAL
+        try:
+            import ctypes
+            buf = ctypes.create_unicode_buffer(260)
+            found = ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buf) == 0  # CSIDL_PERSONAL
+        except (ImportError, AttributeError, OSError):  # no ctypes, or the call is blocked: use the hint
+            found = False
+        if found:
             return Path(buf.value) / LOG_SUBDIR / "Launch.log"
     raise XseError("No log path: pass --log-path, or set XSE_LOG_DIR to the game's Logs folder "
                    "(Documents/my games/XCOM2 War of the Chosen/XComGame/Logs).")

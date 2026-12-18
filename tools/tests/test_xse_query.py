@@ -12,6 +12,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 TOOLS = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(TOOLS))
@@ -156,6 +157,26 @@ class ReadTest(TempLogs):
     def test_missing(self):
         with self.assertRaisesRegex(xq.XseError, "does not exist"):
             xq.read_text(log_path=str(self.dir / "Launch.log"))
+
+
+class DocumentsFolderTest(unittest.TestCase):
+    """Without --log-path or XSE_LOG_DIR, Windows asks the shell for the Documents folder."""
+
+    def assert_hint(self):
+        env = {k: v for k, v in os.environ.items() if k != "XSE_LOG_DIR"}
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(xq.os, "name", "nt"):
+            with self.assertRaisesRegex(xq.XseError, "pass --log-path, or set XSE_LOG_DIR"):
+                xq.resolve_log_path(None)
+
+    def test_no_ctypes(self):
+        with mock.patch.dict(sys.modules, {"ctypes": None}):   # import ctypes raises ImportError
+            self.assert_hint()
+
+    def test_shell_call_fails(self):
+        broken = mock.MagicMock()
+        broken.windll.shell32.SHGetFolderPathW.side_effect = OSError("blocked")
+        with mock.patch.dict(sys.modules, {"ctypes": broken}):
+            self.assert_hint()
 
 
 class StatusTest(TempLogs):

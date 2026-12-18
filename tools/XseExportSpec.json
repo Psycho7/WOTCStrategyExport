@@ -239,7 +239,7 @@
       "optional": ["chosen", "nickname", "class", "chosen_t", "defeated", "knowledge_pct", "encounters", "extracts", "captured", "action", "action_t", "hunt_stage", "rival_faction", "rival_faction_t"]
     },
     "CHOSEN_TRAIT": { "scope": "block", "required": ["chosen_id", "kind", "slot"], "optional": ["hidden", "trait", "trait_t", "desc"] },
-    "RULER": { "scope": "block", "required": ["ruler", "ruler_t", "seen"], "optional": ["defeated"] },
+    "RULER": { "scope": "block", "required": ["ruler", "ruler_t", "seen"], "optional": ["defeated"], "uiHidden": ["ruler", "ruler_t", "seen", "defeated"] },
     "EVENT": { "scope": "block", "required": ["pos", "text", "kind", "hours"], "optional": ["days", "paused", "prompt", "action_id", "action_t"], "uiHidden": ["hours"] },
     "RECRUIT": {
       "scope": "block",
@@ -264,7 +264,7 @@
     },
     "BM_BUY": {
       "scope": "block",
-      "uiHidden": ["name", "kind", "qty", "cost", "cost_t", "afford", "stale", "desc"],
+      "uiHidden": ["pos", "name", "kind", "reward_t", "target_t", "qty", "cost", "cost_t", "afford", "stale", "desc"],
       "required": ["pos", "name", "kind", "reward_t", "cost", "cost_t", "afford", "desc"],
       "optional": ["target_t", "qty", "stale"]
     },
@@ -277,7 +277,7 @@
     },
     "BM_SELL": {
       "scope": "block",
-      "uiHidden": ["item", "qty", "interest", "batch", "price", "price_pending"],
+      "uiHidden": ["item", "item_t", "qty", "interest", "batch", "price", "price_pending"],
       "required": ["item", "item_t", "qty"],
       "optional": ["interest", "batch", "price", "price_pending"]
     },

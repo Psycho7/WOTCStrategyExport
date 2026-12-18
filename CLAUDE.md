@@ -14,11 +14,11 @@ XCOM 2: War of the Chosen 的只读 mod，把战略层信息写进 Launch.log，
 - 写代码前先查 SDK 源码（`Development\SrcOrig`）确认类名、字段和函数，不凭记忆猜。名字像 `Get...` 的函数也要读到底，确认没有副作用。
 - 编译或运行出错时，先读完整的错误输出再改，不要盲目重试。编译要求 0 错误 0 警告。
 - **不做向后兼容**：工具和文档只支持当前格式版本。导出的版本和工具的 spec 版本不一样，工具直接报错（提示部署新版 mod 后重新导出），不做任何兼容处理；FORMAT.md 不写版本变更记录。
-- 改了输出格式（记录或字段的增删、含义变化，也就是 `tools/XseExportSpec.json` 要跟着改的变化）照样升 `XSE_FORMAT_VERSION`，用来发现 mod 和工具对不上；同时改 spec 的 `version`、`FORMAT.md` 和测试样本。只把输出改成符合 FORMAT.md 的修复不升版本，见 `DEVELOPMENT.md` 的"分支和提交"一节。
+- mod 的导出变了（记录或字段的增删、含义变化）才升 `XSE_FORMAT_VERSION`，用来发现 mod 和工具对不上；同时改 spec 的 `version`、`FORMAT.md` 和测试样本。导出不变、只改 spec 里的标记（如 `uiHidden`、`spoiler`）不升；只把输出改成符合 FORMAT.md 的修复也不升。briefing 的输出变了升 `xse_query.py` 的 `BRIEFING_VERSION`。见 `DEVELOPMENT.md` 的"分支和提交"一节。
 
 ## 仓库规则
 
 - 仓库是公开的。不进仓库：交接或临时文档、导出样本（`exports/`）、本机用户名和用户目录路径、个人邮箱。只留在本机的文件命名为 `*.local.*`（如 `NOTES.local.md`），`.gitignore` 已忽略。
 - 文档只写中文，暂时不需要英文。
-- 采用 GitHub flow：`main` 有分支保护，不能直接推送。每个改动开 `<类型>/<简短描述>` 分支，推送后开 PR，游戏里验证通过再合并。
+- 采用 GitHub flow：`main` 有分支保护，不能直接推送。每个改动开 `<类型>/<简短描述>` 分支，推送后开 PR，验证通过再合并：改了 mod 的要进游戏验证；只改 `tools/` 的，对比改动前后的工具在已有日志上的输出，不用进游戏。
 - 提交信息和 PR 标题用 Conventional Commits：`<类型>(<范围>): <中文描述>`。类型、范围和不兼容变化的写法见 `DEVELOPMENT.md` 的"分支和提交"一节。

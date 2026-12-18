@@ -25,12 +25,12 @@
 
 - `main` 始终是能编译、验证过的版本，不直接往 `main` 提交。
 - 每个改动从 `main` 开一个新分支，分支名用 `<类型>/<简短描述>`，如 `feat/staff-export`、`fix/covert-risk`、`docs/format`。
-- 推送分支后开 PR，在游戏里验证通过再合并回 `main`，合并后删除分支。
+- 推送分支后开 PR，验证通过再合并回 `main`，合并后删除分支。改了 mod 的要进游戏验证（见下文"验证方法"）；只改 `tools/` 的，用改动前后的工具读同一批已有日志，对比输出，每处差异都在预期内即可，不用进游戏。
 - 提交信息格式为 `<类型>(<范围>): <描述>`，范围可省略，描述用中文。PR 标题也按这个格式写。
   - 类型：`feat`（新的导出内容）、`fix`（修正导出错误）、`docs`（只改文档）、`refactor`（不改输出的代码调整）、`build`（构建和启动脚本）、`chore`（其他杂项）。
   - 范围：`exporter`、`listener`、`scripts`、`docs` 等。
   - 输出格式有不兼容的变化（字段改名、删除或含义改变）时，在类型后加 `!`，如 `feat(exporter)!: ...`，并在正文写明变化。
-- 什么时候升 `XSE_FORMAT_VERSION`：工具和文档只支持一个格式版本（`XseExportSpec.json` 的 `version`），不做向后兼容。导出的版本和它不一样时，查询工具直接报错，`Test-XseExport.ps1` 报一个错误、不检查内容（见 FORMAT.md 的"格式版本"）。版本号的用处是发现游戏里装的 mod 和仓库里的工具对不上，比如改了格式却忘了重新编译。所以只要 `XseExportSpec.json` 要跟着改，也就是增删了记录或字段、或字段含义变了，就升版本，同一个 PR 里一起改：spec 的 `version`、FORMAT.md、`tools/tests` 里样本的 `v=`（`check-*.txt`；单元测试从 spec 读版本）。FORMAT.md 不写版本变更记录，变化写在 PR 和提交正文里。只把输出改成符合 FORMAT.md 的修复（比如在建设施原来错导成空房）不升，在 PR 里写明即可。
+- 什么时候升 `XSE_FORMAT_VERSION`：工具和文档只支持一个格式版本（`XseExportSpec.json` 的 `version`），不做向后兼容。导出的版本和它不一样时，查询工具直接报错，`Test-XseExport.ps1` 报一个错误、不检查内容（见 FORMAT.md 的"格式版本"）。版本号的用处是发现游戏里装的 mod 和仓库里的工具对不上，比如改了格式却忘了重新编译。所以只有 mod 的导出变了，也就是增删了记录或字段、或字段含义变了，才升版本，同一个 PR 里一起改：spec 的 `version`、FORMAT.md、`tools/tests` 里样本的 `v=`（`check-*.txt`；单元测试从 spec 读版本）。FORMAT.md 不写版本变更记录，变化写在 PR 和提交正文里。导出不变、只改 spec 里的标记（如 `uiHidden`、`spoiler`）不升，哪怕查询结果末尾的说明行跟着变了。只把输出改成符合 FORMAT.md 的修复（比如在建设施原来错导成空房）也不升，在 PR 里写明即可。briefing 的输出变了，升 `xse_query.py` 的 `BRIEFING_VERSION`。
 
 ### CI
 

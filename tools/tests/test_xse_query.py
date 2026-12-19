@@ -982,6 +982,54 @@ class BriefingTest(TempLogs):
             self.assertIn(f"| `{rtype}` |", xq.explain_text([rtype]))
 
 
+class SubRecordParentTest(TempLogs):
+    """Which main record a sub-record belongs to comes from the spec's refs, not from their order."""
+
+    @staticmethod
+    def candidates(spec):
+        """Sub-record type -> its refs that could name its parent (single target, a counted type)."""
+        counted = {t for types in spec["sections"].values() for t in types}
+        out = {}
+        for ref in spec["refs"]:
+            src = ref["from"].split(".", 1)[0]
+            if (not ref.get("list") and len(ref["to"]) == 1 and src not in counted
+                    and ref["to"][0].split(".", 1)[0] in counted):
+                out.setdefault(src, []).append(ref)
+        return out
+
+    def test_one_parent_per_sub_record(self):
+        spec = xq.load_spec()
+        candidates = self.candidates(spec)
+        for src, refs in candidates.items():
+            with self.subTest(src=src):
+                marked = [r["from"] for r in refs if r.get("parent")]
+                self.assertLessEqual(len(marked), 1)
+                if len(refs) > 1:   # S_COHESION: id and mate_id both point at SOLDIER.id
+                    self.assertEqual(len(marked), 1)
+                    self.assertEqual(xq._sub_rules(spec)[src][0], marked[0].split(".", 1)[1])
+        stray = [r["from"] for r in spec["refs"] if r.get("parent") and r not in candidates.get(
+            r["from"].split(".", 1)[0], [])]
+        self.assertEqual(stray, [])
+
+    def test_ref_order_does_not_change_grouping(self):
+        spec = xq.load_spec()
+        refs = list(spec["refs"])
+        i, j = [n for n, r in enumerate(refs) if r["from"].startswith("S_COHESION.")]
+        refs[i], refs[j] = refs[j], refs[i]
+        swapped = dict(spec, refs=refs)
+        cohesion = str(self.write("cohesion.log", *cohesion_export()))
+        brief = str(self.write("briefing.log", *briefing_export()))
+
+        def outputs():
+            with frozen_now(datetime(2026, 12, 17, 11, 30)):
+                return [xq.get_text(["soldiers"], log_path=cohesion), xq.soldier_text("1", log_path=cohesion),
+                        xq.soldier_text("2", log_path=cohesion), xq.soldier_text("squad", log_path=cohesion),
+                        xq.briefing_text(log_path=brief)]
+        before = outputs()
+        with mock.patch.object(xq, "load_spec", return_value=swapped):
+            self.assertEqual(outputs(), before)
+
+
 def strip_spoilers(bodies):
     """bodies without the spoiler records and spoiler fields the spec marks. END's lines counts the
     records kept; SECTION counts never include spoiler records, so they stay."""

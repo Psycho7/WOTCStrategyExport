@@ -204,15 +204,16 @@ def parse_export(block) -> Export:
 
 
 def _sub_rules(spec):
-    """Sub-record type -> (its field, parent type, parent field), from the first such ref."""
+    """Sub-record type -> (its field, parent type, parent field). A type with two such refs names
+    its parent with "parent": true (S_COHESION.id, not mate_id)."""
     counted = {t for types in spec["sections"].values() for t in types}
     rules = {}
     for ref in spec["refs"]:
         src, src_f = ref["from"].split(".", 1)
         if not ref.get("list") and len(ref["to"]) == 1 and src not in counted:
             dst, dst_f = ref["to"][0].split(".", 1)
-            if dst in counted:
-                rules.setdefault(src, (src_f, dst, dst_f))
+            if dst in counted and (ref.get("parent") or src not in rules):
+                rules[src] = (src_f, dst, dst_f)
     return rules
 
 

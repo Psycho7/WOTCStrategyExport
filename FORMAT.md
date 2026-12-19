@@ -362,7 +362,7 @@ after_export: none
 ### get 和 soldier 的输出
 
 - 第一行是 `# export v=… seq=… load=… date=… screen=… trigger=… selected_mission=…`，说明这份切片出自哪一份导出，没有的字段不写。读备份日志时，前面还有上一节的 `#` 说明行。`get missions` 在有 `selected_mission` 时，`SECTION` 行后另有一行 `# selected_mission=…`。
-- 每段先输出它的 `SECTION` 行，再输出记录。记录保持导出里的顺序，子记录紧跟在所属的主记录后面。哪些是子记录，由 `XseExportSpec.json` 的 `refs` 推出：不计入 count、而且指向本段一种计入 count 的记录（如 `S_ITEM.id` → `SOLDIER.id`，`R_STAFF.room_id` → `ROOM.room_id`）。找不到所属主记录的子记录留在原处。
+- 每段先输出它的 `SECTION` 行，再输出记录。记录保持导出里的顺序，子记录紧跟在所属的主记录后面。哪些是子记录，由 `XseExportSpec.json` 的 `refs` 推出：不计入 count、而且指向本段一种计入 count 的记录（如 `S_ITEM.id` → `SOLDIER.id`，`R_STAFF.room_id` → `ROOM.room_id`）。一种子记录有两条这样的引用时，挂在标了 `"parent": true` 的那条指向的记录下。例如 `S_COHESION` 挂在 `id` 的士兵下，不挂在 `mate_id` 的士兵下。找不到所属主记录的子记录留在原处。
 - `soldier` 还返回挂在别的士兵下、但另一方是这个士兵的 `S_COHESION`（`mate_id` 是他），放在他的记录最后；`soldier squad` 里两人都在时只返回一次。
 - 士兵的技能合成一行 `S_ABILS|id=<士兵>|abil=<显示名,…>|abil_t=<模板名,…>`，两个列表顺序一致，放在这个士兵的 `SOLDIER` 之后。显示名里的英文逗号写成 `\u002C`。这一行是查询工具生成的，导出里没有；`explain S_ABILS` 返回 `S_ABIL` 的说明。
 - 字段值已解码，只有三种字符保留转义，以免一条记录被拆开：`\` 写成 `\\`，`|` 写成 `\u007C`，换行和其他控制字符写成 `\n` 或 `\uXXXX`。`read` 命令不受影响，仍全部解码。

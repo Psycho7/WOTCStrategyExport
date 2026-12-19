@@ -17,7 +17,7 @@
    - 有成对的 `XSE|BEGIN` / `XSE|END`；
    - 没有与 XSE 相关的 `Error:` 或 `Accessed None`。
 5. **验证**：用 `tools\xse_query.py read` 读出导出，和游戏界面截图逐项对照（见下文"验证方法"）。
-6. **更新文档**：改了输出就升 `XSE_Exporter.uc` 里的 `XSE_FORMAT_VERSION`，并更新 FORMAT.md。改 FORMAT.md 时必须同步改 `tools/XseExportSpec.json`，这是 `tools/Test-XseExport.ps1` 检查导出用的字段规范；查询工具也用它把子记录归到主记录下（`refs`），并标注界面不显示的字段（各记录的 `uiHidden`，和 FORMAT.md 里标"界面不显示"的字段一致），默认不返回剧透（`spoiler`、`spoilerRecord`，和 FORMAT.md 里标"剧透"的一致；什么算剧透见 CLAUDE.md）。
+6. **更新文档**：导出变了（增删了记录或字段、或字段含义变了）就升 `XSE_Exporter.uc` 里的 `XSE_FORMAT_VERSION`，并更新 FORMAT.md；导出不变、只改 spec 里的标记（如 `uiHidden`、`spoiler`）不升，见下文"分支和提交"。改 FORMAT.md 时必须同步改 `tools/XseExportSpec.json`，这是 `tools/Test-XseExport.ps1` 检查导出用的字段规范；查询工具也用它把子记录归到主记录下（`refs`），并标注界面不显示的字段（各记录的 `uiHidden`，和 FORMAT.md 里标"界面不显示"的字段一致），默认不返回剧透（`spoiler`、`spoilerRecord`，和 FORMAT.md 里标"剧透"的一致；什么算剧透见 CLAUDE.md）。
 
 ## 分支和提交
 

@@ -867,6 +867,14 @@ class BriefingTest(TempLogs):
                          ["item=scan_sites", "item=black_market"])
         self.assertNotIn("spoiler", out)
 
+    def test_signal_flare_prices_only_the_first_contact(self):
+        # Beta quotes 0 only because of the free contact: Gamma, a contact later, has no known price
+        ex = [l.replace("RES_NETWORK|contacts=1/2", "RES_NETWORK|contacts=1/2|free_contact=1")
+               .replace("|cost=30 Intel|cost_t=Intel:30|", "|cost=0 Intel|cost_t=Intel:0|") for l in briefing_export()]
+        out = xq.briefing_text(log_path=self.launch(*ex))
+        self.assertIn("B_DOOM_SRC|mission_id=70|source_t=MissionSource_AlienNetwork|region=Gamma|doom=2|can_launch=0"
+                      "|locked=1|path=unknown\n", out)
+
     def test_main_force_only_for_chips(self):
         out = xq.briefing_text(top=1, log_path=self.launch(*briefing_export()))
         self.assertEqual(self.lines(out, "B_PCS")[1:], ["B_PCS|kind=open_slot|id=1|name=Ann|rank=R3|pcs=0/1"])
@@ -1197,6 +1205,22 @@ class ContactPlanTest(unittest.TestCase):
         for name, rs, target, unit, path in self.CASES:
             with self.subTest(name):
                 got_unit, find = xq.contact_plan(rs)
+                self.assertEqual((got_unit, find(target)), (unit, path))
+
+    # Signal Flare (free_contact=1): every offer quotes 0 until the first contact is made
+    FLARE = regions(("1", "2", OUTPOST), ("2", "1,3", offer(0)), ("3", "2", LOCKED))
+    FREE_CASES = [
+        # name, target, free_contact, unit, path
+        ("the free contact is one step", "2", True, None, [("2", 0, True)]),
+        ("a step beyond the free contact has no price", "3", True, None, None),
+        ("without the flag a 0 quote is a price", "2", False, 0, [("2", 0, True)]),
+        ("without the flag a 0 quote prices later steps", "3", False, 0, [("2", 0, True), ("3", 0, False)]),
+    ]
+
+    def test_free_contact(self):
+        for name, target, free, unit, path in self.FREE_CASES:
+            with self.subTest(name):
+                got_unit, find = xq.contact_plan(self.FLARE, free)
                 self.assertEqual((got_unit, find(target)), (unit, path))
 
 

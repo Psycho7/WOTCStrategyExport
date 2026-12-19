@@ -878,6 +878,67 @@ class _BLine:
         return "|".join(self.parts)
 
 
+def contact_plan(regions):
+    """(unit, path): the unit intel price per link (est; None when no offered contact shows it), and
+    path(region_id), the cheapest chain of contacts to that region. regions: {region_id: REGION
+    fields}. XComGameState_WorldRegion.GetContactCostAmount."""
+    links = {rid: [x for x in r.get("linked", "").split(",") if x in regions] for rid, r in regions.items()}
+    outposts = [rid for rid, r in regions.items() if r.get("level") == "outpost" or r.get("res_hq") == "1"]
+    dist = {rid: 0 for rid in outposts}
+    queue = list(outposts)
+    while queue:
+        cur = queue.pop(0)
+        for n in links[cur]:
+            if n not in dist:
+                dist[n] = dist[cur] + 1
+                queue.append(n)
+    units = []
+    for rid, r in regions.items():
+        if r.get("next") == "contact" and dist.get(rid):
+            m = re.search(r"Intel:(\d+)", r.get("cost_t", ""))
+            if m:
+                units.append(int(m[1]) / dist[rid])
+    unit = Counter(units).most_common(1)[0][0] if units else None
+
+    def contacted(rid):
+        """Contacted already, or being scanned for contact: not a step of the path."""
+        r = regions[rid]
+        return r.get("level") in ("contact", "outpost") or r.get("scan") == "contact"
+
+    def cost(rid):
+        r = regions[rid]
+        if contacted(rid):
+            return 0, True
+        m = re.search(r"Intel:(\d+)", r.get("cost_t", "")) if r.get("next") == "contact" else None
+        if m:
+            return int(m[1]), True
+        if unit is None:
+            return None, False
+        return round(unit * dist.get(rid, 5)), False   # no route to an outpost: LinkCostMax = 5
+
+    def path(target):
+        """[(region_id, intel, exact)] of the regions still to contact, cheapest total; None when
+        no route of regions with a known cost reaches target."""
+        start = [rid for rid, r in regions.items() if r.get("level") in ("contact", "outpost")]
+        if not start or target not in regions:
+            return None
+        best = {rid: (0, []) for rid in start}
+        frontier = list(start)
+        while frontier:   # small graph: relax until nothing improves
+            frontier.sort(key=lambda x: best[x][0])
+            cur = frontier.pop(0)
+            for n in links[cur]:
+                c, exact = cost(n)
+                if c is None:   # no route through a region whose cost is unknown
+                    continue
+                total = best[cur][0] + c
+                if n not in best or total < best[n][0]:
+                    best[n] = (total, best[cur][1] + ([] if contacted(n) else [(n, c, exact)]))
+                    frontier.append(n)
+        return best.get(target, (None, None))[1]
+    return unit, path
+
+
 class _Briefing:
     def __init__(self, log, ex, visibility, top):
         self.log, self.ex, self.top = log, ex, top
@@ -1306,65 +1367,6 @@ class _Briefing:
     def regions(self):
         return {r.get("region_id"): r for r in self.recs("REGION")}
 
-    def contact_plan(self, regions):
-        """dist_to_outpost per region, unit intel price per link (est), and a function that finds
-        the cheapest chain of contacts to a region. XComGameState_WorldRegion.GetContactCostAmount."""
-        links = {rid: [x for x in r.get("linked", "").split(",") if x in regions] for rid, r in regions.items()}
-        outposts = [rid for rid, r in regions.items() if r.get("level") == "outpost" or r.get("res_hq") == "1"]
-        dist = {rid: 0 for rid in outposts}
-        queue = list(outposts)
-        while queue:
-            cur = queue.pop(0)
-            for n in links[cur]:
-                if n not in dist:
-                    dist[n] = dist[cur] + 1
-                    queue.append(n)
-        units = []
-        for rid, r in regions.items():
-            if r.get("next") == "contact" and dist.get(rid):
-                m = re.search(r"Intel:(\d+)", r.get("cost_t", ""))
-                if m:
-                    units.append(int(m[1]) / dist[rid])
-        unit = Counter(units).most_common(1)[0][0] if units else None
-
-        def contacted(rid):
-            """Contacted already, or being scanned for contact: not a step of the path."""
-            r = regions[rid]
-            return r.get("level") in ("contact", "outpost") or r.get("scan") == "contact"
-
-        def cost(rid):
-            r = regions[rid]
-            if contacted(rid):
-                return 0, True
-            m = re.search(r"Intel:(\d+)", r.get("cost_t", "")) if r.get("next") == "contact" else None
-            if m:
-                return int(m[1]), True
-            if unit is None:
-                return None, False
-            return round(unit * dist.get(rid, 5)), False   # no route to an outpost: LinkCostMax = 5
-
-        def path(target):
-            """[(region_id, intel, exact)] of the regions still to contact, cheapest total; None when
-            no route of regions with a known cost reaches target."""
-            start = [rid for rid, r in regions.items() if r.get("level") in ("contact", "outpost")]
-            if not start or target not in regions:
-                return None
-            best = {rid: (0, []) for rid in start}
-            frontier = list(start)
-            while frontier:   # small graph: relax until nothing improves
-                frontier.sort(key=lambda x: best[x][0])
-                cur = frontier.pop(0)
-                for n in links[cur]:
-                    c, exact = cost(n)
-                    if c is None:   # no route through a region whose cost is unknown
-                        continue
-                    total = best[cur][0] + c
-                    if n not in best or total < best[n][0]:
-                        best[n] = (total, best[cur][1] + ([] if contacted(n) else [(n, c, exact)]))
-                        frontier.append(n)
-            return best.get(target, (None, None))[1]
-        return unit, path
-
     def doom(self):
         av = self.one("AVATAR")
         if av is None:
@@ -1385,7 +1387,7 @@ class _Briefing:
         self.out.append(b.text())
         regions = self.regions()
         by_t = {r.get("region_t"): rid for rid, r in regions.items()}
-        unit, path = self.contact_plan(regions)
+        unit, path = contact_plan(regions)
         net = self.one("RES_NETWORK")
         free = None
         if net is not None and "/" in net.get("contacts", ""):

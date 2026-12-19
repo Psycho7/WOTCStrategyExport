@@ -1196,7 +1196,7 @@ class ContactPlanTest(unittest.TestCase):
     def test_cases(self):
         for name, rs, target, unit, path in self.CASES:
             with self.subTest(name):
-                got_unit, find = xq._Briefing.contact_plan(None, rs)
+                got_unit, find = xq.contact_plan(rs)
                 self.assertEqual((got_unit, find(target)), (unit, path))
 
 

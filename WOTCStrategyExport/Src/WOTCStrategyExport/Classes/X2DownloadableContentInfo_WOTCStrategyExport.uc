@@ -1,27 +1,30 @@
 //---------------------------------------------------------------------------------------
 //  WOTC Strategy Export - read-only strategy info exporter.
 //
-//  Also holds the session state that must survive map changes (loads, tactical <->
-//  strategy): it lives on the class defaults, written only by the static functions below.
+//  Also holds the session state that must survive map changes.
+//  A map change is a load, or tactical <-> strategy.
+//  The state lives on the class defaults. Only the static functions below write it.
 //  Runtime writes to default.X compile only for config variables, so these are config
-//  vars; nothing ever calls SaveConfig, so they never reach an ini file.
+//  variables. Nothing ever calls SaveConfig, so they never reach an ini file.
 //  Only ints and strings are kept here: never an Actor, a screen or a game state.
 //---------------------------------------------------------------------------------------
 class X2DownloadableContentInfo_WOTCStrategyExport extends X2DownloadableContentInfo;
 
-var config int LastSeq;             // last seq handed out (BEGIN and PHASE share it)
+var config int LastSeq;             // last seq handed out; BEGIN and PHASE share it
 var config int LoadNum;             // times this process entered strategy (0 = no hook yet)
 var config string LoadKind;         // how the current load entered strategy
 var config int ExportCount;         // BEGIN blocks written in this process
 var config int LastExportLoad;      // LoadNum of the last BEGIN
 var config string LastExportCampaign;
 
-// Automatic-export dedup (console exports neither check nor update these)
+// Automatic-export dedup. Console exports neither check nor update these.
 var config int AutoExportCount;
 var config int LastAutoLoad;
 var config int LastAutoHistory;
 
-// Per campaign (parallel arrays, keyed by StartTime): game time and history of its last BEGIN
+// Per campaign: game time and history of its last BEGIN.
+// The arrays are parallel: index i in each array is the same campaign.
+// Each campaign is keyed by its StartTime.
 var config array<string> CampaignIds;
 var config array<int> CampaignDays;      // YYYYMMDD
 var config array<int> CampaignSeconds;   // seconds into that day
@@ -37,8 +40,8 @@ static event OnLoadedSavedGameToStrategy()
 
 static event OnPostMission()
 {
-	// Skipping the tutorial, a new campaign plays its first mission before the first
-	// strategy screen: that return still belongs to the new_campaign load.
+	// When the tutorial is skipped, a new campaign plays its first mission before the first
+	// strategy screen. The return from that mission still belongs to the new_campaign load.
 	if (default.LoadKind == "new_campaign" && default.LastExportLoad != default.LoadNum)
 		return;
 
@@ -48,8 +51,8 @@ static event OnPostMission()
 static event InstallNewCampaign(XComGameState StartState)
 {
 	// Only a strategy start state is a new campaign. The profile defaults set up at every
-	// game start (XComOnlineProfileSettings.ExtendedLaunch_InitToDefaults) and TLE ladders
-	// call this hook with a tactical start state.
+	// game start call this hook with a tactical start state. TLE ladders do too.
+	// The profile defaults are set up in XComOnlineProfileSettings.ExtendedLaunch_InitToDefaults.
 	if (StartState == none || XComGameStateContext_StrategyGameRule(StartState.GetContext()) == none)
 		return;
 
@@ -90,9 +93,9 @@ static function RecordAutoExport(int HistoryIndex)
 	default.LastAutoHistory = HistoryIndex;
 }
 
-// Called once per BEGIN. Compares against the previous BEGIN of this process and of this
-// campaign, then records this one. Rewind = earlier game time, or the same time with a
-// smaller history index.
+// Compares this BEGIN with earlier ones, then records it. Called once per BEGIN.
+// The comparison uses the previous BEGIN of this process and of this campaign.
+// Rewind = earlier game time, or the same time with a smaller history index.
 static function RecordExport(string Campaign, int Day, int Seconds, int HistoryIndex, out int Rewind, out int CampaignChanged)
 {
 	local int i;
@@ -129,7 +132,7 @@ static function RecordExport(string Campaign, int Day, int Seconds, int HistoryI
 	default.LastExportCampaign = Campaign;
 }
 
-// Console command (needs the game started with -allowconsole): XSEExport
+// Console command: XSEExport. It needs the game started with -allowconsole.
 exec function XSEExport()
 {
 	class'XSE_Exporter'.static.Run("console");

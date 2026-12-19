@@ -3,13 +3,17 @@
 //  Read-only dump of strategy-layer info into Launch.log.
 //
 //  Rules:
-//   - Never creates/submits game states, never calls functions that cache or roll data.
-//   - May also export data the UI does not show; FORMAT.md marks such fields.
+//   - Never creates or submits game states.
+//   - Never calls functions that cache or roll data.
+//   - May also export data the UI does not show. FORMAT.md marks such fields.
 //
 //  Line format (after the "XSE: " log tag):
 //     <RECORD>|key=value|key=value...
-//  Display strings are escaped: non-ASCII -> \uXXXX, '\' -> \\, '|' -> |,
-//  '=' -> =, newline -> \n, HTML tags stripped.
+//  Display strings are escaped by Esc. HTML tags are stripped first.
+//   - '\' -> \\ and newline -> \n.
+//   - Carriage returns are dropped.
+//   - '|', '=', control characters and anything above '~' -> \uXXXX.
+//     Example: '|' -> \u007C.
 //---------------------------------------------------------------------------------------
 class XSE_Exporter extends Object;
 
@@ -18,7 +22,8 @@ const XSE_FORMAT_VERSION = 11;
 var int LineCount;
 var int Seq;
 
-// Soldiers of this export and their bondmates (0 = no bond), same order. Used by S_COHESION.
+// Soldiers of this export and their bondmates, in the same order. Used by S_COHESION.
+// A bondmate of 0 means no bond.
 var array<int> BondSoldierIDs;
 var array<int> BondMateIDs;
 
@@ -72,7 +77,7 @@ function bool DoExport(string Trigger)
 	Seq = class'X2DownloadableContentInfo_WOTCStrategyExport'.static.NextSeq();
 	LineCount = 0;
 
-	// The screen is only held in a local and only its class and fields are read.
+	// The screen is only held in a local variable. Only its class and fields are read.
 	Screen = `HQPRES.ScreenStack.GetCurrentScreen();
 	S = "BEGIN|v=" $ XSE_FORMAT_VERSION $ "|seq=" $ Seq $ "|trigger=" $ Trigger $ "|screen=" $ ScreenClassName(Screen)
 		$ "|date=" $ GetGameDateString() $ "|history=" $ HistoryIndex
@@ -87,7 +92,7 @@ function bool DoExport(string Trigger)
 
 	ExportCampaign(Settings);
 
-	// Encoding self-test: one raw (unescaped) display string and the same one escaped.
+	// Encoding self-test: one display string raw, without escaping, and the same string escaped.
 	EmitEncodingTest();
 
 	ExportResources(XComHQ);
@@ -112,9 +117,9 @@ function bool DoExport(string Trigger)
 	return true;
 }
 
-// One line when a tactical map starts (UITacticalHUD OnInit). Not a full export.
-// There is no strategy ruleset in tactical, so the date comes from the GameTime state
-// copied into the tactical start state.
+// Writes one line when a tactical map starts, at UITacticalHUD OnInit. Not a full export.
+// There is no strategy ruleset in tactical. So the date comes from the GameTime state
+// that was copied into the tactical start state.
 static function RunPhase(string Phase)
 {
 	local XComGameState_CampaignSettings Settings;
@@ -135,9 +140,10 @@ static function RunPhase(string Phase)
 
 //---------------------------------------------------------------------------------------
 // Campaign settings: everything chosen when the campaign started.
-// Only fields are read, plus the four difficulty macros the game itself uses everywhere.
-// DLC lists are template names only: their display names need the native
-// GetDLCFriendlyName, whose side effects are unknown.
+// Only fields are read, plus the four difficulty macros.
+// The game itself uses those macros everywhere.
+// DLC lists are template names only. DLC display names need the native GetDLCFriendlyName.
+// The side effects of GetDLCFriendlyName are unknown.
 //---------------------------------------------------------------------------------------
 function ExportCampaign(XComGameState_CampaignSettings Settings)
 {
@@ -195,10 +201,12 @@ static function XComGameState_CampaignSettings GetCampaignSettings()
 	return XComGameState_CampaignSettings(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'XComGameState_CampaignSettings', true));
 }
 
-// Mission the player is looking at right now: the mission screen on top of the stack
-// (its own MissionRef; GOps changes it as the player switches), or squad select
-// (XComHQ.MissionRef, set just before squad select opens). XComHQ.MissionRef is not used
-// anywhere else: it keeps pointing at the last mission through the after-action screens.
+// Returns the ID of the mission the player is looking at right now.
+// On a mission screen on top of the stack, the mission is the screen's own MissionRef.
+// GOps changes the screen's MissionRef as the player switches.
+// On squad select, the mission is XComHQ.MissionRef, set just before squad select opens.
+// XComHQ.MissionRef is not used anywhere else, because it keeps pointing at the last mission
+// through the after-action screens.
 static function int GetSelectedMissionID(XComGameState_HeadquartersXCom XComHQ, UIScreen Screen)
 {
 	local UIMission MissionScreen;
@@ -222,11 +230,11 @@ static function string ScreenClassName(UIScreen Screen)
 //---------------------------------------------------------------------------------------
 // Research
 //
-// Mirrors UIChooseResearch, but never calls XComHQ.GetAvailableTechsForResearch():
-// when the tech tree is exhausted that function rolls a random breakthrough and
-// submits a game state. We repeat its filter without that branch.
-// Hours are estimated without XComHQ.GetResearchHours() (which builds a scratch
-// game state): see EstimateTechHours().
+// Mirrors UIChooseResearch, but never calls XComHQ.GetAvailableTechsForResearch().
+// When the tech tree is exhausted, GetAvailableTechsForResearch() rolls a random
+// breakthrough and submits a game state. We repeat its filter without that branch.
+// Hours are estimated without XComHQ.GetResearchHours(), which builds a scratch
+// game state. See EstimateTechHours().
 //---------------------------------------------------------------------------------------
 function ExportResearch(XComGameState_HeadquartersXCom XComHQ)
 {
@@ -263,7 +271,7 @@ function ExportResearch(XComGameState_HeadquartersXCom XComHQ)
 	else if (Normal.Length == 0)
 	{
 		// The game rolls a breakthrough tech the next time the list is built, if there is one
-		// to roll. GetAvailableBreakthroughTechs only reads (same filter calls as above).
+		// to roll. GetAvailableBreakthroughTechs only reads. It makes the same filter calls as above.
 		Breakthroughs = XComHQ.GetAvailableBreakthroughTechs(true);
 		bExhausted = Breakthroughs.Length > 0;
 	}
@@ -297,7 +305,8 @@ function ExportResearch(XComGameState_HeadquartersXCom XComHQ)
 		S $= "|tree_exhausted=1";
 	Emit(S);
 
-	// Research projects in progress or paused (labs and Shadow Chamber; Proving Ground is separate)
+	// Research projects in progress or paused, in the labs and the Shadow Chamber.
+	// Proving Ground is separate.
 	foreach XComHQ.Projects(Ref)
 	{
 		Proj = XComGameState_HeadquartersProjectResearch(History.GetGameStateForObjectID(Ref.ObjectID));
@@ -333,7 +342,8 @@ function ExportResearch(XComGameState_HeadquartersXCom XComHQ)
 	}
 }
 
-// One entry of a research or Proving Ground choice list (UIChooseResearch / UIChooseProject).
+// Writes one entry of a research or Proving Ground choice list.
+// The screens are UIChooseResearch and UIChooseProject.
 function ExportTechChoice(XComGameState_HeadquartersXCom XComHQ, XComGameState_Tech Tech, string ListName,
 	array<StrategyCostScalar> CostScalars, int DiscountPercent, bool bNormalTechsAvailable)
 {
@@ -416,11 +426,13 @@ static function string TechFlags(XComGameState_Tech Tech)
 
 //---------------------------------------------------------------------------------------
 // Research time estimate, read-only.
-// Same result as XComHQ.GetResearchHours(), which instead creates a scratch project in a
-// pending game state (never submitted). Here the formula of
-// XComGameState_HeadquartersProjectResearch / ...ProvingGround is repeated on plain values.
-// Returns 0 for instant, -1 if no progress is possible (no scientists / engineers),
-// -2 if unknown (see the breakthrough note below).
+// Returns 0 for instant.
+// Returns -1 if no progress is possible, i.e. no scientists / engineers.
+// Returns -2 if unknown. See the breakthrough note below.
+// Same result as XComHQ.GetResearchHours(). GetResearchHours() instead creates a scratch
+// project in a pending game state. That game state is never submitted.
+// Here the formula of XComGameState_HeadquartersProjectResearch / ...ProvingGround
+// is repeated on plain values.
 //---------------------------------------------------------------------------------------
 function int EstimateTechHours(XComGameState_HeadquartersXCom XComHQ, XComGameState_Tech Tech, bool bNormalTechsAvailable)
 {
@@ -435,8 +447,9 @@ function int EstimateTechHours(XComGameState_HeadquartersXCom XComHQ, XComGameSt
 		return 0;
 
 	// For a breakthrough tech, XComGameState_Tech.GetProjectPoints() calls
-	// GetAvailableTechsForResearch(), which may roll and submit a game state when the
-	// tree is exhausted and no breakthrough is stored. Only call it when that cannot happen.
+	// GetAvailableTechsForResearch(). When the tree is exhausted and no breakthrough is stored,
+	// GetAvailableTechsForResearch() may roll and submit a game state.
+	// Only call GetProjectPoints() when that cannot happen.
 	if (Tech.bBreakthrough && XComHQ.CurrentBreakthroughTech.ObjectID == 0 && !bNormalTechsAvailable)
 		return -2;
 
@@ -451,7 +464,8 @@ function int EstimateTechHours(XComGameState_HeadquartersXCom XComHQ, XComGameSt
 	return -1;
 }
 
-// Mirrors CalculateWorkPerHour() of a new (not yet queued, not paused) research project.
+// Mirrors CalculateWorkPerHour() of a new research project.
+// "New" means not yet queued and not paused.
 function int TechWorkPerHour(XComGameState_HeadquartersXCom XComHQ, XComGameState_Tech Tech, bool bAssumeActive)
 {
 	local XComGameState_HeadquartersResistance ResHQ;
@@ -494,7 +508,7 @@ function int TechWorkPerHour(XComGameState_HeadquartersXCom XComHQ, XComGameStat
 }
 
 //---------------------------------------------------------------------------------------
-// Proving Ground (UIFacility_ProvingGround build queue + UIChooseProject list)
+// Proving Ground: the UIFacility_ProvingGround build queue and the UIChooseProject list.
 //---------------------------------------------------------------------------------------
 function ExportProvingGround(XComGameState_HeadquartersXCom XComHQ)
 {
@@ -533,8 +547,9 @@ function ExportProvingGround(XComGameState_HeadquartersXCom XComHQ)
 	Emit("SECTION|name=proving_ground|count=" $ (QueueLines + Avail.Length));
 	Emit("PG|rate=" $ XComHQ.ProvingGroundRate $ "|discount_pct=" $ XComHQ.ProvingGroundPercentDiscount);
 
-	// Queue: the first entry shows its exact remaining time, later ones add their projection
-	// to the running total (same as UIFacility_ProvingGround.UpdateBuildQueue).
+	// Queue: the first entry shows its exact remaining time.
+	// Each later entry adds its projection to the running total.
+	// UIFacility_ProvingGround.UpdateBuildQueue does the same.
 	for (i = 0; i < Facility.BuildQueue.Length; i++)
 	{
 		Proj = XComGameState_HeadquartersProjectProvingGround(History.GetGameStateForObjectID(Facility.BuildQueue[i].ObjectID));
@@ -592,7 +607,7 @@ function ExportBuildItems(XComGameState_HeadquartersXCom XComHQ)
 	Emit("SECTION|name=build_items|count=" $ Shown.Length);
 	Emit("ENGINEERING|engineering=" $ XComHQ.GetEngineeringScore(true) $ (bTutorialLock ? "|tutorial_lock=1" : ""));
 
-	// Item build projects in progress (rare in WOTC: almost every item is instant)
+	// Item build projects in progress. They are rare in WOTC, because almost every item is instant.
 	foreach XComHQ.Projects(Ref)
 	{
 		BuildProj = XComGameState_HeadquartersProjectBuildItem(`XCOMHISTORY.GetGameStateForObjectID(Ref.ObjectID));
@@ -632,7 +647,8 @@ function ExportBuildItems(XComGameState_HeadquartersXCom XComHQ)
 	}
 }
 
-// Which Build Items tab the template appears on; "" = not shown on that screen.
+// Returns the Build Items tab the template appears on.
+// Returns "" when the template is not shown on that screen.
 static function string GetBuildTab(X2ItemTemplateManager ItemMgr, X2ItemTemplate T)
 {
 	if (ItemMgr.BuildItemWeaponCategories.Find(T.ItemCat) != INDEX_NONE)
@@ -644,7 +660,8 @@ static function string GetBuildTab(X2ItemTemplateManager ItemMgr, X2ItemTemplate
 	return "";
 }
 
-// Quantity column of UIInventory_BuildItems: HQ storage + everything equipped by crew.
+// Returns the Quantity column of UIInventory_BuildItems.
+// That is HQ storage plus everything equipped by crew.
 static function int CountOwned(XComGameState_HeadquartersXCom XComHQ, name TemplateName)
 {
 	local XComGameStateHistory History;
@@ -675,8 +692,9 @@ static function int CountOwned(XComGameState_HeadquartersXCom XComHQ, name Templ
 	return Qty;
 }
 
-// Same result as XComHQ.GetItemBuildTime() without its scratch game state:
-// XComGameState_HeadquartersProjectBuildItem.SetProjectFocus + CalculateWorkPerHour(assume active).
+// Same result as XComHQ.GetItemBuildTime(), without its scratch game state.
+// Repeats XComGameState_HeadquartersProjectBuildItem.SetProjectFocus
+// and CalculateWorkPerHour(assume active).
 static function int EstimateItemBuildHours(XComGameState_HeadquartersXCom XComHQ, X2ItemTemplate T)
 {
 	local int Points, Work;
@@ -693,11 +711,12 @@ static function int EstimateItemBuildHours(XComGameState_HeadquartersXCom XComHQ
 //---------------------------------------------------------------------------------------
 // Avenger facilities
 //
-// One ROOM line per room of the Avenger, in map order, with the same room states as
-// UIFacilityGrid_FacilityOverlay.UpdateData. Several game helpers are avoided because
-// they build scratch game states: Room.GetLootString, Room.GetEstimatedClearHours,
-// XComHQ.GetFacilityBuildEstimateString. Their results are recomputed read-only.
-// Room.GetUpgradeProject is avoided too (it reads a field of a possibly-none project).
+// One ROOM line per room of the Avenger, in map order.
+// Room states are the same as in UIFacilityGrid_FacilityOverlay.UpdateData.
+// Several game helpers are avoided because they build scratch game states:
+// Room.GetLootString, Room.GetEstimatedClearHours, XComHQ.GetFacilityBuildEstimateString.
+// Their results are recomputed read-only.
+// Room.GetUpgradeProject is avoided too. It reads a field of a project that may be none.
 //---------------------------------------------------------------------------------------
 function ExportFacilities(XComGameState_HeadquartersXCom XComHQ)
 {
@@ -721,7 +740,7 @@ function ExportFacilities(XComGameState_HeadquartersXCom XComHQ)
 	S = "AVENGER|construction_rate=" $ XComHQ.ConstructionRate
 		$ "|power=" $ XComHQ.GetPowerConsumed() $ "/" $ XComHQ.GetPowerProduced()
 		$ (XComHQ.bInstantSingleExcavation ? "|instant_excavation=1" : "");
-	// Where the Avenger is parked (or scanning): XComHQ.CurrentLocation
+	// Where the Avenger is parked or scanning: XComHQ.CurrentLocation
 	At = XComGameState_GeoscapeEntity(`XCOMHISTORY.GetGameStateForObjectID(XComHQ.CurrentLocation.ObjectID));
 	if (At != none)
 		S $= "|at_id=" $ At.ObjectID $ "|at_kind=" $ SiteKind(At);
@@ -745,8 +764,9 @@ function ExportRoom(XComGameState_HeadquartersXCom XComHQ, XComGameState_Headqua
 	local bool bMeetsReq;
 
 	Facility = Room.GetFacility();
-	// While a facility is being built it is not on the room yet: it is the focus of the room's
-	// BuildFacility project, as in UIFacilityGrid_FacilityOverlay.GetFacility.
+	// While a facility is being built, the facility is not on the room yet.
+	// Instead, the facility is the focus of the room's BuildFacility project.
+	// UIFacilityGrid_FacilityOverlay.GetFacility finds the facility the same way.
 	if (Facility == none && Room.UnderConstruction)
 	{
 		Proj = FindRoomProject(XComHQ, Room, class'XComGameState_HeadquartersProjectBuildFacility');
@@ -774,8 +794,8 @@ function ExportRoom(XComGameState_HeadquartersXCom XComHQ, XComGameState_Headqua
 	}
 
 	S = "ROOM|room_id=" $ Room.ObjectID $ "|map=" $ Room.MapIndex $ "|row=" $ Room.GridRow;
-	// Grid rooms run left to right inside a row (UIFacilityGrid.InitializeNavigationGrid);
-	// core facilities have GridRow -1 and no column.
+	// Grid rooms run left to right inside a row, as in UIFacilityGrid.InitializeNavigationGrid.
+	// Core facilities have GridRow -1 and no column.
 	if (Room.GridRow >= 0)
 		S $= "|col=" $ ((Room.MapIndex - class'XComGameState_HeadquartersXCom'.default.XComHeadquarters_MinGridIndex)
 			% class'XComGameState_HeadquartersXCom'.default.XComHeadquarters_RoomRowLength);
@@ -811,8 +831,8 @@ function ExportRoom(XComGameState_HeadquartersXCom XComHQ, XComGameState_Headqua
 	}
 	else if (RoomState == "feature")
 	{
-		// What build mode shows on hover: requirement, or cost + reward (UpdateFeatureRoom),
-		// plus the excavation time estimate of UIRoom.
+		// What build mode shows on hover: requirement, or cost and reward, as in UpdateFeatureRoom.
+		// The excavation time estimate of UIRoom is added too.
 		if (Feature.GetDepthBasedCostFn != none)
 			ClearCost = Feature.GetDepthBasedCostFn(Room);
 		else
@@ -833,18 +853,19 @@ function ExportRoom(XComGameState_HeadquartersXCom XComHQ, XComGameState_Headqua
 	}
 	Emit(S);
 
-	// Staff: a facility's own slots, or the room's build slots (excavation / construction)
+	// Staff: a facility's own slots, or the room's build slots for excavation or construction
 	if (Facility != none && !Room.UnderConstruction)
 		ExportStaffSlots(Room, Facility.StaffSlots, "facility", FT != none && FT.bHideStaffSlots);
 	else if (Room.BuildSlots.Length > 0 && (Room.UnderConstruction || Room.ClearingRoom || RoomState == "feature"))
-		ExportStaffSlots(Room, Room.BuildSlots, "build", false, Room.UnderConstruction ? 1 : 0);   // construction uses only the first slot (UIRoomStaffContainer)
+		ExportStaffSlots(Room, Room.BuildSlots, "build", false, Room.UnderConstruction ? 1 : 0);   // construction uses only the first slot, as in UIRoomStaffContainer
 
 	if (Facility != none && (RoomState == "core" || RoomState == "facility"))
 		ExportFacilityUpgrades(XComHQ, Room, Facility);
 
 }
 
-// Remaining time of a project the way the grid shows it: exact while progressing, projection when paused.
+// Returns a project's remaining time the way the grid shows it.
+// The time is exact while the project is progressing, and a projection when it is paused.
 static function string ProjectTimeFields(XComGameState_HeadquartersProject Proj)
 {
 	local int Hours;
@@ -861,7 +882,8 @@ static function string ProjectTimeFields(XComGameState_HeadquartersProject Proj)
 	return "|paused=1" $ HoursFields(Proj.GetProjectedNumHoursRemaining(), false);
 }
 
-// Facility construction project of a room (BuildFacility: AuxilaryReference is the room).
+// Returns the facility construction project of a room.
+// In a BuildFacility project, AuxilaryReference is the room.
 static function XComGameState_HeadquartersProject FindRoomProject(XComGameState_HeadquartersXCom XComHQ,
 	XComGameState_HeadquartersRoom Room, class<XComGameState_HeadquartersProject> ProjClass)
 {
@@ -877,7 +899,8 @@ static function XComGameState_HeadquartersProject FindRoomProject(XComGameState_
 	return none;
 }
 
-// "|loot=..|loot_t=Name:qty,.." from the room's pre-rolled loot, without the scratch state of GetLootString.
+// Returns "|loot=..|loot_t=Name:qty,.." from the room's pre-rolled loot.
+// Unlike GetLootString, this function builds no scratch state.
 static function string RoomLootFields(XComGameState_HeadquartersRoom Room)
 {
 	local X2ItemTemplateManager ItemMgr;
@@ -915,8 +938,9 @@ static function string RoomLootFields(XComGameState_HeadquartersRoom Room)
 	return "|loot=" $ Esc(L) $ "|loot_t=" $ LT;
 }
 
-// Same result as Room.GetEstimatedClearHours(): XComGameState_HeadquartersProjectClearRoom
-// SetProjectFocus + GetProjectedNumHoursRemaining, on plain values.
+// Returns the same result as Room.GetEstimatedClearHours().
+// It does what XComGameState_HeadquartersProjectClearRoom SetProjectFocus and
+// GetProjectedNumHoursRemaining do, but on plain values.
 static function int EstimateClearHours(XComGameState_HeadquartersXCom XComHQ, XComGameState_HeadquartersRoom Room, X2SpecialRoomFeatureTemplate Feature)
 {
 	local XComGameState_HeadquartersResistance ResHQ;
@@ -982,7 +1006,7 @@ function ExportStaffSlots(XComGameState_HeadquartersRoom Room, array<StateObject
 	}
 }
 
-// Installed upgrades, the one being built, and the list of UIChooseUpgrade.
+// Writes installed upgrades, the upgrade being built, and the list of UIChooseUpgrade.
 function ExportFacilityUpgrades(XComGameState_HeadquartersXCom XComHQ, XComGameState_HeadquartersRoom Room, XComGameState_FacilityXCom Facility)
 {
 	local XComGameStateHistory History;
@@ -1061,7 +1085,8 @@ static function string UpgradeName(XComGameState_FacilityUpgrade UpState)
 	return UpState.GetMyTemplate().DisplayName;
 }
 
-// XComGameState_HeadquartersProjectUpgradeFacility: default rate + the room's builder skill.
+// Estimates upgrade hours the way XComGameState_HeadquartersProjectUpgradeFacility does.
+// The work rate is the default rate plus the skill of the room's builder.
 static function int EstimateUpgradeHours(XComGameState_HeadquartersXCom XComHQ, XComGameState_HeadquartersRoom Room, X2FacilityUpgradeTemplate UT)
 {
 	local XComGameState_StaffSlot BuildSlot;
@@ -1082,7 +1107,8 @@ static function int EstimateUpgradeHours(XComGameState_HeadquartersXCom XComHQ, 
 	return (Work > 0) ? (Points / Work) : -1;
 }
 
-// The list of UIChooseFacility. Room-dependent parts (power coil) assume an ordinary room.
+// Writes the list of UIChooseFacility.
+// Room-dependent parts (power coil) assume an ordinary room.
 function ExportBuildableFacilities(XComGameState_HeadquartersXCom XComHQ)
 {
 	local array<X2FacilityTemplate> Templates;
@@ -1130,7 +1156,8 @@ function ExportBuildableFacilities(XComGameState_HeadquartersXCom XComHQ)
 	}
 }
 
-// XComGameState_HeadquartersProjectBuildFacility for an empty room with no builder assigned.
+// Estimates build hours the way XComGameState_HeadquartersProjectBuildFacility does.
+// It assumes an empty room with no builder assigned.
 static function int EstimateFacilityBuildHours(XComGameState_HeadquartersXCom XComHQ, X2FacilityTemplate FT)
 {
 	local XComGameState_HeadquartersResistance ResHQ;
@@ -1143,8 +1170,9 @@ static function int EstimateFacilityBuildHours(XComGameState_HeadquartersXCom XC
 }
 
 //---------------------------------------------------------------------------------------
-// Guerrilla Tactics School: the unlocks UIOfficerTrainingSchool lists (the GTS facility
-// template's SoldierUnlockTemplates), in template order rather than the screen's sort.
+// Guerrilla Tactics School (GTS): the unlocks that UIOfficerTrainingSchool lists.
+// The unlocks come from the GTS facility template's SoldierUnlockTemplates.
+// The unlocks are in template order rather than the screen's sort.
 //---------------------------------------------------------------------------------------
 function ExportGTS(XComGameState_HeadquartersXCom XComHQ)
 {
@@ -1204,7 +1232,8 @@ static function int HoursUntil(TDateTime T)
 	return Max(class'X2StrategyGameRulesetDataStructures'.static.DifferenceInHours(T, `STRATEGYRULES.GameTime), 0);
 }
 
-// "|hours=..|days=..|time=.." in the UI's units. Hours: 0 = instant, -1 = stalled, -2 = unknown.
+// Returns "|hours=..|days=..|time=.." in the UI's units.
+// Hours: 0 = instant, -1 = stalled, -2 = unknown.
 static function string HoursFields(int Hours, bool bInstant)
 {
 	if (bInstant || Hours == 0)
@@ -1216,7 +1245,8 @@ static function string HoursFields(int Hours, bool bInstant)
 		$ "|time=" $ Esc(class'UIUtilities_Text'.static.GetTimeRemainingString(Hours));
 }
 
-// "|cost=<UI string>|cost_t=Supplies:30,AlienAlloy:5|afford=0/1" after scalars and discount.
+// Returns "|cost=<UI string>|cost_t=Supplies:30,AlienAlloy:5|afford=0/1".
+// The cost is after scalars and discount.
 static function string CostFields(XComGameState_HeadquartersXCom XComHQ, StrategyCost Cost, array<StrategyCostScalar> CostScalars, float DiscountPercent)
 {
 	local StrategyCost Scaled;
@@ -1239,8 +1269,9 @@ static function string CostFields(XComGameState_HeadquartersXCom XComHQ, Strateg
 
 //---------------------------------------------------------------------------------------
 // Resistance network: continents, regions, factions and resistance orders.
-// Mirrors UIStrategyMapItem_Region / UIStrategyMap (continent bonus), the contact and
-// outpost popups of UIAlert, and UIStrategyPolicy. Unknown factions only say so.
+// Mirrors UIStrategyMapItem_Region, and UIStrategyMap for the continent bonus.
+// Also mirrors the contact and outpost popups of UIAlert, and UIStrategyPolicy.
+// Unknown factions only say that they are unknown.
 //---------------------------------------------------------------------------------------
 function ExportResistance(XComGameState_HeadquartersXCom XComHQ)
 {
@@ -1282,7 +1313,7 @@ function ExportResistance(XComGameState_HeadquartersXCom XComHQ)
 		S $= "|instant_contacts=1";
 	if (XComHQ.bFreeContact)
 		S $= "|free_contact=1";
-	// End of the month (supply drop), the supply drop entry of the event list
+	// End of the month: the supply drop entry of the event list
 	if (ResHQ != none)
 		S $= "|month_end_h=" $ HoursUntil(ResHQ.MonthIntervalEndTime);
 	Emit(S);
@@ -1321,7 +1352,8 @@ function ExportContinent(XComGameState_Continent Continent)
 	else
 	{
 		S $= "|hidden=1";
-		// The bonus card is dealt at campaign start; the map does not show it yet (a spoiler).
+		// The bonus card is dealt at campaign start. The map does not show the card yet.
+		// The card is a spoiler.
 		Card = Continent.GetContinentBonusCard();
 		if (Card != none)
 		{
@@ -1352,7 +1384,7 @@ function ExportRegion(XComGameState_HeadquartersXCom XComHQ, XComGameState_World
 		Linked $= (Linked == "" ? "" : ",") $ Ref.ObjectID;
 	S $= "|linked=" $ Linked;
 
-	// The map draws a region label only from "unlocked" on (UIStrategyMapItem_Region.ShouldDrawUI).
+	// The map draws a region label only from "unlocked" on. See UIStrategyMapItem_Region.ShouldDrawUI.
 	if (Region.ResistanceLevel >= eResLevel_Unlocked)
 	{
 		if (Region.bCanScanForContact || Region.HaveMadeContact())
@@ -1435,7 +1467,8 @@ function ExportFaction(XComGameState_ResistanceFaction Faction)
 	Emit(S);
 }
 
-// Resistance orders in play (wild-card column, then each known faction) and the hand.
+// Writes the resistance orders in play, then the hand.
+// Orders in play come from the wild-card column first, then from each known faction.
 function ExportResistanceOrders(XComGameState_HeadquartersResistance ResHQ, array<XComGameState_ResistanceFaction> Factions)
 {
 	local XComGameState_ResistanceFaction Faction;
@@ -1484,8 +1517,9 @@ function ExportOrderCard(string Prefix, StateObjectReference CardRef)
 
 //---------------------------------------------------------------------------------------
 // Covert actions: the list of UICovertActions with what its panels show.
-// Never exported: which risks will actually happen (rolled in advance) or their exact
-// chances; only the risk level text the screen shows.
+// For risks, only the risk level text the screen shows is exported.
+// Never exported: which risks will actually happen, or their exact chances.
+// Which risks will happen is rolled in advance.
 //---------------------------------------------------------------------------------------
 function ExportCovertActions(XComGameState_HeadquartersXCom XComHQ)
 {
@@ -1528,9 +1562,12 @@ function ExportCovertActions(XComGameState_HeadquartersXCom XComHQ)
 		ExportCovertAction(XComHQ, Actions[i], bInProgress, Unchecked[i] != 0);
 }
 
-// XComGameState_CovertAction.CanActionBeDisplayed() without its side effect: some reward
-// checks (engineer / scientist) roll a random number. Only the checks known to be
-// read-only are called; any other reward with a check is assumed available and flagged.
+// Returns whether the action can be displayed.
+// It is XComGameState_CovertAction.CanActionBeDisplayed() without its side effect.
+// The side effect: some reward checks roll a random number.
+// These are the engineer and scientist reward checks.
+// Only the checks known to be read-only are called.
+// Any other reward with a check is assumed available and flagged.
 static function bool IsCovertActionDisplayed(XComGameState_CovertAction Action, XComGameState_ResistanceFaction Faction, out int NotChecked)
 {
 	local X2CovertActionTemplate T;
@@ -1725,9 +1762,11 @@ function ExportCovertCostSlot(XComGameState_HeadquartersXCom XComHQ, XComGameSta
 
 //---------------------------------------------------------------------------------------
 // Threats: Avatar project, dark events, Chosen.
-// Mirrors UIStrategyMap_HUD (doom meter, lose timer), UIAdventOperations (dark event
-// cards and the facility / retaliation countdowns) and UIChosenInfo. Secret dark
-// events keep their secret title; unrevealed Chosen traits stay hidden.
+// This section mirrors UIStrategyMap_HUD, UIAdventOperations and UIChosenInfo.
+// From UIStrategyMap_HUD: the doom meter and the lose timer.
+// From UIAdventOperations: the dark event cards and the facility / retaliation countdowns.
+// Secret dark events keep their secret title.
+// Unrevealed Chosen traits stay hidden.
 //---------------------------------------------------------------------------------------
 function ExportThreats(XComGameState_HeadquartersXCom XComHQ)
 {
@@ -1781,12 +1820,15 @@ function ExportThreats(XComGameState_HeadquartersXCom XComHQ)
 		Emit(S);
 }
 
-// Alien Rulers (DLC_2), only those XCOM has seen or killed. Only XComGame data is read, so the mod
-// does not depend on the DLC_2 script package: seen = the ruler's character group is in
-// SeenCharacterTemplates (the check the Shadow Chamber uses for "unknown"); killed = the dead tag
-// XComGameState_AlienRulerManager.OnEndTacticalPlay adds to XComHQ.TacticalGameplayTags (never
-// removed). Template names and tags are those of AlienRulerTemplates in DLC_2's XComGameData.ini.
+// Fills Lines with RULER lines for Alien Rulers (DLC_2), only those XCOM has seen or killed.
 // Without DLC_2 the templates are not found and nothing is written.
+// Only XComGame data is read, so the mod does not depend on the DLC_2 script package.
+// Seen: the ruler's character group is in SeenCharacterTemplates.
+// The Shadow Chamber uses the same check for "unknown".
+// Killed: the ruler's dead tag is in XComHQ.TacticalGameplayTags.
+// XComGameState_AlienRulerManager.OnEndTacticalPlay adds the dead tag.
+// The dead tag is never removed.
+// Template names and tags are those of AlienRulerTemplates in DLC_2's XComGameData.ini.
 function GetRulerLines(XComGameState_HeadquartersXCom XComHQ, out array<string> Lines)
 {
 	local X2CharacterTemplateManager CharMgr;
@@ -1841,12 +1883,15 @@ function ExportAvatar(XComGameState_HeadquartersAlien AlienHQ)
 		AlienHQ.GetTimerDisplayValues(Days, Hours, Minutes, Seconds);
 		S $= "|lose_timer=" $ Days $ "d" $ Hours $ "h" $ Minutes $ "m";
 	}
-	// Set when a mission expires, cleared by the next tactical mission (StartAcceleratingDoom);
-	// all doom timers run faster meanwhile. The game tells the player in a popup.
+	// While bAcceleratingDoom is set, all doom timers run faster.
+	// The flag is set when a mission expires (StartAcceleratingDoom).
+	// The next tactical mission clears the flag. The game tells the player in a popup.
 	if (AlienHQ.bAcceleratingDoom)
 		S $= "|accelerating=1";
-	// Spoiler: hours to the next doom pip. One timer for all alien facilities (the facility is
-	// chosen when it fires) and one for the fortress; the stored end times, read only.
+	// Spoiler: hours to the next doom pip.
+	// There is one timer for all alien facilities and one for the fortress.
+	// The facility is chosen when the facility timer fires.
+	// The values are the stored end times, read only.
 	if (AlienHQ.bGeneratingFacilityDoom)
 		S $= "|facility_doom_h=" $ HoursUntil(AlienHQ.FacilityDoomIntervalEndTime);
 	if (AlienHQ.bGeneratingFortressDoom)
@@ -1975,8 +2020,9 @@ function ExportChosenTraits(XComGameState_AdventChosen Chosen, array<X2AbilityTe
 }
 
 //---------------------------------------------------------------------------------------
-// Event list at the right of the Geoscape (UIEventQueue). XComHQ.GetEvents builds it the way
-// the screen does; it and its helpers only read states and fill the local array.
+// Event list at the right of the Geoscape (UIEventQueue).
+// XComHQ.GetEvents builds the list the way the screen does.
+// GetEvents and its helpers only read states and fill the local array.
 //---------------------------------------------------------------------------------------
 function ExportEvents(XComGameState_HeadquartersXCom XComHQ)
 {
@@ -2013,9 +2059,11 @@ function ExportEvents(XComGameState_HeadquartersXCom XComHQ)
 }
 
 //---------------------------------------------------------------------------------------
-// Recruit pool (ResistanceHQ.Recruits), as UIRecruitSoldiers lists it: name, flag and the
-// supply cost (GetRecruitSupplyCost, a plain formula). Stats and combat intelligence were
-// rolled when the recruit was created; the recruit screen does not show them (spoilers).
+// Recruit pool (ResistanceHQ.Recruits), as UIRecruitSoldiers lists it.
+// The list shows the name, the flag and the supply cost.
+// The supply cost comes from GetRecruitSupplyCost, a plain formula.
+// Stats and combat intelligence were rolled when the recruit was created.
+// The recruit screen does not show stats and combat intelligence. They are spoilers.
 //---------------------------------------------------------------------------------------
 function ExportRecruits(XComGameState_HeadquartersXCom XComHQ)
 {
@@ -2070,13 +2118,15 @@ function ExportRecruits(XComGameState_HeadquartersXCom XComHQ)
 }
 
 //---------------------------------------------------------------------------------------
-// Scan sites: the geoscape entities of the scan-site bar at the bottom of UIStrategyMap,
-// XComHQ.GetAvailableScanningSites (read-only: it iterates the history and calls
-// CanBeScanned / ShouldBeVisible / GetResistanceFaction). Regions are left out: their
-// contact and outpost scans are in REGION. Scan time and percentage are the scan button's
-// (GetNumScanDaysRemaining is overridden by the supply drop; GetNumScanHoursRemaining and
-// GetScanPercentComplete only read the scan fields and the GameTime state).
-// Never called: anything that rolls (Haven.GetScanIntelReward) or submits.
+// Scan sites: the geoscape entities of the scan-site bar at the bottom of UIStrategyMap.
+// XComHQ.GetAvailableScanningSites returns these entities. GetAvailableScanningSites is read-only.
+// It iterates the history and calls CanBeScanned / ShouldBeVisible / GetResistanceFaction.
+// Regions are left out. Their contact and outpost scans are in REGION.
+// Scan time and percentage are the scan button's.
+// GetNumScanDaysRemaining is overridden by the supply drop.
+// GetNumScanHoursRemaining and GetScanPercentComplete only read the scan fields and the
+// GameTime state.
+// Never called: anything that rolls or submits. Haven.GetScanIntelReward is one that rolls.
 //---------------------------------------------------------------------------------------
 function ExportScanSites(XComGameState_HeadquartersXCom XComHQ)
 {
@@ -2138,13 +2188,14 @@ function ExportScanSite(XComGameState_ScanningSite Site)
 		S $= "|reward_t=" $ (POITemplate != none ? JoinNames(POITemplate.RewardTypes) : "");
 		// Spoiler: the rolled amounts, shown only by the scan-complete popup (UIAlert)
 		S $= "|reward_amount=" $ Esc(POI.GetRewardValuesString());
-		// Spoiler: when it disappears unless the Avenger is there (reset on every scan start)
+		// Spoiler: when it disappears unless the Avenger is there.
+		// The despawn time is reset on every scan start.
 		if (POITemplate != none && !POITemplate.bNeverExpires)
 			S $= "|despawn_h=" $ HoursUntil(POI.DespawnTime);
 	}
 	else if (Cache != none)
 	{
-		// Tooltip: the total left; each scan gives ResourcesToGiveNextScan (Update)
+		// Tooltip: the total left. Each scan gives ResourcesToGiveNextScan (Update).
 		S $= "|supplies=" $ (Cache.ResourcesRemainingInCache + Cache.ResourcesToGiveNextScan);
 		S $= "|next_supplies=" $ Cache.ResourcesToGiveNextScan;
 		ScansLeft = 1;
@@ -2154,7 +2205,7 @@ function ExportScanSite(XComGameState_ScanningSite Site)
 	}
 	else if (Market != none)
 	{
-		// Open: no scan button, the Black Market icon; state is in BLACK_MARKET
+		// Open: no scan button, the Black Market icon. The state is in BLACK_MARKET.
 		if (Market.bIsOpen)
 		{
 			S $= "|open=1";
@@ -2206,7 +2257,8 @@ static function string SiteKind(XComGameState_GeoscapeEntity Entity)
 	return "other";
 }
 
-// "|continent=..|continent_id=.." of the entity's continent (or of its region's), if any.
+// "|continent=..|continent_id=.." of the entity's continent, if any.
+// If the entity has no continent, the continent of its region is used.
 static function string ContinentFields(XComGameState_GeoscapeEntity Entity)
 {
 	local XComGameState_Continent Continent;
@@ -2225,14 +2277,18 @@ static function string ContinentFields(XComGameState_GeoscapeEntity Entity)
 }
 
 //---------------------------------------------------------------------------------------
-// Black Market (XComGameState_BlackMarket), read from its fields. Never called:
-// UpdateBuyPrices / GetItemPrice (roll prices and change the state; the sell screen calls them
-// when it opens), UpdateTechRushItems (the buy screen recomputes tech rush prices when it opens
-// and submits), RewardTemplate.IsRewardAvailableFn.
+// Black Market (XComGameState_BlackMarket), read from its fields.
+// Goods the player can look at are BM_BUY / BM_SELL. The player can look at goods when the
+// market is open, or when the goods were seen before the market closed.
+// Goods no screen has shown are BM_BUY_HIDDEN / BM_SELL_HIDDEN.
+// These are spoiler records and are not counted.
 // Goods are re-rolled at every month end, also while the market is hidden or closed
-// (ResetBlackMarketGoods), and bHasSeenNewGoods is cleared. Goods the player can look at (the
-// market is open, or they were seen before it closed) are BM_BUY / BM_SELL; goods no screen has
-// shown are BM_BUY_HIDDEN / BM_SELL_HIDDEN (spoiler records, not counted).
+// (ResetBlackMarketGoods). At the same time bHasSeenNewGoods is cleared.
+// Never called:
+// - UpdateBuyPrices / GetItemPrice. They roll prices and change the state.
+//   The sell screen calls UpdateBuyPrices / GetItemPrice when it opens.
+// - UpdateTechRushItems. When the buy screen opens, it recomputes tech rush prices and submits.
+// - RewardTemplate.IsRewardAvailableFn.
 //---------------------------------------------------------------------------------------
 function ExportBlackMarket(XComGameState_HeadquartersXCom XComHQ)
 {
@@ -2266,17 +2322,19 @@ function ExportBlackMarket(XComGameState_HeadquartersXCom XComHQ)
 	BuyRecord = bVisible ? "BM_BUY" : "BM_BUY_HIDDEN";
 	SellRecord = bVisible ? "BM_SELL" : "BM_SELL_HIDDEN";
 
-	// Goods on sale, in the screen's order (UIBlackMarket_Buy lists GetForSaleList as it is)
+	// Goods on sale, in the screen's order. UIBlackMarket_Buy lists GetForSaleList as it is.
 	for (i = 0; i < Market.ForSaleItems.Length; i++)
 	{
 		S = BuyRecord $ "|pos=" $ (i + 1) $ BuyItemFields(XComHQ, Market.ForSaleItems[i]);
 		Lines.AddItem(S);
 	}
 
-	// Sell list as UIBlackMarket_Sell shows it: priced items still in the inventory, the
-	// ones the market is interested in first (SortByInterest), then the rest in BuyPrices order.
-	// Price as UIBlackMarket_SellItem.PopulateData: + BuyPricePercentIncrease, capped at the
-	// item's supply cost. Items the screen would price on opening get price_pending=1.
+	// Sell list as UIBlackMarket_Sell shows it: priced items still in the inventory.
+	// The items the market is interested in come first (SortByInterest).
+	// The rest follow in BuyPrices order.
+	// The price is computed as in UIBlackMarket_SellItem.PopulateData.
+	// BuyPricePercentIncrease is applied, and the price is capped at the item's supply cost.
+	// Items the screen would price on opening get price_pending=1.
 	TradeItems = XComHQ.GetTradingPostItems();
 	for (i = 0; i < Market.BuyPrices.Length; i++)
 	{
@@ -2315,8 +2373,9 @@ function ExportBlackMarket(XComGameState_HeadquartersXCom XComHQ)
 	Count = bVisible ? Lines.Length : 0;
 	Emit("SECTION|name=black_market|count=" $ Count);
 
-	// Where it is and its scan: the SCAN_SITE of kind black_market (listed when it needs a scan
-	// or is open, ShouldBeVisible); where the Avenger is: AVENGER.at_id
+	// Where the market is and its scan: the SCAN_SITE of kind black_market.
+	// That SCAN_SITE is listed when the market needs a scan or is open (ShouldBeVisible).
+	// Where the Avenger is: AVENGER.at_id
 	S = "BLACK_MARKET|site_id=" $ Market.ObjectID $ "|state=" $ Status;
 	if (Market.bIsOpen && !Market.bHasSeenNewGoods)
 		S $= "|new_goods=1";
@@ -2333,8 +2392,9 @@ function ExportBlackMarket(XComGameState_HeadquartersXCom XComHQ)
 		Emit(S);
 }
 
-// Fields of one Black Market commodity: title, kind, price (CostFields: the same scalars and
-// discount as UIBlackMarket_Buy.DisplayConfirmBuyDialog and XComHQ.CanAffordCommodity).
+// Returns the fields of one Black Market commodity: title, kind, price.
+// The price comes from CostFields, with the same scalars and discount as
+// UIBlackMarket_Buy.DisplayConfirmBuyDialog and XComHQ.CanAffordCommodity.
 function string BuyItemFields(XComGameState_HeadquartersXCom XComHQ, Commodity Goods)
 {
 	local XComGameStateHistory History;
@@ -2455,7 +2515,8 @@ function ExportResources(XComGameState_HeadquartersXCom XComHQ)
 
 //---------------------------------------------------------------------------------------
 // HQ inventory, using the same visibility filter as the Storage screen (UIInventory_Storage).
-// Unmodified infinite items are hidden there but usable in loadouts: exported with infinite=1.
+// The Storage screen hides unmodified infinite items, but they are usable in loadouts.
+// Unmodified infinite items are exported with infinite=1.
 //---------------------------------------------------------------------------------------
 function ExportInventory(XComGameState_HeadquartersXCom XComHQ)
 {
@@ -2533,18 +2594,21 @@ function ExportSoldiers(XComGameState_HeadquartersXCom XComHQ)
 	{
 		ExportSoldier(XComHQ, Unit, bTrainingCenter);
 	}
-	// Captured soldiers are not crew any more (RemoveFromCrew); after the barracks, captured=1
+	// Captured soldiers come after the barracks, with captured=1.
+	// Captured soldiers are not crew any more (RemoveFromCrew).
 	for (i = 0; i < Captives.Length; i++)
 	{
 		ExportSoldier(XComHQ, Captives[i], bTrainingCenter, CaptiveFields[i]);
 	}
 }
 
-// Soldiers held by the Chosen (each Chosen's CapturedSoldiers), by ADVENT (AlienHQ.CapturedSoldiers),
-// and ADVENT captives already taken out of that list as the reward of a visible mission
-// (GenerateCapturedSoldierReward). Fields: captor (Chosen name, empty for ADVENT), captor_t
-// (Chosen template, None for ADVENT), captor_id, and the covert action or mission whose reward
-// is this soldier.
+// Collects captured soldiers from three places:
+// - soldiers held by the Chosen, from each Chosen's CapturedSoldiers;
+// - soldiers held by ADVENT, from AlienHQ.CapturedSoldiers;
+// - ADVENT captives already taken out of AlienHQ.CapturedSoldiers as the reward of a visible
+//   mission (GenerateCapturedSoldierReward).
+// Fields: captor is the Chosen name, empty for ADVENT. captor_t is the Chosen template, None for
+// ADVENT. Other fields: captor_id, and the covert action or mission whose reward is this soldier.
 function GetCaptives(out array<XComGameState_Unit> Captives, out array<string> Fields)
 {
 	local XComGameStateHistory History;
@@ -2600,7 +2664,8 @@ function GetCaptives(out array<XComGameState_Unit> Captives, out array<string> F
 	}
 }
 
-// The covert action (one ExportCovertActions lists) and the visible mission whose reward is this unit.
+// Returns fields for the covert action and the visible mission whose reward is this unit.
+// The covert action is one that ExportCovertActions lists.
 static function string RescueFields(int UnitID)
 {
 	local XComGameStateHistory History;
@@ -2692,8 +2757,9 @@ function ExportSoldier(XComGameState_HeadquartersXCom XComHQ, XComGameState_Unit
 	S $= "|psi=" $ int(Unit.GetCurrentStat(eStat_PsiOffense));
 	S $= "|armor=" $ int(Unit.GetCurrentStat(eStat_ArmorMitigation));
 	S $= UIStatBonusFields(Unit);
-	// XComHQ.Squad itself, not the native IsUnitInSquad: after the after-action screen that one
-	// still reported a wounded soldier whom RemoveInvalidSoldiersFromSquad had taken out of Squad.
+	// Reads XComHQ.Squad itself, not the native IsUnitInSquad. After the after-action screen,
+	// IsUnitInSquad still reported a wounded soldier whom RemoveInvalidSoldiersFromSquad had
+	// taken out of Squad.
 	S $= "|in_squad=" $ (XComHQ.Squad.Find('ObjectID', Unit.ObjectID) != INDEX_NONE ? "1" : "0");
 	// Loadout slots as UIArmory_Loadout draws them. Items of size 0 (the XPad) sit in the
 	// utility slot but take no space, so they are not counted as used.
@@ -2707,8 +2773,9 @@ function ExportSoldier(XComGameState_HeadquartersXCom XComHQ, XComGameState_Unit
 	if (Unit.HasHeavyWeapon())
 		S $= "|heavy_slot=1";
 	S $= "|pcs_slots=" $ int(Unit.GetCurrentStat(eStat_CombatSims));
-	// Soldier header (UISoldierHeader.ShowExtendedData): no combat intelligence or AP for units
-	// without the will system; base-class AP shows as "??" until the Training Center is built.
+	// As in the soldier header (UISoldierHeader.ShowExtendedData). The header has no combat
+	// intelligence or AP for units without the will system. The header shows base-class AP as
+	// "??" until the Training Center is built.
 	if (Unit.UsesWillSystem())
 	{
 		S $= "|comint=" $ Esc(Unit.GetCombatIntelligenceLabel());
@@ -2732,10 +2799,12 @@ function ExportSoldier(XComGameState_HeadquartersXCom XComHQ, XComGameState_Unit
 	ExportSoldierItems(XComHQ, Unit);
 }
 
+// Returns the <stat>_abil and <stat>_gear fields, each only when not 0.
 // The soldier header (UISoldierHeader.PopulateData) shows each stat as current value plus the
-// abilities' UI markup, then "+N" from equipment. Both parts are written here when not 0:
-// <stat>_abil (GetUIStatFromAbilities) and <stat>_gear (GetUIStatFromInventory). Both only read
-// templates and states. Psi is only shown for Psi Operatives; the header has no defense.
+// abilities' UI markup, then "+N" from equipment.
+// <stat>_abil is the abilities' part (GetUIStatFromAbilities). <stat>_gear is the equipment part
+// (GetUIStatFromInventory). Both functions only read templates and states.
+// Psi is only shown for Psi Operatives. The header has no defense.
 static function string UIStatBonusFields(XComGameState_Unit Unit)
 {
 	local array<ECharStatType> Stats;
@@ -2767,8 +2836,8 @@ static function string UIStatBonusFields(XComGameState_Unit Unit)
 	return S;
 }
 
-// XComGameState_Unit.HasAvailablePerksToAssign with its native HasSoldierAbility replaced by a
-// lookup in the earned soldier abilities.
+// Same check as XComGameState_Unit.HasAvailablePerksToAssign. Its native HasSoldierAbility
+// call is replaced by a lookup in the earned soldier abilities.
 static function bool HasPerksToAssign(XComGameState_Unit Unit, array<SoldierClassAbilityType> Earned)
 {
 	local array<SoldierClassAbilityType> RankAbilities;
@@ -2779,7 +2848,7 @@ static function bool HasPerksToAssign(XComGameState_Unit Unit, array<SoldierClas
 	ClassName = Unit.GetSoldierClassTemplateName();
 	if (Rank == 0 || Rank > Unit.AbilityTree.Length || ClassName == '' || ClassName == 'PsiOperative')
 		return false;
-	// Heroes may skip a rank's pick; then it depends on whether they can still pay for one
+	// Heroes may skip a rank's pick. Then the result depends on whether they can still pay for one.
 	if (Unit.IsResistanceHero() && Rank > 1
 		&& class'X2StrategyGameRulesetDataStructures'.default.AbilityPointCosts[Rank - 1] > Unit.AbilityPoints)
 		return false;
@@ -2793,15 +2862,20 @@ static function bool HasPerksToAssign(XComGameState_Unit Unit, array<SoldierClas
 	return true;
 }
 
-// Promotion tree cells not learned yet, with the AP price and purchase check of
-// UIArmory_PromotionHero (GetAbilityPointCost, CanPurchaseAbility). The tree was rolled when
-// the soldier became a squaddie and is only read here. "Learned" is a lookup in the earned
-// abilities instead of the native HasSoldierAbility. Cells no promotion screen shows go to
-// S_PERK_HIDDEN when the class config fixes them, S_PERK_ROLLED (spoiler) when they were rolled:
-// a RandomDeckName slot (hero XCOM row), an ability that differs from the configured slot, or
-// a cell past the configured slots (the Training Center abilities RollForTrainingCenterAbilities
-// appends). Visible rolled cells stay S_PERK with rolled=1. Psi Operatives learn in the Psi Lab
-// without AP and are skipped.
+// Writes the promotion tree cells not learned yet, with their AP price and purchase check.
+// The price and the check follow UIArmory_PromotionHero (GetAbilityPointCost, CanPurchaseAbility).
+// The tree was rolled when the soldier became a squaddie. The tree is only read here.
+// "Learned" is a lookup in the earned abilities instead of the native HasSoldierAbility.
+// Cells no promotion screen shows go to:
+// - S_PERK_HIDDEN when the class config fixes them;
+// - S_PERK_ROLLED (spoiler) when they were rolled.
+// A rolled cell is one of these:
+// - a RandomDeckName slot (hero XCOM row);
+// - an ability that differs from the configured slot;
+// - a cell past the configured slots: the Training Center abilities that
+//   RollForTrainingCenterAbilities appends.
+// Visible rolled cells stay S_PERK with rolled=1.
+// Psi Operatives learn in the Psi Lab without AP and are skipped.
 function ExportSoldierPerks(XComGameState_HeadquartersXCom XComHQ, XComGameState_Unit Unit, array<SoldierClassAbilityType> Earned, bool bTrainingCenter)
 {
 	local X2AbilityTemplateManager AbilityMgr;
@@ -2820,7 +2894,8 @@ function ExportSoldierPerks(XComGameState_HeadquartersXCom XComHQ, XComGameState
 
 	AbilityMgr = class'X2AbilityTemplateManager'.static.GetAbilityTemplateManager();
 	bHero = Unit.IsResistanceHero();
-	// Base-class soldiers spend AP in the Training Center, which lists only classes with AWC abilities
+	// Base-class soldiers spend AP in the Training Center.
+	// The Training Center lists only classes with AWC abilities.
 	bCanUseAP = bHero || (bTrainingCenter && Unit.GetSoldierClassTemplate().bAllowAWCAbilities);
 	AP = Unit.AbilityPoints + XComHQ.GetAbilityPoints();
 	NumRanks = Min(Unit.AbilityTree.Length, `GET_MAX_RANK - 1);
@@ -2828,8 +2903,8 @@ function ExportSoldierPerks(XComGameState_HeadquartersXCom XComHQ, XComGameState
 	for (Rank = 0; Rank < NumRanks; Rank++)
 	{
 		RankAbilities = Unit.AbilityTree[Rank].Abilities;
-		// The configured slots of this rank (GetAbilitySlots only returns a config array; the
-		// range check avoids its RedScreen)
+		// The configured slots of this rank. GetAbilitySlots only returns a config array.
+		// The range check avoids the RedScreen of GetAbilitySlots.
 		Slots.Length = 0;
 		if (Rank < ClassTemplate.GetMaxConfiguredRank())
 			Slots = ClassTemplate.GetAbilitySlots(Rank);
@@ -2869,8 +2944,8 @@ function ExportSoldierPerks(XComGameState_HeadquartersXCom XComHQ, XComGameState
 				PrereqsT $= (PrereqsT == "" ? "" : ",") $ Prereq;
 			}
 
-			// The barracks screen shows branches 0-1 of reached ranks, the hero / Training Center
-			// screen up to 4 branches
+			// The barracks screen shows branches 0-1 of reached ranks.
+			// The hero / Training Center screen shows up to 4 branches of reached ranks.
 			bVisible = bReached && Branch < 4 && (Branch < 2 || bCanUseAP);
 			bCanBuy = bReached && Cost <= AP && PrereqsT == "" && (bCanUseAP || (Branch < 2 && Cost == 0));
 
@@ -2895,14 +2970,18 @@ function ExportSoldierPerks(XComGameState_HeadquartersXCom XComHQ, XComGameState
 	}
 }
 
-// Psi Lab training. S_PSI_TRAIN: the soldier's training project (also a rookie becoming a Psi
-// Operative). S_PSI_NEXT: the abilities UIChoosePsiAbility.GetAbilities offers next, the first
-// MaxAbilitiesDisplayed (3) not-learned entries of the order rolled at squaddie (PsiAbilities),
-// a missing prerequisite offered instead; while a project runs, as if its ability were learned
-// (after_training=1). "Learned" is a lookup in the earned abilities instead of the native
-// HasSoldierAbility. pos is the screen's order: ConvertAbilitiesToCommodities sorts the offers
-// with SortAbilitiesByRank, copied in SortPsiOffers. S_PSI_HIDDEN (spoiler): the rest of the
-// order (not learned, not offered), unsorted, which no screen shows.
+// Writes Psi Lab training records.
+// S_PSI_TRAIN: the soldier's training project.
+// S_PSI_TRAIN also covers a rookie becoming a Psi Operative.
+// S_PSI_NEXT: the abilities UIChoosePsiAbility.GetAbilities offers next. These are the first
+// MaxAbilitiesDisplayed (3) not-learned entries of the order rolled at squaddie (PsiAbilities).
+// When an entry's prerequisite is missing, the prerequisite is offered instead. While a project
+// runs, the offers are listed as if the project's ability were learned (after_training=1).
+// "Learned" is a lookup in the earned abilities instead of the native HasSoldierAbility.
+// pos is the screen's order. ConvertAbilitiesToCommodities sorts the offers with
+// SortAbilitiesByRank. SortPsiOffers is a copy of SortAbilitiesByRank.
+// S_PSI_HIDDEN (spoiler): the rest of the order, unsorted. These entries are not learned and not
+// offered, and no screen shows them.
 // Hours: UIChoosePsiAbility.GetAbilityOrderDays for a new project.
 function ExportPsiTraining(XComGameState_HeadquartersXCom XComHQ, XComGameState_Unit Unit, array<SoldierClassAbilityType> Earned)
 {
@@ -3029,8 +3108,8 @@ function EmitPsiOffers(XComGameState_Unit Unit, out array<XSE_PsiOffer> Offers)
 	Offers.Length = 0;
 }
 
-// Copy of UIChoosePsiAbility.SortAbilitiesByRank, including its comparison of a rank with a
-// branch, so the same engine sort gives the same order as the screen.
+// Copy of UIChoosePsiAbility.SortAbilitiesByRank, so the same engine sort gives the same order
+// as the screen. The copy includes the original's comparison of a rank with a branch.
 function int SortPsiOffers(XSE_PsiOffer A, XSE_PsiOffer B)
 {
 	if (A.iRank < B.iRank)
@@ -3071,11 +3150,14 @@ function ExportSoldierBonds(XComGameState_Unit Unit)
 	}
 }
 
-// Bond progress per pair of soldiers in this export, once per pair (under the lower id).
-// AllSoldierBonds holds the same Cohesion / BondLevel on both sides (ModifySoldierCohesion,
-// SetBondLevel). A bonded soldier gains cohesion only with the bondmate (AdjustSoldierBonds), so
-// for bonded soldiers only that pair is written; other pairs only when there is cohesion or a
-// bond can be formed. ready is the check behind the bond screen's "Create Bond" button.
+// Writes bond progress for each pair of soldiers in this export. Each pair is written once,
+// under the lower id.
+// AllSoldierBonds holds the same Cohesion / BondLevel on both sides. See ModifySoldierCohesion
+// and SetBondLevel.
+// A bonded soldier gains cohesion only with the bondmate (AdjustSoldierBonds). So for a bonded
+// soldier, only the pair with the bondmate is written. Other pairs are written only when there
+// is cohesion or a bond can be formed.
+// ready is the check behind the bond screen's "Create Bond" button.
 function ExportSoldierCohesion(XComGameState_Unit Unit)
 {
 	local array<int> Thresholds;
@@ -3138,9 +3220,9 @@ function ExportSoldierAbilities(XComGameState_Unit Unit, array<SoldierClassAbili
 	}
 }
 
-// AcquiredTraits as the armory trait list shows them (UIUtilities_Strategy
-// .PopulateAbilitySummary_Traits), then PendingTraits that are not acquired yet
-// (S_TRAIT_PENDING).
+// Writes AcquiredTraits as the armory trait list shows them
+// (UIUtilities_Strategy.PopulateAbilitySummary_Traits). Then writes PendingTraits that are not
+// acquired yet, as S_TRAIT_PENDING.
 function ExportSoldierTraits(XComGameState_Unit Unit)
 {
 	local X2EventListenerTemplateManager TraitMgr;
@@ -3212,8 +3294,9 @@ function ExportSoldierItems(XComGameState_HeadquartersXCom XComHQ, XComGameState
 }
 
 //---------------------------------------------------------------------------------------
-// Engineers and scientists (crew who are not soldiers), with the status the staff-slot
-// drop-down shows (X2StrategyGameRulesetDataStructures.GetStafferStatus, read-only).
+// Engineers and scientists: the crew who are not soldiers.
+// Each one gets the status that the staff-slot drop-down shows.
+// That status comes from X2StrategyGameRulesetDataStructures.GetStafferStatus, which is read-only.
 //---------------------------------------------------------------------------------------
 function ExportStaff(XComGameState_HeadquartersXCom XComHQ)
 {
@@ -3266,8 +3349,8 @@ function ExportStaff(XComGameState_HeadquartersXCom XComHQ)
 	}
 }
 
-// "|upg_slots=..|upg_used=.." for a weapon that can take attachments, then
-// "|upgrades=..|upgrades_t=.." if it has any. "" for other items.
+// Returns "|upg_slots=..|upg_used=.." for a weapon that can take attachments,
+// then "|upgrades=..|upgrades_t=.." if it has any. Returns "" for other items.
 static function string GetUpgradeFields(XComGameState_HeadquartersXCom XComHQ, XComGameState_Item Item)
 {
 	local array<name> UpgradeNames;
@@ -3281,8 +3364,9 @@ static function string GetUpgradeFields(XComGameState_HeadquartersXCom XComHQ, X
 	// Not GetMyWeaponUpgradeTemplates: it caches the templates on the item state.
 	UpgradeNames = Item.GetMyWeaponUpgradeTemplateNames();
 
-	// UIArmory_WeaponUpgrade.UpdateSlots. The two bonus slots only count for a weapon with
-	// base slots (UIUtilities_Strategy.GetWeaponUpgradeAvailability).
+	// Same slot count as UIArmory_WeaponUpgrade.UpdateSlots.
+	// The two bonus slots only count for a weapon with base slots.
+	// See UIUtilities_Strategy.GetWeaponUpgradeAvailability.
 	WeaponTemplate = X2WeaponTemplate(Item.GetMyTemplate());
 	if (WeaponTemplate != none && WeaponTemplate.NumUpgradeSlots > 0)
 	{
@@ -3309,7 +3393,7 @@ static function string GetUpgradeFields(XComGameState_HeadquartersXCom XComHQ, X
 	return S $ "|upgrades=" $ UpNames $ "|upgrades_t=" $ UpTemplates;
 }
 
-// Cosmetic off-hand items (e.g. WristBladeLeft_MG) have no localized name.
+// Cosmetic off-hand items, such as WristBladeLeft_MG, have no localized name.
 static function string CleanItemName(string ItemName)
 {
 	if (InStr(ItemName, "has no FriendlyName") != -1)
@@ -3318,7 +3402,7 @@ static function string CleanItemName(string ItemName)
 }
 
 //---------------------------------------------------------------------------------------
-// Missions (only those visible on the geoscape: Available == true)
+// Missions: only the ones visible on the geoscape. Visible means Available == true.
 //---------------------------------------------------------------------------------------
 function ExportMissions(XComGameState_HeadquartersXCom XComHQ)
 {
@@ -3362,7 +3446,7 @@ function ExportMission(XComGameState_HeadquartersXCom XComHQ, XComGameState_Miss
 	S $= "|reward=" $ Esc(Mission.GetRewardAmountString());
 	if (Mission.Expiring)
 		S $= "|expires_h=" $ Mission.GetHoursRemaining();
-	// The map pin's "about to expire" marker (UIStrategyMapItem.UpdateExpiration)
+	// Same as the map pin's "about to expire" marker. See UIStrategyMapItem.UpdateExpiration.
 	if (Mission.AboutToExpire())
 		S $= "|expiring=1";
 	bLocked = IsMissionLocked(Mission, Source, Region);
@@ -3376,7 +3460,8 @@ function ExportMission(XComGameState_HeadquartersXCom XComHQ, XComGameState_Miss
 		S $= "|rank_limit=" $ MinRank $ "-" $ MaxRank;
 	if (Mission.GeneratedMission.Mission.MaxSoldiers > 0)
 		S $= "|max_soldiers=" $ Mission.GeneratedMission.Mission.MaxSoldiers;
-	// The squad size UISquadSelect uses (read-only: HQ fields and the mission's sitreps)
+	// The squad size that UISquadSelect uses.
+	// The call is read-only. It reads HQ fields and the mission's sitreps.
 	S $= "|squad_max=" $ class'X2StrategyGameRulesetDataStructures'.static.GetMaxSoldiersAllowedOnMission(Mission);
 	Emit(S);
 
@@ -3387,9 +3472,10 @@ function ExportMission(XComGameState_HeadquartersXCom XComHQ, XComGameState_Miss
 	ExportMissionEnemies(XComHQ, Mission);
 }
 
-// "Mission locked" as the mission screen shows it. CanLaunchMission does not cover this:
-// each UIMission subclass has its own CanTakeMission, and XComHQPresentationLayer
-// .OnMissionSelected picks the screen by mission source. Only fields are read here.
+// True when the mission screen shows "Mission locked".
+// CanLaunchMission does not cover this, for two reasons. Each UIMission subclass has its own
+// CanTakeMission. And XComHQPresentationLayer.OnMissionSelected picks the screen by mission source.
+// Only fields are read here.
 static function bool IsMissionLocked(XComGameState_MissionSite Mission, X2MissionSourceTemplate Source, XComGameState_WorldRegion Region)
 {
 	if (!Mission.bNotAtThreshold)
@@ -3465,7 +3551,8 @@ function ExportMissionDarkEvent(XComGameState_MissionSite Mission)
 
 	if (DarkEvent.bSecretEvent)
 	{
-		// Hidden dark event: only what the UI shows (secret title), never the template.
+		// Hidden dark event: only what the UI shows, never the template.
+		// What the UI shows is the secret title.
 		Emit("M_DARKEVENT|id=" $ Mission.ObjectID $ "|hidden=1"
 			$ "|de=" $ Esc(DarkEvent.GetDisplayName())
 			$ "|de_t=HIDDEN"
@@ -3510,15 +3597,17 @@ function ExportMissionEnemies(XComGameState_HeadquartersXCom XComHQ, XComGameSta
 	local string Names, TemplateNames;
 	local int Unknown;
 
-	// Enemy info is only shown when the Shadow Chamber is built (UIMission.IsShadowChamberConstructed)
+	// Enemy info is only shown when the Shadow Chamber is built.
+	// See UIMission.IsShadowChamberConstructed.
 	if (XComHQ.GetFacilityByName('ShadowChamber') == none)
 	{
 		Emit("M_ENEMIES|id=" $ Mission.ObjectID $ "|status=no_shadow_chamber");
 		return;
 	}
 
-	// We never generate the encounter data ourselves (that would roll RNG and write state).
-	// It is filled in when the player opens this mission's screen.
+	// We never generate the encounter data ourselves.
+	// Generating it would roll the random number generator (RNG) and write state.
+	// The encounter data is filled in when the player opens this mission's screen.
 	if (Mission.SelectedMissionData.SelectedMissionScheduleName == '')
 	{
 		Emit("M_ENEMIES|id=" $ Mission.ObjectID $ "|status=not_cached");
@@ -3543,8 +3632,9 @@ function ExportMissionEnemies(XComGameState_HeadquartersXCom XComHQ, XComGameSta
 		}
 	}
 
-	// shadow_count / shadow_crew: the two texts the Shadow Chamber panel shows (UIMission.UpdateShadowChamber),
-	// fixed when the game wrote its cache. types is judged now, so it may name types the panel shows as unknown.
+	// shadow_count and shadow_crew are the two texts the Shadow Chamber panel shows.
+	// See UIMission.UpdateShadowChamber. Both texts were fixed when the game wrote its cache.
+	// types is judged now, so it may name types that the panel shows as unknown.
 	Emit("M_ENEMIES|id=" $ Mission.ObjectID $ "|status=ok"
 		$ "|count=" $ NumUnits
 		$ "|shadow_count=" $ Esc(Mission.m_strShadowCount)
@@ -3580,7 +3670,7 @@ function EmitEncodingTest()
 	Emit("ENCTEST|raw=" $ Sample $ "|esc=" $ Esc(Sample));
 }
 
-// Strategy ruleset's clock when there is one, else the GameTime state in the history.
+// Gets the strategy ruleset's clock when there is one, else the GameTime state in the history.
 static function bool GetGameTime(out TDateTime T)
 {
 	local X2StrategyGameRuleset Rules;
@@ -3617,7 +3707,7 @@ static function string Pad2(int N)
 	return (N < 10 ? "0" : "") $ N;
 }
 
-// Remove <...> markup (font/color tags) the UI wraps around strings.
+// Removes the <...> markup that the UI wraps around strings. The markup is font and color tags.
 static function string StripTags(string In)
 {
 	local int Open, Close;
@@ -3636,7 +3726,7 @@ static function string StripTags(string In)
 	return Out;
 }
 
-// ASCII-safe escaping so the log survives whatever encoding Launch.log uses.
+// Escapes a string to ASCII-safe text, so the log survives whatever encoding Launch.log uses.
 static function string Esc(string In)
 {
 	local int i, Code;

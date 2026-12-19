@@ -1,11 +1,11 @@
 //---------------------------------------------------------------------------------------
 //  XSE_UIScreenListener
-//  Triggers an export when the player is on the Avenger, the geoscape, a mission
-//  screen, squad select or one of the strategy decision screens, and writes one PHASE
-//  line when a tactical map starts.
+//  Triggers an export when the player is on the Avenger, the geoscape, a mission screen
+//  or squad select. The strategy decision screens trigger an export too.
+//  Writes one PHASE line when a tactical map starts.
 //  No class overrides; listens only.
-//  Never keeps a reference to a screen, HQPRES or any other actor: state that must outlive
-//  a map lives on the DLCInfo class defaults.
+//  Never keeps a reference to a screen, HQPRES or any other actor.
+//  State that must outlive a map lives on the DLCInfo class defaults.
 //---------------------------------------------------------------------------------------
 class XSE_UIScreenListener extends UIScreenListener;
 
@@ -38,21 +38,21 @@ function Consider(UIScreen Screen, string How)
 	if (Where == "")
 		return;
 
-	// Decision screens trigger on open only. But they often open under their own popups
-	// (research report, unlock alerts, new order cards, promotion popups), so the open
-	// fire lands on the popup and is skipped; the focus they get once it closes is then
-	// the only chance to export.
+	// Decision screens trigger on open only. But they often open under their own popups.
+	// Examples are the research report, unlock alerts, new order cards and promotion popups.
+	// So the open fire lands on the popup and is skipped. The focus the decision screen
+	// gets once the popup closes is then the only chance to export.
 	if (How == "focus" && !IsFocusTriggerScreen(Where) && !bLastFireOffScreen)
 		return;
 
 	PendingTrigger = Where $ "_" $ How;
 	PendingHow = How;
 
-	// Debounce: screens often fire several events in a row; export once, shortly after
-	// they settle (UIMission caches its Shadow Chamber data during setup).
-	// The timer must live on a non-static actor (WorldInfo is bStatic and refuses timers).
-	// HQPRES is a new object after every map change (load, tactical <-> strategy); what
-	// happens to a timer still pending on the old one is unverified.
+	// Debounce: screens often fire several events in a row. Export once, shortly after
+	// they settle. UIMission caches its Shadow Chamber data during setup.
+	// The timer must live on a non-static actor. WorldInfo is bStatic and refuses timers.
+	// HQPRES is a new object after every map change: a load, or tactical <-> strategy.
+	// What happens to a timer still pending on the old HQPRES is unverified.
 	TimerHost = `HQPRES;
 	if (TimerHost == none)
 		TimerHost = Screen;
@@ -65,7 +65,7 @@ function Consider(UIScreen Screen, string How)
 	TimerHost.SetTimer(0.75, false, 'DelayedExport', self);
 }
 
-// Short name used in trigger=, or "" when the screen does not trigger exports.
+// Returns the short name used in trigger=, or "" when the screen does not trigger exports.
 // Subclasses are tested before their parents.
 static function string GetTriggerScreenName(UIScreen Screen)
 {
@@ -107,7 +107,8 @@ static function string GetTriggerScreenName(UIScreen Screen)
 	return "";
 }
 
-// The four original screens trigger on focus too; the decision screens only on open.
+// Returns true for the four original screens, which trigger on focus too.
+// The decision screens trigger only on open.
 static function bool IsFocusTriggerScreen(string Where)
 {
 	return Where == "avenger" || Where == "geoscape" || Where == "mission_screen" || Where == "squad_select";
@@ -128,10 +129,10 @@ function DelayedExport()
 		return;
 	}
 
-	// Name the screen on top now, not the one that raised the event: closing a chain of
-	// screens (ClearUIToHUD, the end-of-month report) refocuses the Avenger or the
-	// geoscape on the way, while the screen left on top is another one or a popup.
-	// The screen is only held in a local; no function on it is called.
+	// Name the screen on top now, not the one that raised the event. Closing a chain of
+	// screens refocuses the Avenger or the geoscape on the way. Examples of such a chain are
+	// ClearUIToHUD and the end-of-month report. But the screen left on top is another one or a popup.
+	// The screen is only held in a local. No function on it is called.
 	Top = `HQPRES.ScreenStack.GetCurrentScreen();
 	Trigger = GetTriggerScreenName(Top);
 	if (Trigger == "")

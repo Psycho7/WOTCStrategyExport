@@ -1,4 +1,4 @@
-# 脚本测试：只跑 tools/ 下不依赖游戏和 SDK 的 PowerShell 和 Python 测试。
+# 脚本测试：只跑 tools/ 下不依赖游戏和 SDK 的 Python 测试。
 # mod 本身（UnrealScript）要用 War of the Chosen SDK 编译，CI 里没有 SDK，仍在本机编译、进游戏验证。
 name: script-tests
 
@@ -24,16 +24,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: 格式自检脚本（Test-XseExport.ps1 + XseExportSpec.json）
-        shell: pwsh
-        run: ./tools/tests/Invoke-CheckSamples.ps1
-
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
       # 核心库只用标准库；装上 mcp 是为了同时跑 MCP 入口的冒烟测试。
-      - name: 查询工具（xse_query.py、xse_mcp.py）
+      - name: 查询工具和格式自检（xse_query.py、xse_mcp.py、xse_format.py）
         shell: bash
         run: |
           python -m pip install --quiet "mcp>=2,<3"

@@ -124,6 +124,53 @@ class DecodeTest(unittest.TestCase):
         self.assertEqual(xq.query_value("a\\u007Cb\\nc\\\\d\\u4E00"), "a\\u007Cb\\nc\\\\d一")
 
 
+def escape_export(seq=1):
+    """A soldier whose values hold every escape: a pipe, a backslash, a newline, a tab, a literal
+    backslash-u that must stay as it is (decoded twice it would become 一), a surrogate pair and "="."""
+    body = [
+        BEGIN.format(seq=seq, screen="UISquadSelect"),
+        "SECTION|name=soldiers|count=1",
+        "SOLDIER|id=1|name=Pipe\\u007Cname|nick=back\\\\slash|rank=R|rank_n=1|class=\\\\u4E00 \\u4E00 \\uD83D\\uDE00 x\\u003Dy"
+        "|status=a\\nb\\u0009c|in_squad=1",
+        "S_ABIL|id=1|abil=\\\\u4E00, x|abil_t=A",
+        "S_ITEM|id=1|slot=eInvSlot_Utility|item=Med\\u007Ckit|item_t=Medikit",
+    ]
+    body.append(f"END|seq={seq}|lines={len(body) + 1}")
+    return body
+
+
+class EscapeTest(unittest.TestCase):
+    """Escapes from the log to the output of get, soldier and roster, not only through decode."""
+
+    SOLDIER = ("SOLDIER|id=1|name=Pipe\\u007Cname|nick=back\\\\slash|rank=R|rank_n=1"
+               "|class=\\\\u4E00 一 \U0001F600 x=y|status=a\\nb\\u0009c|in_squad=1")
+    REST = ["S_ABILS|id=1|abil=\\\\u4E00\\u002C x|abil_t=A",
+            "S_ITEM|id=1|slot=eInvSlot_Utility|item=Med\\u007Ckit|item_t=Medikit"]
+
+    def setUp(self):
+        tmp = Path(tempfile.mkdtemp(prefix="xse_query_test_"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        self.path = tmp / "Launch.log"
+        self.path.write_bytes(log_text(*escape_export()).encode("utf-8"))
+
+    def test_get_and_soldier(self):
+        get = body(xq.get_text(["soldiers"], log_path=str(self.path)))
+        self.assertEqual(get, ["SECTION|name=soldiers|count=1", self.SOLDIER] + self.REST)
+        for who in ("1", "squad"):
+            with self.subTest(who=who):
+                self.assertEqual(body(xq.soldier_text(who, log_path=str(self.path))), [self.SOLDIER] + self.REST)
+
+    def test_roster(self):
+        self.assertEqual(body(xq.roster_text(top=0, log_path=str(self.path))), [
+            "ROSTER_REST|id=1|name=Pipe\\u007Cname|nick=back\\\\slash|rank=R|rank_n=1"
+            "|class=\\\\u4E00 一 \U0001F600 x=y|status=a\\nb\\u0009c"])
+
+    def test_read_decodes_everything(self):
+        out = xq.read_text(log_path=str(self.path))
+        self.assertIn("SOLDIER|id=1|name=Pipe|name|nick=back\\slash|rank=R|rank_n=1"
+                      "|class=\\u4E00 一 \U0001F600 x=y|status=a\nb\tc|in_squad=1\n", out)
+
+
 class ReadTest(TempLogs):
     def test_latest_and_all(self):
         path = self.launch(*export(1), *export(2))

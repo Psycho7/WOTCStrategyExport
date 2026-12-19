@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
@@ -80,6 +81,15 @@ def log_text(*bodies):
     lines = ["Log: Log file open, 12/17/26 11:00:00", "Init: synthetic"]
     lines += [f"[0006.{i:02d}] XSE: XSE|{b}" for i, b in enumerate(bodies)]
     return "\r\n".join(lines) + "\r\n"
+
+
+def frozen_now(now):
+    """Patch the tools' clock so that datetime.now() returns now (a naive local time)."""
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now
+    return mock.patch.object(xq, "datetime", Frozen)
 
 
 class TempLogs(unittest.TestCase):
@@ -908,6 +918,38 @@ class BriefingTest(TempLogs):
             self.assertNotIn("nothing in FORMAT.md", xq.explain_text([rtype]), rtype)
         for rtype in ("B_ORDERS", "B_GTS", "B_PSI", "B_SCAN", "B_BM"):
             self.assertIn(f"| `{rtype}` |", xq.explain_text([rtype]))
+
+
+class ClockTest(TempLogs):
+    """How long ago the export and the log were written. The logs open at 11:00:00 and the export's
+    BEGIN is at [0006.00], so it was written at 11:00:06; the log file was last written at 11:10."""
+
+    WRITTEN = datetime(2026, 12, 17, 11, 10).timestamp()
+
+    def test_status(self):
+        path = str(self.write("Launch.log", *export(), mtime=self.WRITTEN))
+        for now, line in (
+                (datetime(2026, 12, 17, 11, 15, 30),
+                 "real_time: exported=2026-12-17 11:00:06 (15 min ago) "
+                 "log_written=2026-12-17 11:10:00 (5 min ago) now=2026-12-17 11:15"),
+                (datetime(2026, 12, 17, 13, 30, 6),   # two hours or more: hours and minutes
+                 "real_time: exported=2026-12-17 11:00:06 (2 h 30 min ago) "
+                 "log_written=2026-12-17 11:10:00 (2 h 20 min ago) now=2026-12-17 13:30"),
+                (datetime(2026, 12, 17, 11, 0),       # a clock behind the log: never negative
+                 "real_time: exported=2026-12-17 11:00:06 (0 min ago) "
+                 "log_written=2026-12-17 11:10:00 (0 min ago) now=2026-12-17 11:00")):
+            with self.subTest(now=now), frozen_now(now):
+                self.assertIn(line + "\n", xq.status_text(path))
+
+    def test_briefing_header(self):
+        path = str(self.write("Launch.log", *briefing_export(), mtime=self.WRITTEN))
+        head = (f"# briefing v={xq.BRIEFING_VERSION} | export seq=1 v={V} date=2035-03-01T07:00 "
+                "screen=UIFacilityGrid | exported 2026-12-17 11:00 ({}) | after: none | top=20 visibility=player")
+        for now, ago in ((datetime(2026, 12, 17, 11, 15, 30), "15 min ago"),
+                         (datetime(2026, 12, 17, 13, 30, 6), "2 h 30 min ago"),
+                         (datetime(2026, 12, 17, 11, 0), "0 min ago")):
+            with self.subTest(now=now), frozen_now(now):
+                self.assertEqual(xq.briefing_text(log_path=path).splitlines()[0], head.format(ago))
 
 
 if __name__ == "__main__":

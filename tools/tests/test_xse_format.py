@@ -1,0 +1,203 @@
+"""Tests for tools/xse_format.py. Standard library only:
+
+    python -m unittest discover -s tools/tests -p "test_*.py"
+
+Each check-*.txt sample in this folder ends with its expectations:
+    # expect-exit <code>
+    # expect-error <line> <text>    an ERROR on that line whose message contains <text>
+    # expect-note <line> <text>     a NOTE on that line whose message contains <text>
+Every ERROR and NOTE the checker prints must be expected. Each sample runs twice: as written
+(LF) and with mixed CRLF / LF line endings.
+"""
+import contextlib
+import io
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+TOOLS = HERE.parent
+sys.path.insert(0, str(TOOLS))
+
+import xse_format as xf  # noqa: E402
+
+SAMPLES = sorted(HERE.glob("check-*.txt"))
+EXPECT_EXIT = re.compile(r"# expect-exit (\d+)")
+EXPECT_ITEM = re.compile(r"# expect-(error|note) (\d+) (.+)")
+REPORTED = re.compile(r"\s*(ERROR|NOTE) line (\d+): (.*)")
+
+
+def read_expectations(path):
+    exit_code = None
+    items = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        m = EXPECT_EXIT.fullmatch(line)
+        if m:
+            exit_code = int(m[1])
+            continue
+        m = EXPECT_ITEM.fullmatch(line)
+        if m:
+            items.append((m[1].upper(), int(m[2]), m[3]))
+    return exit_code, items
+
+
+def compare_output(expected_exit, expected_items, output, exit_code):
+    """List of problems; empty when the checker output matches the expectations."""
+    problems = []
+    if expected_exit is None:
+        problems.append('sample has no "# expect-exit" line')
+    elif exit_code != expected_exit:
+        problems.append(f"exit code {exit_code}, expected {expected_exit}")
+
+    actual = []
+    for line in output.splitlines():
+        m = REPORTED.fullmatch(line)
+        if m:
+            actual.append((m[1], int(m[2]), m[3]))
+
+    for kind, line, text in expected_items:
+        hit = next((a for a in actual if a[0] == kind and a[1] == line and text in a[2]), None)
+        if hit is None:
+            problems.append(f"missing {kind} line {line}: {text}")
+            continue
+        actual.remove(hit)
+    problems += [f"unexpected {kind} line {line}: {text}" for kind, line, text in actual]
+    return problems
+
+
+def mixed_line_endings(data: bytes) -> bytes:
+    """Same lines with CRLF on every other line, byte for byte otherwise. A Windows checkout
+    (core.autocrlf) may already have CRLF, so split on either ending."""
+    lines = re.split(rb"\r?\n", data)
+    out = bytearray()
+    for i, line in enumerate(lines):
+        out += line
+        if i < len(lines) - 1:
+            out += b"\r\n" if i % 2 == 0 else b"\n"
+    return bytes(out)
+
+
+def run_checker(path):
+    """(exit code, stdout) of xse_format.main on a log."""
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = xf.main(["--log-path", str(path)])
+    return code, out.getvalue()
+
+
+class TempDirTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def write(self, name, data: bytes):
+        p = self.dir / name
+        p.write_bytes(data)
+        return p
+
+
+class CheckSampleTests(TempDirTest):
+    def test_samples_found(self):
+        self.assertTrue(SAMPLES, "no check-*.txt samples next to this test")
+
+    def test_samples(self):
+        for sample in SAMPLES:
+            expected_exit, items = read_expectations(sample)
+            data = sample.read_bytes()
+            for run, path in (("LF", sample), ("mixed", self.write(sample.name, mixed_line_endings(data)))):
+                with self.subTest(sample=sample.name, endings=run):
+                    code, output = run_checker(path)
+                    self.assertEqual(compare_output(expected_exit, items, output, code), [], output)
+
+
+class HarnessTests(unittest.TestCase):
+    def test_mixed_line_endings(self):
+        self.assertEqual(mixed_line_endings(b"a\nb\r\nc\nd"), b"a\r\nb\nc\r\nd")
+
+    def test_compare_reports_missing_and_unexpected(self):
+        output = "  ERROR line 3: X: unknown field 'a'\n  NOTE line 4: hello\n"
+        self.assertEqual(compare_output(1, [("ERROR", 3, "unknown field"), ("NOTE", 4, "hello")], output, 1), [])
+        self.assertEqual(compare_output(0, [("ERROR", 5, "gone")], output, 1), [
+            "exit code 1, expected 0",
+            "missing ERROR line 5: gone",
+            "unexpected ERROR line 3: X: unknown field 'a'",
+            "unexpected NOTE line 4: hello",
+        ])
+
+
+class ParserTests(unittest.TestCase):
+    def test_read_record_strict(self):
+        rec = xf.read_record("INV|item=a|tier=1|tier=2|oops|=x|qty=a=b|")
+        self.assertEqual(rec.record, "INV")
+        self.assertEqual(rec.fields, {"item": "a", "tier": "1", "qty": "a=b"})
+        self.assertEqual(rec.problems, ["duplicate field 'tier'", "malformed field 'oops' (expected key=value)",
+                                        "malformed field '=x' (expected key=value)",
+                                        "malformed field '' (expected key=value)"])
+
+    def test_escape_problem(self):
+        cases = {
+            "caf\\u00E9 \\n \\\\ ok": None,
+            "a\\u12G4": "invalid escape '\\u12G4'",
+            "x\\": "invalid escape '\\'",
+            "a=b": "unescaped '='",
+            "caf\xe9": "raw non-ASCII or control character 0xE9",
+            "\x7f": "raw non-ASCII or control character 0x7F",
+        }
+        for value, problem in cases.items():
+            with self.subTest(value=value):
+                self.assertEqual(xf.escape_problem(value), problem)
+
+    def test_bytes_read_as_latin1(self):
+        spec = xf.load_spec(xf.SPEC_PATH)
+        text = f"XSE: XSE|BEGIN|v={spec.version}|seq=1|bad\xc3\xa9\n"
+        out, _ = xf.Checker(spec).run(text)
+        self.assertIn("  ERROR line 1: BEGIN: malformed field 'bad\xc3\xa9' (expected key=value)", out)
+
+    def test_lone_cr_is_not_a_line_break(self):
+        spec = xf.load_spec(xf.SPEC_PATH)
+        out, total = xf.Checker(spec).run("XSE: XSE|NOPE\rXSE: XSE|NOPE\nXSE: XSE|NOPE\r\n")
+        self.assertEqual(total, 3)
+        self.assertIn("  ERROR line 1: unknown record type 'NOPE\rXSE: XSE'", out)
+        self.assertIn("  ERROR line 2: unknown record type 'NOPE'", out)
+
+
+class CommandLineTests(TempDirTest):
+    def test_valid_log_exits_0(self):
+        code, output = run_checker(HERE / "check-valid.txt")
+        self.assertEqual(code, 0)
+        self.assertTrue(output.splitlines()[-1].endswith(", 0 error(s)"), output)
+
+    def test_errors_exit_1(self):
+        code, output = run_checker(HERE / "check-fields.txt")
+        self.assertEqual(code, 1)
+        self.assertTrue(output.splitlines()[-1].startswith("Summary: 1 export(s) checked"))
+
+    def test_no_export(self):
+        code, output = run_checker(self.write("Launch.log", b"Log: nothing here\n"))
+        self.assertEqual(code, 0)
+        self.assertIn("No XSE export found.", output)
+
+    def test_missing_log_exits_1(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code, output = run_checker(self.dir / "missing.log")
+        self.assertEqual(code, 1)
+        self.assertIn("Cannot read", err.getvalue())
+
+    def test_script_entry_point(self):
+        for sample, expected in (("check-valid.txt", 0), ("check-records.txt", 1)):
+            with self.subTest(sample=sample):
+                p = subprocess.run([sys.executable, str(TOOLS / "xse_format.py"), "--log-path", str(HERE / sample)],
+                                   capture_output=True, text=True, encoding="utf-8")
+                self.assertEqual(p.returncode, expected, p.stdout + p.stderr)
+                self.assertTrue(p.stdout.startswith("Checking "), p.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

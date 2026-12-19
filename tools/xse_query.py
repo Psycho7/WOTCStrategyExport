@@ -949,13 +949,14 @@ class _Briefing:
         self.vis = Visible(ex, visibility)
         self.all = visibility == "all"
         self.out, self.missing = [], []
-        self.groups = {name: group_section(recs, ex.spec) for name, (_, recs) in ex.sections.items()}
+        self.mission_groups = group_section(ex.sections["missions"][1], ex.spec) if "missions" in ex.sections else []
         self.by_type = {}
         for _, recs in ex.sections.values():
             for r in recs:
                 f = self.vis.fields(r)
                 if f is not None:
                     self.by_type.setdefault(r.type, []).append(f)
+        self.soldiers = self._barracks()
 
     # --- reading -------------------------------------------------------------------------------
     def recs(self, rtype):
@@ -973,7 +974,7 @@ class _Briefing:
         """A fact the export does not have: said once, at the end."""
         self.missing.append(self.line("B_MISSING").add("item", item).add("what", what).add("need", "导出里没有").text())
 
-    def soldiers(self):
+    def _barracks(self):
         """(fields, sub-record fields by type) of the soldiers in the barracks, in roster order."""
         out = []
         for main, kids in roster_order(soldier_groups(self.ex), self.vis):
@@ -1187,7 +1188,7 @@ class _Briefing:
     def missions(self):
         doom = {d.get("mission_id"): d.get("doom") for d in self.recs("DOOM_SOURCE")}
         sel = self.ex.begin.value("selected_mission")
-        for main, kids in self.groups.get("missions", []):
+        for main, kids in self.mission_groups:
             m = self.vis.fields(main)
             if m is None or main.type != "MISSION":
                 continue
@@ -1215,7 +1216,7 @@ class _Briefing:
                 self.out.append(self.line("B_SCHEM").add("item", bld.use("item")).add("item_t", bld.use("item_t"))
                                 .add("cost", bld.use("cost", None)).add("afford", bld.use("afford", None))
                                 .add("can_build", bld.use("can_build", None)).add("req", bld.use("req", None)).text())
-        soldiers = self.soldiers()
+        soldiers = self.soldiers
         for slot, name in (("eInvSlot_PrimaryWeapon", "primary"), ("eInvSlot_SecondaryWeapon", "secondary"),
                            ("eInvSlot_Armor", "armor")):
             who = {}
@@ -1235,7 +1236,7 @@ class _Briefing:
         if header.value("status") == "no_facility":
             self.out.append(self.line("B_GTS").add("status", "no_facility").text())
             return
-        classes = Counter(s.get("class_t") for s, _ in self.soldiers())
+        classes = Counter(s.get("class_t") for s, _ in self.soldiers)
         for u in self.recs("GTS_UNLOCK"):
             if u.get("purchased") == "1":
                 continue
@@ -1247,7 +1248,7 @@ class _Briefing:
             self.out.append(b.text())
 
     def soldiers_topics(self):
-        soldiers = self.soldiers()
+        soldiers = self.soldiers
         cats = Counter()
         unavail = []
         for s, sub in soldiers:
@@ -1490,7 +1491,7 @@ class _Briefing:
         for s in self.recs("CA_STAFF"):
             staff.setdefault(s.get("action_id"), []).append(s)
         captured = self.captured()
-        missions = self.groups.get("missions", [])
+        missions = self.mission_groups
         for c in self.recs("CHOSEN"):
             b = self.line("B_CHOSEN").add("chosen_id", c.use("chosen_id"))
             if c.get("known") != "1":

@@ -505,10 +505,39 @@ class VisibilityTest(TempLogs):
                       xq.get_text(["black_market"], log_path=valid, ids=["1003"]))
         self.assertIn("# no record in section black_market has the id or template name AimUpgrade_Adv",
                       xq.get_text(["black_market"], log_path=valid, ids=["AimUpgrade_Adv"]))
-        for visibility in ("all", "spoiler"):
-            with self.subTest(visibility=visibility):
-                self.assertIn("# picked by id: 1 of the 3 records in this section\n",
-                              xq.get_text(["black_market"], log_path=valid, ids=["1003"], visibility=visibility))
+        self.assertIn("# picked by id: 1 of the 3 records in this section\n",
+                      xq.get_text(["black_market"], log_path=valid, ids=["1003"], visibility="all"))
+        self.assertIn("# picked by id: 1 of the 3 records in this section\nBM_BUY_HIDDEN|pos=1|",
+                      xq.get_text(["black_market"], log_path=valid, ids=["AimUpgrade_Adv"], visibility="spoiler"))
+
+    def test_spoiler_get_by_id_matches_only_printed_fields(self):
+        # The id is in a field the spoiler view leaves out: S_TRAIT, M_DARKEVENT, BLACK_MARKET.site_id.
+        # The group (shown for another record or field) is not returned.
+        valid = str(TOOLS / "tests" / "check-valid.txt")
+        for section, i, path in (("soldiers", "FearOfFire", self.path),
+                                 ("missions", "DarkEvent_X", str(self.write("briefing.log", *briefing_export()))),
+                                 ("black_market", "1003", valid)):
+            with self.subTest(i=i):
+                out = xq.get_text([section], log_path=path, ids=[i], visibility="spoiler").splitlines()
+                self.assertEqual(out[2:], [f"# section '{section}': the id is only in fields the spoiler view "
+                                           "leaves out (visibility all shows them)"])
+                self.assertTrue(out[1].startswith(f"SECTION|name={section}|"))
+
+    def test_spoiler_get_by_id_in_a_section_without_spoilers(self):
+        for sections in (["inventory"], ["all"]):
+            with self.subTest(sections=sections):
+                out = xq.get_text(sections, log_path=self.launch(*briefing_export()), ids=["AimUpgrade_Bsc"],
+                                  visibility="spoiler")
+                self.assertIn("SECTION|name=inventory|count=2\n# no spoilers in section 'inventory'\n", out)
+                self.assertNotIn("no record", out)
+                self.assertNotIn("picked by id", out)
+
+    def test_player_get_by_id_gives_no_hint_of_spoilers(self):
+        # an id only in a spoiler record or field gives the same output as an id that is nowhere
+        for section, spoiler in (("soldiers", "Trait_Cautious"), ("missions", "AdvTrooperM1"), ("all", "Trait_Cautious")):
+            with self.subTest(spoiler=spoiler):
+                self.assertEqual(xq.get_text([section], log_path=self.path, ids=[spoiler]),
+                                 xq.get_text([section], log_path=self.path, ids=["Nowhere"]).replace("Nowhere", spoiler))
 
 
 class UsabilityTest(TempLogs):

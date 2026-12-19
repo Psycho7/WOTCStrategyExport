@@ -426,16 +426,19 @@ def _shown(spec, group, visibility):
 
 def _matches(group, ids, spec, visibility):
     """The main record has one of ids as an id field (id, *_id) or template name (*_t), or a
-    sub-record has one as a template name. A sub-record's id fields name its parent or another
-    record (S_BOND.mate_id), so they do not count. With visibility player, spoiler records and
-    spoiler fields do not match: what player hides cannot be found by id either."""
+    sub-record has one as a template name or as the field that names its parent (the main
+    record's id). A sub-record's other id fields name another record (S_BOND.mate_id), so they do
+    not count. Only fields that visibility prints match: what it hides cannot be found by id
+    either. So with spoiler, a soldier whose only spoilers are sub-records matches by the id that
+    those sub-records print."""
     main, kids = group
+    parent_field = {t: rule[0] for t, rule in _sub_rules(spec).items()}   # S_TRAIT -> id
     def has(r, is_key):
-        drop = visible_drop(spec, r, "player") if visibility == "player" else ()
+        drop = visible_drop(spec, r, visibility)
         return drop is not None and any(v is not None and k not in drop and is_key(k) and decode(v) in ids
                                         for k, v in r.fields)
     return (has(main, lambda k: k == "id" or k.endswith(("_id", "_t")))
-            or any(has(r, lambda k: k.endswith("_t")) for r in kids))
+            or any(has(r, lambda k: k.endswith("_t") or k == parent_field.get(r.type)) for r in kids))
 
 
 def _parse_ids(ids, sections):
@@ -470,10 +473,21 @@ def get_text(sections, full=False, log_path=None, full_hint="--full", visibility
             out.append(f"# section '{name}' is not in this export")
             continue
         header, recs = ex.sections[name]
-        groups = [g for g in group_section(recs, ex.spec) if _shown(ex.spec, g, visibility)]
+        every_group = group_section(recs, ex.spec)
+        groups = [g for g in every_group if _shown(ex.spec, g, visibility)]
         total = len(groups)
         if ids:
             groups = [g for g in groups if _matches(g, ids, ex.spec, visibility)]
+            # spoiler: the id is there, only not in a field this view prints. Player never hints at this.
+            elsewhere = visibility == "spoiler" and not groups and [
+                g for g in every_group if _matches(g, ids, ex.spec, "all")]
+            if elsewhere:
+                found = True
+                out += [header.render(),
+                        f"# section '{name}': the id is only in fields the spoiler view leaves out "
+                        "(visibility all shows them)" if any(_shown(ex.spec, g, visibility) for g in elsewhere)
+                        else f"# no spoilers in section '{name}'"]
+                continue
             if not groups:   # a section named only through "all" is left out silently
                 no_match += [name] if name in sections else []
                 continue

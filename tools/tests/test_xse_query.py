@@ -967,6 +967,58 @@ class BriefingTest(TempLogs):
             self.assertIn(f"| `{rtype}` |", xq.explain_text([rtype]))
 
 
+def strip_spoilers(bodies):
+    """bodies without the spoiler records and spoiler fields the spec marks. END's lines counts the
+    records kept; SECTION counts never include spoiler records, so they stay."""
+    records = xq.load_spec()["records"]
+    out, begin = [], None
+    for b in bodies:
+        rtype, *fields = b.split("|")
+        rule = records.get(rtype, {})
+        if rule.get("spoilerRecord"):
+            continue
+        fields = [f for f in fields if f.partition("=")[0] not in rule.get("spoiler", ())]
+        if rtype == "BEGIN":
+            begin = len(out)
+        elif rtype == "END":
+            fields = [f"lines={len(out) - begin + 1}" if f.startswith("lines=") else f for f in fields]
+        out.append("|".join([rtype] + fields))
+    return out
+
+
+class SpoilerDiffTest(TempLogs):
+    """With visibility=player, an export and the same export without its spoilers give the same
+    output. Any difference means a spoiler reached the output, directly or through a computed value."""
+
+    EXPORTS = {"export": export(), "spoiler": spoiler_export(), "cohesion": cohesion_export(),
+               "roster": roster_export(), "briefing": briefing_export(), "scan": scan_export(),
+               "scan_region": scan_export(at="region", market="needs_scan"),
+               "scan_market": scan_export(at="black_market", market="open"),
+               "scan_hq": scan_export(at="faction_hq", market="missing")}
+
+    @staticmethod
+    def outputs(path, visibility):
+        calls = {"get all": lambda: xq.get_text(["all"], log_path=path, visibility=visibility),
+                 "soldier squad": lambda: xq.soldier_text("squad", log_path=path, visibility=visibility),
+                 "roster": lambda: xq.roster_text(top=2, log_path=path, visibility=visibility),
+                 "briefing": lambda: xq.briefing_text(log_path=path, visibility=visibility)}
+        with frozen_now(datetime(2026, 12, 17, 11, 30)):
+            return {name: call() for name, call in calls.items()}
+
+    def test_player_output_is_the_same_without_spoilers(self):
+        differs_in_all = []
+        for name, bodies in self.EXPORTS.items():
+            stripped = strip_spoilers(bodies)
+            orig_path = str(self.write(f"{name}.log", *bodies))
+            stripped_path = str(self.write(f"{name}-stripped.log", *stripped))
+            with self.subTest(export=name):
+                self.assertEqual(self.outputs(orig_path, "player"), self.outputs(stripped_path, "player"))
+            if self.outputs(orig_path, "all") != self.outputs(stripped_path, "all"):
+                differs_in_all.append(name)
+        # The check can fail: with visibility=all the spoilers are in the output
+        self.assertEqual(differs_in_all, ["spoiler", "briefing", "scan", "scan_region", "scan_market", "scan_hq"])
+
+
 class ClockTest(TempLogs):
     """How long ago the export and the log were written. The logs open at 11:00:00 and the export's
     BEGIN is at [0006.00], so it was written at 11:00:06; the log file was last written at 11:10."""

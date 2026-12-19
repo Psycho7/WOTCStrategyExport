@@ -1082,6 +1082,65 @@ class SpoilerDiffTest(TempLogs):
         self.assertEqual(differs_in_all, ["spoiler", "briefing", "scan", "scan_region", "scan_market", "scan_hq"])
 
 
+def regions(*rows):
+    """{region_id: fields} as briefing reads REGION; each row is (region_id, linked, other fields)."""
+    return {rid: {"region_id": rid, "region": f"R{rid}", "linked": linked, **more} for rid, linked, more in rows}
+
+
+OUTPOST = {"level": "outpost"}
+CONTACT = {"level": "contact"}
+LOCKED = {"level": "locked"}
+
+
+def offer(intel):
+    """A region the map offers to contact for this much intel."""
+    return {"level": "unlocked", "next": "contact", "cost_t": f"Intel:{intel}"}
+
+
+class ContactPlanTest(unittest.TestCase):
+    """The cheapest chain of contacts to a region (B_DOOM_SRC path)."""
+
+    CASES = [
+        # name, regions, target, unit intel price per link, path [(region_id, intel, exact)]
+        ("a chain: the offered cost, then unit x links to the outpost",
+         regions(("1", "2", OUTPOST), ("2", "1,3", offer(30)), ("3", "2", LOCKED)),
+         "3", 30, [("2", 30, True), ("3", 60, False)]),
+        ("an offered region next to a contact",
+         regions(("1", "2", OUTPOST), ("2", "1,3", offer(30)), ("3", "2", LOCKED)),
+         "2", 30, [("2", 30, True)]),
+        ("the target is already contacted",
+         regions(("1", "2", OUTPOST), ("2", "1", CONTACT)), "2", None, []),
+        ("the unit price is the most common one",
+         regions(("1", "2,3,4", OUTPOST), ("2", "1", offer(30)), ("3", "1", offer(30)), ("4", "1,5", offer(20)),
+                 ("5", "4", LOCKED)),
+         "5", 30, [("4", 20, True), ("5", 60, False)]),
+        ("a region scanning for contact counts as contacted and costs nothing",
+         regions(("1", "2,4", OUTPOST), ("2", "1,3", {"level": "unlocked", "scan": "contact"}),
+                 ("3", "2", LOCKED), ("4", "1", offer(30))),
+         "3", 30, [("3", 60, False)]),
+        ("no route to an outpost: 5 links",
+         regions(("1", "2", OUTPOST), ("2", "1", offer(30)), ("6", "7", CONTACT), ("7", "6", LOCKED)),
+         "7", 30, [("7", 150, False)]),
+        ("nothing contacted yet", regions(("1", "2", LOCKED), ("2", "1", offer(30))), "2", None, None),
+        ("an unknown region id", regions(("1", "2", OUTPOST), ("2", "1", offer(30))), "9", 30, None),
+        ("no link to the target", regions(("1", "", OUTPOST), ("2", "", LOCKED)), "2", None, None),
+        # Today one neighbour with an unknown cost (no unit price) throws away the known route to 2
+        ("an unknown neighbour",
+         regions(("1", "2,3", CONTACT), ("2", "1", offer(40)), ("3", "1", LOCKED)), "2", None, None),
+        # Today a new contact that costs 0 is not a step
+        ("a new contact that costs 0",
+         regions(("1", "2,4,5", OUTPOST), ("2", "1,3", offer(0)), ("3", "2", LOCKED), ("4", "1", offer(30)),
+                 ("5", "1", offer(30))),
+         "3", 30, [("3", 60, False)]),
+    ]
+
+    def test_cases(self):
+        for name, rs, target, unit, path in self.CASES:
+            with self.subTest(name):
+                got_unit, find = xq._Briefing.contact_plan(None, rs)
+                self.assertEqual((got_unit, find(target)), (unit, path))
+
+
 class ClockTest(TempLogs):
     """How long ago the export and the log were written. The logs open at 11:00:00 and the export's
     BEGIN is at [0006.00], so it was written at 11:00:06; the log file was last written at 11:10."""

@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
-"""Check the WOTCStrategyExport lines of a Launch.log against the field spec in
-XseExportSpec.json. Python 3.9+, standard library only.
+"""Check WOTCStrategyExport lines in Launch.log against the field spec in XseExportSpec.json.
 
-  - BEGIN / END pairing (by the spec's pairing field), END lines;
-  - record types, field names, required fields;
-  - escaping (\\uXXXX, \\n, \\\\ only; no raw non-ASCII or '=' outside ENCTEST raw);
+Requires Python 3.9+ and uses only the standard library. What it checks:
+  - BEGIN / END pairing by the spec's pairing field, and END line counts;
+  - record types, field names, and required fields;
+  - escaping: only \\uXXXX, \\n, and \\\\ are allowed, with no raw non-ASCII or '=' outside ENCTEST raw;
   - SECTION counts;
-  - references between records (ids, room ids, ...).
+  - references between records, such as ids and room ids.
 
-Lines of other mods are ignored. The spec is for one format version ("version"): an export
-of another version (or with no v) is an error, and its lines are not checked.
+Lines from other mods are ignored.
+The spec targets one format version, set in "version".
+An export with a different version or no v field is an error, and its lines are not checked.
 
 Usage:
   python xse_format.py                      # the game's Launch.log (Windows)
   python xse_format.py --log-path <file>    # any log, e.g. a Launch-backup-*.log
-Exit code: 0 = no errors, 1 = errors found (or the log or spec cannot be read).
+Exit code: 0 for no errors; 1 when errors are found, or when the log or spec cannot be read.
 """
 from __future__ import annotations
 
@@ -29,7 +30,7 @@ from pathlib import Path
 SPEC_PATH = Path(__file__).with_name("XseExportSpec.json")
 LOG_SUBDIR = Path("my games") / "XCOM2 War of the Chosen" / "XComGame" / "Logs"
 
-# "[0035.89] XSE: XSE|RECORD|key=value|..." (the timestamp can be turned off in the engine)
+# Matches "[0035.89] XSE: XSE|RECORD|key=value|...". The engine can omit the timestamp.
 XSE_LINE = re.compile(r"(?:\[[^\]]*\] )?XSE: XSE\|(.*)")
 LINE_BREAK = re.compile(r"\r?\n")
 HEX_ESCAPE = re.compile(r"\\u[0-9A-Fa-f]{4}")
@@ -38,7 +39,7 @@ PRINTABLE = range(0x20, 0x7F)
 
 
 class CheckError(Exception):
-    """The check cannot run: no log path, unreadable log or spec."""
+    """Raised when the check cannot run: no log path, or an unreadable log or spec."""
 
 
 @dataclass
@@ -49,11 +50,14 @@ class FieldSet:
 
 @dataclass
 class Variants:
-    """Field sets that depend on the value of one field (e.g. SKIP by reason). Each case adds
-    its fields to the record's own; the case "" applies when the field is absent."""
+    """Field sets that depend on one selector field's value, such as SKIP by reason.
+
+    Each case adds its fields to the record's base fields.
+    The "" case applies when the selector field is absent.
+    """
     field: str
-    cases: dict      # value -> FieldSet
-    allowed: set     # the fields of every case, for a value that has no case
+    cases: dict      # selector value -> FieldSet
+    allowed: set     # fields from all cases, used when a value has no case
 
 
 @dataclass
@@ -130,8 +134,11 @@ class XseRecord:
 
 
 def read_record(payload: str) -> XseRecord:
-    """A record line strictly: each part after the record name is key=value with a non-empty
-    key, and a key appears once. Malformed parts and repeated keys are kept as problems."""
+    """Parse a record payload strictly into an XseRecord.
+
+    Each part after the record name must be key=value with a non-empty, unique key.
+    Malformed parts and duplicate keys are stored in problems.
+    """
     record, *parts = payload.split("|")
     fields = {}
     problems = []
@@ -149,7 +156,7 @@ def read_record(payload: str) -> XseRecord:
 
 
 def escape_problem(value: str) -> str | None:
-    """None if the value is escaped correctly, otherwise what is wrong with it."""
+    """Return None if value is escaped correctly, or a short description of the first error."""
     i = 0
     while i < len(value):
         c = value[i]
@@ -247,7 +254,7 @@ class Checker:
                 current["tally"] += 1
 
     def open_section(self, block, entry):
-        """Count state for one SECTION line, or None if its count cannot be checked."""
+        """Return a count-tracking dict for one SECTION line, or None if its count cannot be checked."""
         section = entry.rec.fields.get("name")
         count = entry.rec.fields.get("count")
         if section is None or count is None:
@@ -290,7 +297,7 @@ class Checker:
                         block.errors.append((entry.line, f"{ref.key}={v} matches no {target_text}"))
 
     def check_block(self, block, end_rec, end_line):
-        """Checks that need the whole block: END fields, SECTION counts, references."""
+        """Run whole-block checks: END fields, SECTION counts, and record references."""
         pair = self.spec.pair_field
         end_value = end_rec.fields.get(pair)
         if end_value is not None and block.pair_value is not None and end_value != block.pair_value:
@@ -326,7 +333,7 @@ class Checker:
                 + error_lines(block.errors))
 
     def run(self, text):
-        """(report lines, error count) for the text of a log."""
+        """Check all XSE lines in text and return (report_lines, error_count)."""
         xse = []
         for i, line in enumerate(LINE_BREAK.split(text)):
             m = XSE_LINE.fullmatch(line)
@@ -398,7 +405,10 @@ class Checker:
 
 
 def strip_zeros(digits):
-    """A count without its leading zeros, compared as text: int() refuses more than 4300 digits."""
+    """Return digits without leading zeros so counts can be compared as text.
+
+    Avoids int(), which rejects strings longer than 4300 digits by default.
+    """
     return digits.lstrip("0") or "0"
 
 
@@ -407,13 +417,13 @@ def error_lines(errors):
 
 
 def default_log_path() -> Path:
-    # The game writes under the user's Documents folder, wherever it is redirected (OneDrive).
+    # The game writes under the user's Documents folder, even when redirected such as to OneDrive.
     if os.name == "nt":
         try:
             import ctypes
             buf = ctypes.create_unicode_buffer(260)
             found = ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buf) == 0  # CSIDL_PERSONAL
-        except (ImportError, AttributeError, OSError):  # no ctypes, or the call is blocked: use the hint
+        except (ImportError, AttributeError, OSError):  # no ctypes or blocked call; fall through to the hint error
             found = False
         if found:
             return Path(buf.value) / LOG_SUBDIR / "Launch.log"
@@ -421,9 +431,9 @@ def default_log_path() -> Path:
 
 
 def read_log(path: Path) -> str:
-    # Latin-1 maps each byte to one char, so any byte above 0x7E shows up as non-ASCII whatever
-    # the log's real encoding. Python opens files with shared access on Windows, so a Launch.log
-    # the game keeps open can still be read.
+    # Decode as Latin-1 so every byte maps 1:1 to a character.
+    # That way any byte above 0x7E shows up as non-ASCII, regardless of the log's encoding.
+    # On Windows, Python opens files with shared access, so a Launch.log the game keeps open can still be read.
     try:
         return path.read_bytes().decode("latin-1")
     except OSError as e:

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Read and query WOTCStrategyExport exports in Launch.log. Python 3.9+, standard library only.
+"""Read and query WOTCStrategyExport exports from Launch.log.
 
-Commands and their output: FORMAT.md, "读取导出" and "查询工具"; `python xse_query.py -h`.
+Requires Python 3.9+ and uses only the standard library.
+For commands and output format, see FORMAT.md ("读取导出" and "查询工具") or run `python xse_query.py -h`.
 """
 from __future__ import annotations
 
@@ -19,12 +20,12 @@ from pathlib import Path
 
 SPEC_PATH = Path(__file__).with_name("XseExportSpec.json")
 LOG_SUBDIR = Path("my games") / "XCOM2 War of the Chosen" / "XComGame" / "Logs"
-OMIT_FIELDS = ("summary", "desc")   # omitted unless full, with R_DONE and INV infinite=1
+OMIT_FIELDS = ("summary", "desc")   # Omitted unless full is set, along with R_DONE and INV infinite=1.
 VISIBILITY = ("player", "all", "spoiler")
 
 
 class XseError(Exception):
-    """A problem to report to the caller as text (missing log, no export, bad argument)."""
+    """Raised for user-facing errors such as a missing log, no export, or bad argument."""
 
 
 _ESC = re.compile(r"\\(?:u([0-9A-Fa-f]{4})|n|\\)")
@@ -32,18 +33,18 @@ _UNSAFE = re.compile(r"[\\|\x00-\x1f]")
 
 
 def decode(s: str) -> str:
-    """Undo the exporter's escapes (\\uXXXX, \\n, \\\\); join UTF-16 surrogates."""
+    """Decode exporter escapes (\\uXXXX, \\n, \\\\) and join UTF-16 surrogates."""
     s = _ESC.sub(lambda m: chr(int(m[1], 16)) if m[1] else "\n" if m[0] == "\\n" else "\\", s)
     return s.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
 
 
 def _pv(v):
-    """A decoded value as get prints it: \\, |, newline and control characters escaped again."""
+    """Re-escape \\, |, newlines, and control characters in a decoded value for get output."""
     return _UNSAFE.sub(lambda m: {"\\": "\\\\", "\n": "\\n"}.get(m[0], "\\u%04X" % ord(m[0])), v)
 
 
 def query_value(raw: str) -> str:
-    """A field value as get / soldier print it: decoded, except \\, |, newline and control characters."""
+    """Decode raw for get and soldier output, keeping \\, |, newlines, and control characters escaped."""
     return _pv(decode(raw))
 
 
@@ -53,12 +54,12 @@ def resolve_log_path(log_path: str | None) -> Path:
         return p / "Launch.log" if p.is_dir() else p
     if os.environ.get("XSE_LOG_DIR"):
         return Path(os.environ["XSE_LOG_DIR"]) / "Launch.log"
-    if os.name == "nt":  # the real Documents folder, also when it is redirected (OneDrive)
+    if os.name == "nt":  # Ask Windows for the real Documents folder, even when redirected such as to OneDrive.
         try:
             import ctypes
             buf = ctypes.create_unicode_buffer(260)
             found = ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buf) == 0  # CSIDL_PERSONAL
-        except (ImportError, AttributeError, OSError):  # no ctypes, or the call is blocked: use the hint
+        except (ImportError, AttributeError, OSError):  # No ctypes or call blocked; fall through to the hint error.
             found = False
         if found:
             return Path(buf.value) / LOG_SUBDIR / "Launch.log"
@@ -69,13 +70,13 @@ def resolve_log_path(log_path: str | None) -> Path:
 @dataclass
 class Log:
     path: Path
-    blocks: list = field(default_factory=list)  # complete BEGIN..END blocks, line bodies
-    after: list = field(default_factory=list)   # SKIP / PHASE lines after the last complete block
-    open_block: bool = False                    # a BEGIN without END after the last block
-    backup: bool = False                        # a Launch-backup-*.log: an earlier game process's log
-    note: str | None = None                     # the "# ..." line when the fallback reads a backup
-    opened: datetime | None = None              # "Log file open, 12/16/26 18:36:56" (local time)
-    begin_secs: list = field(default_factory=list)  # each block's "[0728.81]": seconds after opened
+    blocks: list = field(default_factory=list)  # complete BEGIN..END blocks as line bodies
+    after: list = field(default_factory=list)   # SKIP and PHASE lines after the last complete block
+    open_block: bool = False                    # True when a BEGIN has no matching END after the last complete block
+    backup: bool = False                        # True for Launch-backup-*.log from an earlier game process
+    note: str | None = None                     # the "# ..." warning line when locate falls back to a backup
+    opened: datetime | None = None              # local time from "Log file open, 12/16/26 18:36:56"
+    begin_secs: list = field(default_factory=list)  # each block's "[0728.81]" timestamp, in seconds after opened
 
 
 def _log_opened(text):
@@ -87,8 +88,8 @@ def _log_opened(text):
 
 
 _BACKUP_NAME = re.compile(r"launch-backup-.*\.log", re.I)
-# "[0035.89] XSE: XSE|RECORD|key=value|..." (the timestamp can be turned off in the engine). Other
-# lines that merely contain "XSE|" (a script quoting an export line) are not export lines.
+# Matches "[0035.89] XSE: XSE|RECORD|key=value|...". The engine can omit the timestamp.
+# Lines that only contain "XSE|" elsewhere, such as a script quoting an export line, do not match.
 _XSE_LINE = re.compile(r"^(?:\[(?:(\d+\.\d+)|[^\]\r\n]*)\] )?XSE: XSE\|([^\r\n]*)", re.M)
 
 
@@ -96,7 +97,7 @@ def scan_log(path: Path) -> Log:
     log = Log(path, backup=bool(_BACKUP_NAME.fullmatch(path.name)))
     if not path.is_file():
         return log
-    data = path.read_bytes()  # shared access on Windows: the running game is not disturbed
+    data = path.read_bytes()  # Python uses shared access on Windows, so the running game is not disturbed.
     utf16 = data[:2] in (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
     text = data.decode("utf-16" if utf16 else "utf-8-sig", "replace")
     log.opened = _log_opened(text)
@@ -106,7 +107,7 @@ def scan_log(path: Path) -> Log:
         if body.startswith("BEGIN|"):
             cur = []
             secs = float(m[1]) if m[1] else None
-        if body.startswith(("SKIP|", "PHASE|")):  # outside blocks; kept even after an unfinished BEGIN
+        if body.startswith(("SKIP|", "PHASE|")):  # SKIP and PHASE sit outside blocks; keep them even after an unfinished BEGIN.
             log.after.append(body)
         if cur is not None:
             cur.append(body)
@@ -119,7 +120,7 @@ def scan_log(path: Path) -> Log:
 
 
 def locate(log_path: str | None = None) -> Log:
-    """The log with the latest complete export, falling back to backups."""
+    """Return the Log holding the latest complete export, falling back to Launch-backup-*.log files."""
     path = resolve_log_path(log_path)
     log = scan_log(path)
     if log.blocks:
@@ -128,7 +129,7 @@ def locate(log_path: str | None = None) -> Log:
     if is_launch_log:
         for b in sorted(path.parent.glob("Launch-backup-*.log"), key=lambda b: b.name, reverse=True):
             backup = scan_log(b)
-            if backup.blocks:  # the current Launch.log was written after the backup
+            if backup.blocks:  # Current Launch.log was written after the backup.
                 backup.after += log.after
                 backup.open_block |= log.open_block
                 backup.note = ("# Launch.log has no complete export. Reading an earlier game process's log: "
@@ -143,8 +144,8 @@ def locate(log_path: str | None = None) -> Log:
 @dataclass
 class Record:
     type: str
-    fields: list                   # (key, raw value or None for a part without "=")
-    rendered: str | None = None    # set for S_ABILS, which the query layer builds itself
+    fields: list                   # (key, raw value), or (key, None) for a part without "="
+    rendered: str | None = None    # pre-rendered line for S_ABILS, which the query layer builds itself
 
     def get(self, key):
         return next((v for k, v in self.fields if k == key), None)
@@ -163,7 +164,7 @@ def parse_record(body: str) -> Record:
 
 
 def load_spec():
-    """XseExportSpec.json: the rules of the one format version these tools read ("version")."""
+    """Load XseExportSpec.json for the single format version ("version") these tools support."""
     try:
         spec = json.loads(SPEC_PATH.read_text(encoding="utf-8"))
         int(spec["version"])
@@ -173,7 +174,7 @@ def load_spec():
 
 
 def check_version(begin, spec):
-    """An export of another format version than the spec's is an error: the tools read only one."""
+    """Raise XseError if begin's format version differs from spec["version"]; these tools read only one version."""
     v, want = begin.value("v"), str(spec["version"])
     if v == want:
         return
@@ -188,8 +189,8 @@ def check_version(begin, spec):
 @dataclass
 class Export:
     begin: Record
-    head: list        # records before the first SECTION (BEGIN, CAMPAIGN, ENCTEST)
-    sections: dict    # name -> (SECTION record, [records])
+    head: list        # records before the first SECTION: BEGIN, CAMPAIGN, ENCTEST
+    sections: dict    # section name -> (SECTION record, [records])
     spec: dict
 
 
@@ -209,8 +210,11 @@ def parse_export(block) -> Export:
 
 
 def _sub_rules(spec):
-    """Sub-record type -> (its field, parent type, parent field). A type with two such refs names
-    its parent with "parent": true (S_COHESION.id, not mate_id)."""
+    """Return a map from sub-record type to (sub_field, parent_type, parent_field).
+
+    When a sub-record has two single-target refs to counted types, the ref marked "parent": true
+    names its parent, such as S_COHESION.id rather than mate_id.
+    """
     counted = {t for types in spec["sections"].values() for t in types}
     rules = {}
     for ref in spec["refs"]:
@@ -223,10 +227,14 @@ def _sub_rules(spec):
 
 
 def group_section(recs, spec):
-    """Records in their original order, each main record followed by its sub-records.
+    """Return each main record with its sub-records, keeping the original order.
 
-    A sub-record is a record type not counted in any section whose single-target ref points to a
-    counted type (S_ITEM.id -> SOLDIER.id, ...). One whose parent is not in the section stays put.
+    A sub-record is a record filed under a main record. A record type is a sub-record
+    when both apply:
+    - no section counts it;
+    - its single-target ref points to a counted type, such as S_ITEM.id -> SOLDIER.id.
+
+    If a sub-record's parent is not in the section, it stays in place.
     """
     rules = _sub_rules(spec)
     parent = {}
@@ -246,9 +254,10 @@ def group_section(recs, spec):
 
 
 def linked_records(recs, spec, main):
-    """Sub-records filed under another main record whose second ref to the same type points at main.
+    """Return sub-records filed under another main record whose second ref points to main.
 
-    A pair of soldiers has one S_COHESION, under one of the two (id); mate_id names the other.
+    For example, a pair of soldiers shares one S_COHESION under the id soldier, while mate_id
+    names the other soldier.
     """
     rules = _sub_rules(spec)
     links = []
@@ -262,10 +271,11 @@ def linked_records(recs, spec, main):
 
 
 def visible_drop(spec, r, visibility):
-    """The fields of r to leave out for this visibility, or None to leave the whole record out.
+    """Return field names to drop from r for visibility, or None to drop the whole record.
 
-    Spoilers are marked per field ("spoiler") or per record type ("spoilerRecord"). "spoiler" keeps
-    only spoilers plus the ref key fields and template (*_t) fields that say what they belong to.
+    Spoilers are marked per field ("spoiler") or per record type ("spoilerRecord").
+    With visibility="spoiler", keep only spoiler fields plus ref key fields and *_t template fields
+    that identify what they belong to.
     """
     rule = spec["records"].get(r.type, {})
     if visibility == "all":
@@ -284,7 +294,10 @@ def visible_drop(spec, r, visibility):
 
 
 def _show(ex, r, visibility, out, marks, omitted=None):
-    """Append r as visibility allows; note its spoilers and uiHidden fields in marks."""
+    """Append r to out without the fields visibility drops, or skip it if visibility hides the whole record.
+
+    Record any shown spoilers or uiHidden fields in marks.
+    """
     drop = visible_drop(ex.spec, r, visibility)
     if drop is None:
         return False
@@ -311,7 +324,7 @@ def _footer(marks):
 
 
 def _latest(log_path, keys=("v", "seq", "load", "date", "screen", "trigger", "selected_mission")):
-    """The latest export and the lines that start get / soldier output."""
+    """Return (log, export, header_lines) for the latest export to start get and soldier output."""
     log = locate(log_path)
     ex = parse_export(log.blocks[-1])
     line = "# export " + " ".join(f"{k}={ex.begin.value(k)}" for k in keys if ex.begin.get(k) is not None)
@@ -319,13 +332,15 @@ def _latest(log_path, keys=("v", "seq", "load", "date", "screen", "trigger", "se
 
 
 def read_text(all_exports=False, raw=False, log_path=None, visibility="player") -> str:
-    """The latest (or every) complete export, decoded. With visibility "all" nothing is left out;
-    otherwise records and fields are left out as in get."""
+    """Return the latest complete export, or all complete exports, decoded as text.
+
+    With visibility="all", nothing is omitted. Otherwise, records and fields are filtered as in get.
+    """
     log = locate(log_path)
     out = [log.note, ""] if log.note else []
     spec = load_spec()
     blocks = log.blocks if all_exports else log.blocks[-1:]
-    for block in blocks:   # nothing is printed when one of them is of another format version
+    for block in blocks:   # Check every block first so nothing prints if any block has the wrong format version.
         check_version(parse_record(block[0]), spec)
     for block in blocks:
         for line in block:
@@ -347,13 +362,13 @@ _AFTER_HINTS = {
 
 
 def _ago(t, now):
-    """How long before now t was: "14 min ago", from two hours on "2 h 5 min ago"; never negative."""
+    """Return how long before now t was, such as "14 min ago" or "2 h 5 min ago" from two hours on; never negative."""
     mins = max(0, int((now - t).total_seconds() // 60))
     return f"{mins} min ago" if mins < 120 else f"{mins // 60} h {mins % 60} min ago"
 
 
 def _real_time_line(log):
-    """When the export was written and the log last written, in local time, and how long ago."""
+    """Return the real_time line with local export time, log write time, and how long ago each was."""
     now = datetime.now()
 
     def at(t):
@@ -366,7 +381,7 @@ def _real_time_line(log):
 
 
 def _selected_mission_line(ex):
-    """The MISSION that BEGIN's selected_mission names, as one line (none when there is none)."""
+    """Return the MISSION that BEGIN's selected_mission names, as a one-line list, or [] if none is set."""
     mid = ex.begin.value("selected_mission")
     if not mid:
         return []
@@ -406,12 +421,12 @@ def status_text(log_path=None) -> str:
 
 
 def merge_abilities(main, kids):
-    """A soldier's sub-records with every S_ABIL merged into one S_ABILS, placed first."""
+    """Return a soldier's sub-records with every S_ABIL record merged into one S_ABILS record, placed first."""
     abils = [k for k in kids if k.type == "S_ABIL"]
     rest = [k for k in kids if k.type != "S_ABIL"]
     if not abils:
         return rest
-    # Lists are comma separated; a comma inside a name is escaped so the two lists stay aligned.
+    # Lists are comma-separated; escape commas inside values so both lists stay aligned.
     names, temps = (",".join(v.replace(",", "\\u002C") for v in vals) for vals in (
         [query_value(a.get("abil") or "") for a in abils], [a.value("abil_t") for a in abils]))
     line = f"S_ABILS|id={main.value('id')}|abil={names}|abil_t={temps}"
@@ -419,20 +434,25 @@ def merge_abilities(main, kids):
 
 
 def _shown(spec, group, visibility):
-    """Whether visibility shows any record of the group (main record or sub-record)."""
+    """Return True if visibility shows the main record or any sub-record in group."""
     main, kids = group
     return any(visible_drop(spec, r, visibility) is not None for r in [main] + kids)
 
 
 def _matches(group, ids, spec, visibility):
-    """The main record has one of ids as an id field (id, *_id) or template name (*_t), or a
-    sub-record has one as a template name or as the field that names its parent (the main
-    record's id). A sub-record's other id fields name another record (S_BOND.mate_id), so they do
-    not count. Only fields that visibility prints match: what it hides cannot be found by id
-    either. So with spoiler, a soldier whose only spoilers are sub-records matches by the id that
-    those sub-records print."""
+    """Return True if this record group matches any value in ids under visibility.
+
+    A group matches when any of these holds on a field shown by visibility:
+    - the main record's id field matches: id or *_id;
+    - the main record's template name matches: *_t;
+    - a sub-record matches on its template name (*_t) or on the field naming its parent (the main record's id).
+
+    Other sub-record id fields are ignored because they name another record, like S_BOND.mate_id.
+    Fields hidden by visibility cannot match. With visibility="spoiler", a soldier whose only
+    spoilers are sub-records still matches by the parent id those sub-records print.
+    """
     main, kids = group
-    parent_field = {t: rule[0] for t, rule in _sub_rules(spec).items()}   # S_TRAIT -> id
+    parent_field = {t: rule[0] for t, rule in _sub_rules(spec).items()}   # e.g. S_TRAIT -> id
     def has(r, is_key):
         drop = visible_drop(spec, r, visibility)
         return drop is not None and any(v is not None and k not in drop and is_key(k) and decode(v) in ids
@@ -442,7 +462,7 @@ def _matches(group, ids, spec, visibility):
 
 
 def _parse_ids(ids, sections):
-    """ids for every section, and ids for one section ("build_items:X" -> {"build_items": {"X"}})."""
+    """Split ids into global ids and per-section ids, such as "build_items:X" -> {"build_items": {"X"}}."""
     every, scoped = set(), {}
     for raw in ids or []:
         i = str(raw).strip()
@@ -462,10 +482,10 @@ def get_text(sections, full=False, log_path=None, full_hint="--full", visibility
         return "\n".join(out + ["# no section asked for; sections: " + ", ".join(known)]) + "\n"
     every, scoped = _parse_ids(ids, known)
     any_ids = bool(every or scoped)
-    full = full or visibility == "spoiler" or any_ids   # spoilers and picked records are few: show them whole
+    full = full or visibility == "spoiler" or any_ids   # Show spoilers and id-picked records in full since there are few of them.
     omitted, marks, no_match, found = Counter(), ({}, {}), [], False
     for name in wanted:
-        ids = every | scoped.get(name, set())   # no id for this section: the whole section
+        ids = every | scoped.get(name, set())   # If no id applies to this section, return the whole section.
         if name not in known and name not in ex.sections:
             out.append(f"# unknown section '{name}'; sections: " + ", ".join(known))
             continue
@@ -481,7 +501,7 @@ def get_text(sections, full=False, log_path=None, full_hint="--full", visibility
                     if name == "missions" and ex.begin.get("selected_mission") is not None else [])
         if ids:
             groups = [g for g in groups if _matches(g, ids, ex.spec, visibility)]
-            # spoiler: the id is there, only not in a field this view prints. Player never hints at this.
+            # In spoiler view, note when the id exists only in hidden fields. Player view never hints at this.
             elsewhere = visibility == "spoiler" and not groups and [
                 g for g in every_group if _matches(g, ids, ex.spec, "all")]
             if elsewhere:
@@ -491,12 +511,12 @@ def get_text(sections, full=False, log_path=None, full_hint="--full", visibility
                         "(visibility all shows them)" if any(_shown(ex.spec, g, visibility) for g in elsewhere)
                         else f"# no spoilers in section '{name}'"]
                 continue
-            if not groups:   # a section named only through "all" is left out silently
+            if not groups:   # Skip unmatched sections silently when they came from "all".
                 no_match += [name] if name in sections else []
                 continue
             found = True
         out.append(header.render())
-        if ids:   # count= on the SECTION line is still the whole section's
+        if ids:   # SECTION's count= still reflects the whole section.
             out.append(f"# picked by id: {len(groups)} of the {total} record{'s' if total != 1 else ''} "
                        "in this section")
         out += selected
@@ -526,7 +546,7 @@ def get_text(sections, full=False, log_path=None, full_hint="--full", visibility
 
 
 def _find_soldiers(groups, key, out):
-    """By id, then whole name or nickname, then part of one (any case), then the closest spellings."""
+    """Find matching soldiers in order: exact id, exact name or nickname, substring (case-insensitive), then closest spelling."""
     def names(m):
         return [n for n in (m.value("name"), m.value("nick")) if n]
     def found(how, chosen):
@@ -538,10 +558,10 @@ def _find_soldiers(groups, key, out):
                        ("by whole name or nickname", lambda m: key in names(m)),
                        ("by part of a name or nickname (case ignored)",
                         lambda m: any(k in n.casefold() for n in names(m)))):
-        chosen = [g for g in groups if key and match(g[0])]  # an empty key would match everyone
+        chosen = [g for g in groups if key and match(g[0])]  # An empty key would match every soldier.
         if chosen:
             return found(how, chosen)
-    words = {}  # each name, nickname and word of one -> the soldiers who have it
+    words = {}  # Map each name, nickname, and word to the soldiers that have it.
     for g in groups:
         for n in names(g[0]):
             for w in {n, *n.split()}:
@@ -553,12 +573,15 @@ def _find_soldiers(groups, key, out):
 
 
 _LIST_FIELDS = ("id", "name", "nick", "rank", "class", "status")
-QUERY_ALIASES = {"S_ABILS": "S_ABIL"}   # query-tool record -> the exported record it merges
+QUERY_ALIASES = {"S_ABILS": "S_ABIL"}   # Query-tool synthetic record -> exported record it merges.
 FORMAT_PATH = SPEC_PATH.parent.parent / "FORMAT.md"
 
 
 def _format_doc():
-    """FORMAT.md as record rows (type -> table rows) and sections ([heading line, body lines])."""
+    """Parse FORMAT.md into (record_rows, sections).
+
+    record_rows maps a record type to its table rows. Each section is [heading_line, *body_lines].
+    """
     try:
         lines = FORMAT_PATH.read_text(encoding="utf-8").splitlines()
     except OSError as e:
@@ -577,7 +600,7 @@ def _format_doc():
 
 
 def _split_outside_parens(text, seps):
-    """Split after each of seps that is not inside （） or ()."""
+    """Split text after each separator in seps that is not inside （） or ()."""
     parts, cur, depth = [], "", 0
     for ch in text:
         depth = depth + (ch in "（(") - (ch in "）)" and depth > 0)
@@ -588,7 +611,7 @@ def _split_outside_parens(text, seps):
 
 
 def _field_clauses(text, word):
-    """The sentences of a table cell that name the field; long lists only by the item that names it."""
+    """Return sentences in a table cell that name the field; for long lists, return only the matching item."""
     out = []
     for s in _split_outside_parens(text, "。；"):
         if not word.search(s):
@@ -598,14 +621,14 @@ def _field_clauses(text, word):
             continue
         items = _split_outside_parens(s, "、")
         for i, item in enumerate(items):
-            if word.search(item):   # "a、b（about both）": take the items up to the explanation
+            if word.search(item):   # For "a、b（about both）", include items through the closing explanation.
                 end = next((j for j in range(i, len(items)) if "（" in items[j]), i)
                 out.append("".join(items[i:end + 1]).rstrip("、"))
     return [c.strip(" |") for c in out]
 
 
 def _section_text(sections, i):
-    """Section i with its subsections."""
+    """Return section i and all of its subsections as one string."""
     level = len(sections[i][0]) - len(sections[i][0].lstrip("#"))
     end = next((j for j in range(i + 1, len(sections))
                 if len(sections[j][0]) - len(sections[j][0].lstrip("#")) <= level), len(sections))
@@ -613,8 +636,12 @@ def _section_text(sections, i):
 
 
 def explain_text(names) -> str:
-    """FORMAT.md on records (SOLDIER), fields (M_ENEMIES.cached_fl, or a bare field name) and sections
-    (a heading or part of one): table rows, the sentences that name the field, and pointers to sections."""
+    """Return FORMAT.md text for records (SOLDIER), fields (M_ENEMIES.cached_fl or bare field), or sections.
+
+    A section is found by its whole heading or part of one.
+    Returns table rows for records, matching sentences for fields, full sections for headings,
+    plus pointers to other sections that mention the term.
+    """
     rows, sections = _format_doc()
     headings = [s[0].lstrip("#").strip() for s in sections]
     out = []
@@ -622,7 +649,7 @@ def explain_text(names) -> str:
         if not name:
             continue
         rec, dot, rest = name.partition(".")
-        if rec.upper() in QUERY_ALIASES:   # a record the query tools build from an exported one
+        if rec.upper() in QUERY_ALIASES:   # Record synthesized by the query tools from an exported record.
             real = QUERY_ALIASES[rec.upper()]
             out.append(f"# {rec.upper()} is built by the query tools from {real} (FORMAT.md, get 和 soldier 的输出); "
                        f"what FORMAT.md says about {real}:")
@@ -641,9 +668,9 @@ def explain_text(names) -> str:
             for line in lines:
                 if not fld:
                     hits.append(line)
-                else:   # only the sentences that name the field, with the record's name
+                else:   # Keep only the sentences that name the field, prefixed with the record type.
                     hits += [f"{t}: {c}" for c in _field_clauses(line.split("|", 2)[2], word)]
-        if not hits and rtype:   # the record's row does not name this field
+        if not hits and rtype:   # Fall back to the full row when the row text does not name this field.
             hits = rows[rtype]
         if not hits:
             part = [i for i, h in enumerate(headings) if name.casefold() in h.casefold()]
@@ -677,12 +704,12 @@ def soldier_text(who, log_path=None, visibility="player") -> str:
             out.append("# no soldier has in_squad=1")
     else:
         chosen = _find_soldiers(groups, key, out)
-        if len(chosen) > 1:   # a short list; the caller asks again by id
+        if len(chosen) > 1:   # Return a short list so the caller can ask again by id.
             out += [m.render([k for k, _ in m.fields if k not in _LIST_FIELDS]) for m, _ in chosen]
             out.append("# several soldiers match: ask again with one of these ids")
             return "\n".join(out) + "\n"
     marks = ({}, {})
-    # A pair record of two chosen soldiers (squad) is shown once, under the first.
+    # Show a pair record shared by two chosen soldiers, such as in squad mode, once under the first.
     rows = [r for m, k in chosen for r in [m] + merge_abilities(m, k) + linked_records(recs, ex.spec, m)]
     rows = list({id(r): r for r in rows}.values())
     shown = [_show(ex, r, visibility, out, marks) for r in rows]
@@ -692,16 +719,18 @@ def soldier_text(who, log_path=None, visibility="player") -> str:
 
 
 class Visible:
-    """Field values of records after the visibility filter, noting the spoiler and uiHidden fields
-    that are actually used (for the footer). Derived tools (roster, briefing) read records only
-    through this, so with visibility=player they cannot see a spoiler at all."""
+    """Provide visibility-filtered field values and track which spoiler or uiHidden fields get used.
+
+    Derived tools (roster, briefing) read records only through this wrapper.
+    That guarantees visibility="player" can never see a spoiler value.
+    """
 
     def __init__(self, ex, visibility):
         self.ex, self.visibility, self.marks = ex, visibility, ({}, {})
-        self.spoiler_uses = 0   # how many spoiler values were used: a line built in between marks spoiler=1
+        self.spoiler_uses = 0   # count of spoiler values read; a line built while this rises adds spoiler=1
 
     def fields(self, r):
-        """{field: decoded value} of r as visibility allows, or None when r is left out."""
+        """Return a _VisibleFields dict of decoded values allowed by visibility, or None if r is hidden."""
         drop = visible_drop(self.ex.spec, r, "all" if self.visibility == "all" else "player")
         if drop is None:
             return None
@@ -722,7 +751,7 @@ class _VisibleFields(dict):
         self.vis, self.type = vis, r.type
 
     def use(self, key, default=""):
-        """The value, noting it in the footer marks when it is a spoiler or not shown in the UI."""
+        """Return the field value for key, recording footer marks if it is a spoiler or uiHidden."""
         if key in self:
             self.vis.note(self.type, key)
             return self[key]
@@ -737,16 +766,18 @@ def _int(s, default=0):
 
 
 def soldier_groups(ex):
-    """(SOLDIER, sub-records) of the soldiers section; [] when the export has none."""
+    """Return (SOLDIER, sub-records) pairs from the soldiers section, or [] if the section is missing."""
     if "soldiers" not in ex.sections:
         return []
     return [g for g in group_section(ex.sections["soldiers"][1], ex.spec) if g[0].type == "SOLDIER"]
 
 
 def roster_order(groups, vis):
-    """Soldiers in the barracks (captured soldiers left out) by rank (highest first), then id: the
-    order of the roster, whose first N are the main force. FORMAT.md, 主力名单. Leaving the captured
-    out agrees with the barracks screen, so it does not mark SOLDIER.captured."""
+    """Return barracks soldiers sorted by rank_n (highest first), then id (FORMAT.md, 主力名单).
+
+    Captured soldiers are excluded, matching the barracks screen, so SOLDIER.captured is not marked.
+    The first N entries form the main force.
+    """
     here = [g for g in groups if vis.fields(g[0]).get("captured") != "1"]
     return sorted(here, key=lambda g: (-_int(g[0].value("rank_n")), _int(g[0].value("id"))))
 
@@ -757,7 +788,7 @@ def _field(out_fields, key, value):
 
 
 def roster_lines(ex, vis, top):
-    """ROSTER_MAIN for the first top soldiers in roster order, ROSTER_REST for the others."""
+    """Build ROSTER_MAIN lines for the first top soldiers in roster order and ROSTER_REST for the rest."""
     lines = []
     for n, (main, kids) in enumerate(roster_order(soldier_groups(ex), vis)):
         s = vis.fields(main)
@@ -822,7 +853,7 @@ def roster_text(top=20, log_path=None, visibility="player") -> str:
     for main, _ in groups:
         s = vis.fields(main)
         if s.get("captured") == "1":
-            s.use("captured")   # the ids are in the output
+            s.use("captured")   # Record SOLDIER.captured in footer marks since their ids appear in output.
             captured.append(s.use("id"))
     out.append(f"# roster: {len(here)} soldiers by rank (highest first), then id; the first "
                f"{min(top, len(here))} are ROSTER_MAIN (top={top}), the rest ROSTER_REST")
@@ -833,14 +864,15 @@ def roster_text(top=20, log_path=None, visibility="player") -> str:
 
 
 # ---------------------------------------------------------------------------------------------
-# Strategic briefing (FORMAT.md, 战略概览): facts from one export, and values computed from them by
-# the game's rules (marked est=1). No advice, priorities or thresholds.
+# Strategic briefing (FORMAT.md, 战略概览): facts from one export plus values computed by game
+# rules (marked est=1). No advice, priorities, or thresholds.
 # ---------------------------------------------------------------------------------------------
 
 BRIEFING_VERSION = 3
 
-# What an empty staff slot does when filled (FORMAT.md, 战略概览): the slot templates' FillFn in
-# X2StrategyElement_DefaultStaffSlots, _XpackStaffSlots, _DLC_Day90StaffSlots; the amounts are config
+# Effect of filling each empty staff slot (FORMAT.md, 战略概览).
+# Source: FillFn in X2StrategyElement_DefaultStaffSlots, _XpackStaffSlots, and _DLC_Day90StaffSlots;
+# exact amounts come from game config.
 SLOT_EFFECTS = {
     "ResCommsStaffSlot": "联络容量 +2",
     "ResCommsBetterStaffSlot": "联络容量 +4",
@@ -863,9 +895,9 @@ SLOT_EFFECTS = {
 CHOSEN_LEVELS = ((24, "开始"), (49, "破坏者"), (74, "哨兵"), (99, "收藏家"), (100, "突袭者"))
 CHOSEN_LEVEL_EFFECTS = {"哨兵": "宿敌派系隐秘行动风险几率 +25", "收藏家": "战斗中绑架几率 ×2",
                         "突袭者": "可执行复仇者号突袭"}
-# Monthly actions the rival faction's "counter Chosen activity" covert action cancels when it starts
-# before they fire: the timed ones (X2StrategyElement_DefaultCovertActions.OnCancelChosenActivityStarted
-# counters only an action with bActionUsesTimer)
+# Timed monthly actions that the rival faction's "counter Chosen activity" covert action can cancel
+# if started before they fire. X2StrategyElement_DefaultCovertActions.OnCancelChosenActivityStarted
+# cancels only actions with bActionUsesTimer.
 CHOSEN_COUNTERABLE = {"ChosenAction_Retribution", "ChosenAction_Sabotage", "ChosenAction_AvengerAssault"}
 CHOSEN_NOT_COUNTERABLE = {"ChosenAction_Training", "ChosenAction_DarkEvent"}
 HUNT_STEPS = {"CovertAction_RevealChosenMovements": "I", "CovertAction_RevealChosenStrengths": "II",
@@ -874,7 +906,7 @@ MONTH_END_RULES = "隐秘行动刷新、天选者结算本月行动并选下月�
 
 
 class _BLine:
-    """One B_ record: fields in order, empty values left out, spoiler=1 when a spoiler was used."""
+    """Build one B_ record in field order, skipping empty values and adding spoiler=1 if a spoiler was read."""
 
     def __init__(self, vis, rtype):
         self.vis, self.parts, self.start = vis, [rtype], vis.spoiler_uses
@@ -888,7 +920,7 @@ class _BLine:
         return self
 
     def hours(self, h):
-        """h and days (rounded up, as the UI counts them); nothing when h is None."""
+        """Append h and days rounded up as in the UI, or do nothing when h is None."""
         return self if h is None else self.add("h", h).add("days", -(-h // 24))
 
     def text(self):
@@ -898,12 +930,15 @@ class _BLine:
 
 
 def contact_plan(regions, free_contact=False):
-    """(unit, path): the unit intel price per link (est; None when no offered contact shows it), and
-    path(region_id), the cheapest chain of contacts to that region. regions: {region_id: REGION
-    fields}. XComGameState_WorldRegion.GetContactCostAmount.
+    """Return (unit_price, path_fn) for region contact costs (XComGameState_WorldRegion.GetContactCostAmount).
 
-    free_contact (Signal Flare): every offer quotes 0 and the first contact clears the flag, so a
-    quote prices only a path's first step and says nothing about the unit price."""
+    - regions: dict mapping region_id to REGION fields.
+    - unit_price: estimated intel cost per link, or None if no offered contact reveals it.
+    - path_fn(region_id): returns the cheapest chain of contacts to reach that region.
+
+    With free_contact (Signal Flare), every offer quotes 0 and the first contact clears the flag.
+    So a quote only prices a path's first step and says nothing about unit_price.
+    """
     links = {rid: [x for x in r.get("linked", "").split(",") if x in regions] for rid, r in regions.items()}
     outposts = [rid for rid, r in regions.items() if r.get("level") == "outpost" or r.get("res_hq") == "1"]
     dist = {rid: 0 for rid in outposts}
@@ -923,12 +958,12 @@ def contact_plan(regions, free_contact=False):
     unit = Counter(units).most_common(1)[0][0] if units else None
 
     def contacted(rid):
-        """Contacted already, or being scanned for contact: not a step of the path."""
+        """Return True if rid is already contacted or being scanned for contact, so it is not a path step."""
         r = regions[rid]
         return r.get("level") in ("contact", "outpost") or r.get("scan") == "contact"
 
     def cost(rid, first):
-        """(intel, exact) of contacting rid; first: no contact is made on the path before it."""
+        """Return (intel, exact) for contacting rid, where first is True if no earlier contact is made on the path."""
         r = regions[rid]
         if contacted(rid):
             return 0, True
@@ -938,22 +973,24 @@ def contact_plan(regions, free_contact=False):
             return int(m[1]), True
         if unit is None:
             return None, False
-        return round(unit * dist.get(rid, 5)), False   # no route to an outpost: LinkCostMax = 5
+        return round(unit * dist.get(rid, 5)), False   # No route to an outpost uses LinkCostMax = 5.
 
     def path(target):
-        """[(region_id, intel, exact)] of the regions still to contact, cheapest total; None when
-        no route of regions with a known cost reaches target."""
+        """Return [(region_id, intel, exact)] for the cheapest chain of regions still to contact.
+
+        Returns None when no route through regions with known costs reaches target.
+        """
         start = [rid for rid, r in regions.items() if r.get("level") in ("contact", "outpost")]
         if not start or target not in regions:
             return None
         best = {rid: (0, []) for rid in start}
         frontier = list(start)
-        while frontier:   # small graph: relax until nothing improves
+        while frontier:   # Small graph: relax edges until no cheaper path exists.
             frontier.sort(key=lambda x: best[x][0])
             cur = frontier.pop(0)
             for n in links[cur]:
                 c, exact = cost(n, not best[cur][1])
-                if c is None:   # no route through a region whose cost is unknown
+                if c is None:   # Skip regions whose contact cost cannot be estimated.
                     continue
                 total = best[cur][0] + c
                 if n not in best or total < best[n][0]:
@@ -980,7 +1017,7 @@ class _Briefing:
 
     # --- reading -------------------------------------------------------------------------------
     def recs(self, rtype):
-        """Visible fields of every record of this type, in export order."""
+        """Return visible field dicts for every record of rtype, in export order."""
         return self.by_type.get(rtype, [])
 
     def one(self, rtype):
@@ -991,11 +1028,11 @@ class _Briefing:
         return _BLine(self.vis, rtype)
 
     def need(self, item, what):
-        """A fact the export does not have: said once, at the end."""
+        """Record a missing fact as a B_MISSING line to append at the end."""
         self.missing.append(self.line("B_MISSING").add("item", item).add("what", what).add("need", "导出里没有").text())
 
     def _barracks(self):
-        """(fields, sub-record fields by type) of the soldiers in the barracks, in roster order."""
+        """Return (soldier_fields, sub_records_by_type) for barracks soldiers, in roster order."""
         out = []
         for main, kids in roster_order(soldier_groups(self.ex), self.vis):
             s = self.vis.fields(main)
@@ -1010,7 +1047,7 @@ class _Briefing:
         return out
 
     def captured(self):
-        """The captured soldiers. Their ids are in B_CHOSEN, so SOLDIER.captured is marked."""
+        """Return captured soldiers and mark SOLDIER.captured because their ids appear in B_CHOSEN."""
         out = [f for f in self.recs("SOLDIER") if f.get("captured") == "1"]
         for f in out:
             f.use("captured")
@@ -1058,7 +1095,7 @@ class _Briefing:
         self.out.append(b.text())
 
     def month_end(self):
-        """(hours to the end-of-month supply drop, est)"""
+        """Return (hours_to_month_end_supply_drop, is_estimated)."""
         net = self.one("RES_NETWORK")
         if net is not None and net.get("month_end_h"):
             return _int(net.use("month_end_h")), False
@@ -1068,12 +1105,12 @@ class _Briefing:
         return None, False
 
     def clock(self):
-        rows = []   # (hours or None, line)
+        rows = []   # (hours or None, rendered line)
         me_h, me_est = self.month_end()
         for e in self.recs("EVENT"):
             h = _int(e.get("hours"), -1)
             if "空投补给" in e.get("text", "") and e.get("kind") == "resistance":
-                continue   # the month end line below
+                continue   # Handled by the dedicated month_end line below.
             kind = e.get("kind")
             if e.get("action_id"):
                 kind = "covert"
@@ -1088,8 +1125,8 @@ class _Briefing:
             rows.append((me_h, b.text()))
         else:
             self.need("month_end", "月末（补给空投）的时间：事件列表里没有空投补给，导出里也没有 month_end_h")
-        # Missions that expire. The hours left are a spoiler (MISSION.expires_h): with visibility=player
-        # only the map's "about to expire" mark (MISSION.expiring) is there, and the line has no h.
+        # Expiring missions. Remaining hours (MISSION.expires_h) are a spoiler.
+        # Under visibility="player", only MISSION.expiring (the map's "about to expire" mark) is visible, with no h.
         for m in self.recs("MISSION"):
             if not m.get("expires_h") and m.get("expiring") != "1":
                 continue
@@ -1117,21 +1154,22 @@ class _Briefing:
         self.out += [r for _, r in rows]
 
     def avenger_at(self):
-        """AVENGER.at_id: the scan site, region or mission where the Avenger is (or None)."""
+        """Return AVENGER.at_id for the scan site, region, or mission where the Avenger is, or None."""
         av = self.one("AVENGER")
         return av.get("at_id") if av is not None else None
 
     def scan_clock(self, rows):
-        """B_CLOCK lines of scanning: where the Avenger is, a scan completes in its scan_h (scans only
-        go on there, and only while the player lets time pass: est=1). visibility=all adds the
-        spoilers: when a POI disappears, when the Black Market can appear."""
+        """Append the B_CLOCK line for the scan at the Avenger's location, which completes in its scan_h.
+
+        The line has est=1 because scans progress only where the Avenger is, and only while the player lets time pass.
+        With visibility="all", also adds spoiler timers for POI despawn and earliest Black Market appearance.
+        """
         sites = self.recs("SCAN_SITE")
         at = self.avenger_at()
         here = next((s for s in sites if s.get("site_id") == at), None)
         region = self.regions().get(at) if here is None and at is not None else None
         b, h, what = self.line("B_CLOCK"), None, None
-        # A faction HQ's scan repeats: each round gives intel in the intel mode, nothing in the others
-        # (XComGameState_Haven.Update)
+        # A faction HQ scan repeats (XComGameState_Haven.Update): intel mode gives intel each round; other modes give nothing.
         hq = here is not None and here.get("kind") == "faction_hq"
         if here is not None and here.get("scan_h") is not None and (not hq or here.get("mode_t") == "ResistanceMode_Intel"):
             h = _int(here.use("scan_h"), None)
@@ -1147,9 +1185,9 @@ class _Briefing:
             what = f"扫描完成：{region.use('region')}（{'联络' if region.get('scan') == 'contact' else '中继站'}）"
         if what is not None:
             rows.append((h, b.add("what", what).add("est", "1").text()))
-        # Spoilers (visibility=all): Visible leaves them out otherwise
+        # Spoilers under visibility="all"; Visible omits these fields in player mode.
         for s in sites:
-            # A POI does not disappear while the Avenger is there, and its timer restarts with every scan
+            # A POI does not despawn while the Avenger is there, and every scan restarts its timer.
             if s.get("despawn_h") is None or s is here:
                 continue
             b = self.line("B_CLOCK")
@@ -1473,13 +1511,12 @@ class _Briefing:
         b.add("capacity_sources", cap)
         self.out.append(b.text())
 
-    # Fields of SCAN_SITE / BLACK_MARKET left out of B_SCAN / B_BM: ids given by name, and the
-    # spoiler timers that are B_CLOCK lines
+    # Fields omitted from B_SCAN and B_BM: ids already shown by name, and spoiler timers moved to B_CLOCK.
     SCAN_SKIP = {"continent_id", "despawn_h"}
     BM_SKIP = {"appear_h"}
 
     def scan_sites(self):
-        """B_SCAN: every scan site of the geoscape's scan bar (SCAN_SITE), as exported."""
+        """Emit one B_SCAN line per geoscape scan-bar site from SCAN_SITE, as exported."""
         if "scan_sites" not in self.ex.sections:
             self.need("scan_sites", "扫描点：传闻、补给空投点、黑市、派系总部")
             return
@@ -1492,7 +1529,7 @@ class _Briefing:
             self.out.append(b.add("here", "1" if at is not None and s.get("site_id") == at else None).text())
 
     def black_market(self):
-        """B_BM: the Black Market's state (BLACK_MARKET). Its goods and prices are not summed up here."""
+        """Emit one B_BM line for BLACK_MARKET state. The BM_BUY and BM_SELL item lists are not summarized here."""
         sec = self.ex.sections.get("black_market")
         bm = self.one("BLACK_MARKET")
         if bm is None:
@@ -1628,7 +1665,7 @@ class _Briefing:
 
 
 def briefing_text(top=20, log_path=None, visibility="player") -> str:
-    """The strategic briefing of the latest export (FORMAT.md, 战略概览)."""
+    """Build and return the strategic briefing for the latest export (FORMAT.md, 战略概览)."""
     if visibility not in ("player", "all"):
         raise XseError(f"briefing: visibility must be player or all, not '{visibility}'")
     log = locate(log_path)

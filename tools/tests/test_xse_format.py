@@ -1,13 +1,16 @@
-"""Tests for tools/xse_format.py. Standard library only:
+"""Tests for tools/xse_format.py, using only the standard library.
 
+Run with:
     python -m unittest discover -s tools/tests -p "test_*.py"
 
 Each check-*.txt sample in this folder ends with its expectations:
     # expect-exit <code>
     # expect-error <line> <text>    an ERROR on that line whose message contains <text>
     # expect-note <line> <text>     a NOTE on that line whose message contains <text>
-Every ERROR and NOTE the checker prints must be expected. Each sample runs twice, from copies
-with LF and with mixed CRLF / LF line endings (a Windows checkout may have CRLF).
+
+Every ERROR and NOTE printed by the checker must match an expectation.
+Each sample runs twice, from two copies: one with LF endings, one with mixed CRLF and LF endings.
+A Windows checkout may already have CRLF endings.
 """
 import contextlib
 import io
@@ -46,7 +49,7 @@ def read_expectations(path):
 
 
 def compare_output(expected_exit, expected_items, output, exit_code):
-    """List of problems; empty when the checker output matches the expectations."""
+    """Return a list of mismatches, or an empty list when checker output matches expectations."""
     problems = []
     if expected_exit is None:
         problems.append('sample has no "# expect-exit" line')
@@ -70,8 +73,10 @@ def compare_output(expected_exit, expected_items, output, exit_code):
 
 
 def mixed_line_endings(data: bytes) -> bytes:
-    """Same lines with CRLF on every other line, byte for byte otherwise. A Windows checkout
-    (core.autocrlf) may already have CRLF, so split on either ending."""
+    """Return data with CRLF on alternating lines and LF on the rest, byte for byte otherwise.
+
+    Splits on either LF or CRLF because a Windows checkout with core.autocrlf may already use CRLF.
+    """
     lines = re.split(rb"\r?\n", data)
     out = bytearray()
     for i, line in enumerate(lines):
@@ -82,7 +87,7 @@ def mixed_line_endings(data: bytes) -> bytes:
 
 
 def run_checker(path):
-    """(exit code, stdout) of xse_format.main on a log."""
+    """Run xse_format.main on path and return (exit_code, stdout)."""
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         code = xf.main(["--log-path", str(path)])
@@ -200,7 +205,7 @@ class CommandLineTests(TempDirTest):
         self.assertIn("No XSE export found.", output)
 
     def test_bytes_read_as_latin1(self):
-        # UTF-8 bytes and a byte that is not UTF-8 each come out as one char per byte.
+        # Both UTF-8 bytes and non-UTF-8 bytes decode as one character per byte.
         version = xf.load_spec(xf.SPEC_PATH).version.encode()
         log = (b"XSE: XSE|SKIP|trigger=console|reason=not_in_strategy|\xff\n"
                b"XSE: XSE|BEGIN|v=" + version + b"|seq=1|bad\xc3\xa9\n")
@@ -217,8 +222,9 @@ class CommandLineTests(TempDirTest):
         self.assertIn("Cannot read", err.getvalue())
 
     def test_long_numbers(self):
-        # More digits than int() accepts by default (4300). Leading zeros are fine, and a huge
-        # count is an ordinary mismatch; the blocks after it are still checked.
+        # Test counts longer than int()'s default 4300-digit limit.
+        # Leading zeros are allowed, a huge count is reported as a normal mismatch,
+        # and blocks after it are still checked.
         valid = (HERE / "check-valid.txt").read_bytes()
         zeros = b"0" * 4301
         cases = {

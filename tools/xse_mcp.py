@@ -2,12 +2,14 @@
 # requires-python = ">=3.11"
 # dependencies = ["mcp>=2,<3"]
 # ///
-"""Local stdio MCP server for WOTCStrategyExport: the status / get / soldier / roster / briefing / explain commands of xse_query.py.
+"""Local stdio MCP server for WOTCStrategyExport.
 
+Exposes the status, get, soldier, roster, briefing, and explain commands from xse_query.py.
 Run with uv, which installs the dependency on first use:
     uv run tools/xse_mcp.py
-The log is found as in xse_query.py: $XSE_LOG_DIR/Launch.log, else the Documents folder.
-stdout carries the protocol: never print to it; logging goes to stderr.
+
+Log lookup matches xse_query.py: $XSE_LOG_DIR/Launch.log, or the Documents folder if unset.
+Never print to stdout because it carries the MCP protocol; write logs to stderr.
 """
 import sys
 from pathlib import Path
@@ -22,7 +24,7 @@ import xse_query as xq  # noqa: E402
 
 try:
     SECTIONS = ", ".join(xq.load_spec().get("sections", {}))
-except xq.XseError:  # the tools report the broken spec when called; the server still starts
+except xq.XseError:  # Let the server start; each tool reports the broken spec when called.
     SECTIONS = "see FORMAT.md, 段和计数"
 READ_ONLY = ToolAnnotations(read_only_hint=True)
 

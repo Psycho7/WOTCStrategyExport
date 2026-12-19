@@ -1,8 +1,9 @@
-"""Tests for tools/xse_query.py. Standard library only:
+"""Tests for tools/xse_query.py, using only the standard library.
 
+Run with:
     python -m unittest discover -s tools/tests -p "test_*.py"
 
-Logs are written to a temporary folder.
+Test logs are written to a temporary folder.
 """
 import os
 import re
@@ -21,7 +22,7 @@ sys.path.insert(0, str(TOOLS))
 
 import xse_query as xq  # noqa: E402
 
-V = xq.load_spec()["version"]   # the one format version the tools read
+V = xq.load_spec()["version"]   # Single format version supported by these tools.
 BEGIN = (f"BEGIN|v={V}|seq={{seq}}|trigger=avenger_open|date=2035-03-01T07:00|history=100|realtime=3|load=1"
          "|load_kind=save|rewind=0|campaign_changed=0|screen={screen}")
 CAMPAIGN = "CAMPAIGN|campaign=2026.12.08-19.26.09|difficulty=\\u8001\\u5175"
@@ -57,7 +58,7 @@ def export(seq=1, screen="UIFacilityGrid"):
 
 
 def cohesion_export(seq=1):
-    """Soldiers 1 and 2 share one S_COHESION (under 1), soldier 3 has none; rulers in threats."""
+    """Build an export where soldiers 1 and 2 share one S_COHESION under soldier 1, soldier 3 has none, and threats has a ruler."""
     body = [
         BEGIN.format(seq=seq, screen="UISquadSelect"),
         "SECTION|name=soldiers|count=3",
@@ -74,7 +75,7 @@ def cohesion_export(seq=1):
 
 
 def body(text):
-    """The record lines of a result, without the "#" notes."""
+    """Return the record lines of text, skipping "#" comment lines."""
     return [l for l in text.splitlines() if not l.startswith("#")]
 
 
@@ -85,7 +86,7 @@ def log_text(*bodies):
 
 
 def frozen_now(now):
-    """Patch the tools' clock so that datetime.now() returns now (a naive local time)."""
+    """Patch xse_query.datetime so datetime.now() returns the naive local time now."""
     class Frozen(datetime):
         @classmethod
         def now(cls, tz=None):
@@ -126,8 +127,11 @@ class DecodeTest(unittest.TestCase):
 
 
 def escape_export(seq=1):
-    """A soldier whose values hold every escape: a pipe, a backslash, a newline, a tab, a literal
-    backslash-u that must stay as it is (decoded twice it would become 一), a surrogate pair and "="."""
+    """Build a soldier export containing every escape type.
+
+    Includes pipe, backslash, newline, tab, "=", a surrogate pair, and a literal "\\u4E00"
+    that must stay intact (decoding it twice would turn it into 一).
+    """
     body = [
         BEGIN.format(seq=seq, screen="UISquadSelect"),
         "SECTION|name=soldiers|count=1",
@@ -141,7 +145,7 @@ def escape_export(seq=1):
 
 
 class EscapeTest(unittest.TestCase):
-    """Escapes from the log to the output of get, soldier and roster, not only through decode."""
+    """Verify escape handling end to end in get, soldier, and roster, not only in decode."""
 
     SOLDIER = ("SOLDIER|id=1|name=Pipe\\u007Cname|nick=back\\\\slash|rank=R|rank_n=1"
                "|class=\\\\u4E00 一 \U0001F600 x=y|status=a\\nb\\u0009c|in_squad=1")
@@ -267,7 +271,7 @@ class StatusTest(TempLogs):
         self.assertIn("after_export: PHASE|phase=tactical", out)
 
     def test_backup_passed_directly(self):
-        # Read on purpose, the backup is still an earlier process's log; only the fallback has the note.
+        # Even when opened directly, a backup is still an earlier process's log; only fallback adds the note.
         path = self.write("Launch-backup-2026.12.16-10.00.00.log", *export(7))
         out = xq.status_text(str(path))
         self.assertTrue(out.startswith("source=Launch-backup-2026.12.16-10.00.00.log old_process=1\n"))
@@ -278,7 +282,7 @@ class StatusTest(TempLogs):
         self.assertIn("started but not finished", out)
 
     def test_only_xse_log_lines(self):
-        # A line that only quotes "XSE|BEGIN" is not an export line, so no export is left open.
+        # A line that merely quotes "XSE|BEGIN" is not an export line, so it leaves no open block.
         out = xq.status_text(str(TOOLS / "tests" / "check-valid.txt"))
         self.assertIn("seq=4", out)
         self.assertNotIn("started but not finished", out)
@@ -288,11 +292,11 @@ class StatusTest(TempLogs):
         (self.dir / "Launch.log").write_bytes(text.encode("utf-8"))
         log = xq.locate(str(self.dir / "Launch.log"))
         self.assertEqual(log.begin_secs, [None])
-        self.assertEqual(log.blocks[0], export(5))   # no "\r" left at the ends
+        self.assertEqual(log.blocks[0], export(5))   # no trailing "\r"
         self.assertIn("seq=5", xq.status_text(str(self.dir / "Launch.log")))
 
     def test_phase_after_aborted_export(self):
-        # An export that never wrote END must not hide the lines logged after it.
+        # An unfinished export without END must not hide lines logged after it.
         path = self.launch(*export(1), *export(2)[:4], "PHASE|phase=tactical|seq=3|campaign=c|date=d")
         out = xq.status_text(path)
         self.assertIn("seq=1", out)
@@ -343,7 +347,7 @@ class GetTest(TempLogs):
         out = xq.get_text(["missions"], log_path=self.launch(*body))
         self.assertIn("# section 'missions' is empty", out)
 
-    def test_ui_hidden_footer(self):  # the spec marks INV.infinite as uiHidden
+    def test_ui_hidden_footer(self):  # INV.infinite is marked uiHidden in the spec.
         path = self.launch(*export())
         full = xq.get_text(["inventory"], full=True, log_path=path)
         short = xq.get_text(["inventory"], log_path=path)
@@ -371,7 +375,7 @@ class SoldierTest(TempLogs):
         self.assertIn("# no soldier with id or name ''", empty)
         self.assertNotIn("SOLDIER|", empty)
 
-    def test_pair_record_under_both_soldiers(self):  # one S_COHESION per pair, under the lower id
+    def test_pair_record_under_both_soldiers(self):  # One S_COHESION per pair is stored under the lower soldier id.
         path = self.launch(*cohesion_export())
         cohesion = "S_COHESION|id=1|mate_id=2|mate=Bob|level=0|cohesion=12|threshold=30|compat=1.2000"
         for who in ("1", "2"):
@@ -430,8 +434,7 @@ class CommandLineTest(TempLogs):
 
 
 def spoiler_export(seq=1):
-    """An export with a spoiler field (M_ENEMIES), a spoiler record and a field on a soldier that is only
-    not shown in the game UI (perfect_missions)."""
+    """Build an export with a spoiler field on M_ENEMIES, a spoiler record, and a uiHidden-only field on a soldier (perfect_missions)."""
     body = [
         BEGIN.format(seq=seq, screen="UIMission_GOps"),
         "SECTION|name=soldiers|count=1",
@@ -457,7 +460,7 @@ class VisibilityTest(TempLogs):
         self.assertIn("S_TRAIT|id=1|trait=Fear|trait_t=FearOfFire|perfect_missions=2|desc=d", out)
         self.assertIn("M_ENEMIES|id=4|status=ok|cached_fl=2|cached_al=1|shadow_count=6|shadow_crew=T, ?", out)
         self.assertNotIn("S_TRAIT_PENDING", out)
-        self.assertNotIn("spoiler", out)  # the footers never hint at what was left out
+        self.assertNotIn("spoiler", out)  # Footers never hint at hidden spoilers.
         self.assertIn("# not shown in the game UI (may differ from the screen; see FORMAT.md): S_TRAIT.perfect_missions, "
                       "MISSION.squad_max, M_ENEMIES.cached_fl, M_ENEMIES.cached_al", out)
         self.assertNotIn("PENDING", xq.soldier_text("1", log_path=self.path))
@@ -479,13 +482,13 @@ class VisibilityTest(TempLogs):
             "SECTION|name=missions|count=1",
             "M_ENEMIES|id=4|count=6|types=T|types_t=AdvTrooperM1|unknown_types=1",
         ])
-        self.assertNotIn("S_TRAIT|", "\n".join(out))   # perfect_missions is not a spoiler
+        self.assertNotIn("S_TRAIT|", "\n".join(out))   # perfect_missions is uiHidden, not a spoiler.
         self.assertNotIn("SOLDIER|", "\n".join(out))
         self.assertIn("# no spoilers for this soldier", xq.soldier_text("1", log_path=self.launch(*export())
                                                                          , visibility="spoiler"))
 
     def test_get_by_id_sees_only_what_visibility_shows(self):
-        # player: a spoiler record (S_TRAIT_PENDING) or field (M_ENEMIES.types_t) neither matches nor counts
+        # In player view, a spoiler record (S_TRAIT_PENDING) or field (M_ENEMIES.types_t) neither matches nor counts.
         for section, spoiler in (("soldiers", "Trait_Cautious"), ("missions", "AdvTrooperM1")):
             with self.subTest(spoiler=spoiler):
                 out = xq.get_text([section], log_path=self.path, ids=[spoiler])
@@ -493,13 +496,13 @@ class VisibilityTest(TempLogs):
                 self.assertNotIn("SECTION|", out)
                 self.assertIn("# picked by id: 1 of the 1 record",
                               xq.get_text([section], log_path=self.path, ids=[spoiler], visibility="all"))
-        # spoiler: a soldier with only spoiler sub-records is still found by its id
+        # In spoiler view, a soldier with only spoiler sub-records still matches by its id.
         out = xq.get_text(["soldiers"], log_path=self.path, ids=["1"], visibility="spoiler")
         self.assertIn("# picked by id: 1 of the 1 record in this section\n"
                       "S_TRAIT_PENDING|id=1|trait=Cautious|trait_t=Trait_Cautious|desc=d\n", out)
 
     def test_get_by_id_counts_only_visible_groups(self):
-        # BLACK_MARKET, BM_BUY_HIDDEN and BM_SELL_HIDDEN: the last two are spoiler records
+        # BLACK_MARKET plus two spoiler records: BM_BUY_HIDDEN and BM_SELL_HIDDEN.
         valid = str(TOOLS / "tests" / "check-valid.txt")
         self.assertIn("# picked by id: 1 of the 1 record in this section\nBLACK_MARKET|site_id=1003|state=hidden\n",
                       xq.get_text(["black_market"], log_path=valid, ids=["1003"]))
@@ -511,8 +514,8 @@ class VisibilityTest(TempLogs):
                       xq.get_text(["black_market"], log_path=valid, ids=["AimUpgrade_Adv"], visibility="spoiler"))
 
     def test_spoiler_get_by_id_matches_only_printed_fields(self):
-        # The id is in a field the spoiler view leaves out: S_TRAIT, M_DARKEVENT, BLACK_MARKET.site_id.
-        # The group (shown for another record or field) is not returned.
+        # The id appears only in fields omitted by spoiler view: S_TRAIT, M_DARKEVENT, BLACK_MARKET.site_id.
+        # The group is not returned even when another record or field in it is visible.
         valid = str(TOOLS / "tests" / "check-valid.txt")
         for section, i, path in (("soldiers", "FearOfFire", self.path),
                                  ("missions", "DarkEvent_X", str(self.write("briefing.log", *briefing_export()))),
@@ -544,7 +547,7 @@ class VisibilityTest(TempLogs):
                 self.assertNotIn("picked by id", out)
 
     def test_player_get_by_id_gives_no_hint_of_spoilers(self):
-        # an id only in a spoiler record or field gives the same output as an id that is nowhere
+        # An id present only in a spoiler record or field gives the same output as an absent id.
         for section, spoiler in (("soldiers", "Trait_Cautious"), ("missions", "AdvTrooperM1"), ("all", "Trait_Cautious")):
             with self.subTest(spoiler=spoiler):
                 self.assertEqual(xq.get_text([section], log_path=self.path, ids=[spoiler]),
@@ -552,7 +555,7 @@ class VisibilityTest(TempLogs):
 
 
 class UsabilityTest(TempLogs):
-    """Real time, the format version, get --id and explain."""
+    """Tests for real_time, format version errors, get --id, and explain."""
 
     def test_status_real_time(self):
         out = xq.status_text(log_path=self.launch(*export()))
@@ -578,7 +581,7 @@ class UsabilityTest(TempLogs):
                     self.assertTrue(str(e.exception).startswith(
                         f"This export (seq=5) is format v{v}, but these tools read only format v{V}: "), e.exception)
                     self.assertIn(what, str(e.exception))
-        # read --all: one export of another version among current ones is an error too, nothing is printed
+        # Under read --all, one wrong-version export among valid ones still raises an error and prints nothing.
         with self.assertRaises(xq.XseError):
             xq.read_text(all_exports=True, log_path=self.launch(*older, *export(6)))
         r = subprocess.run([sys.executable, str(TOOLS / "xse_query.py"), "status", "--log-path", self.launch(*older)],
@@ -592,14 +595,14 @@ class UsabilityTest(TempLogs):
         self.assertEqual([l.split("|", 1)[0] for l in out], ["SECTION", "SOLDIER", "S_ITEM", "S_BOND"])
         by_template = body(xq.get_text(["inventory"], log_path=path, ids=["Sword_CV"]))
         self.assertEqual(by_template[1], "INV|item=剑|item_t=Sword_CV|qty=inf|infinite=1")  # not omitted
-        # a sub-record's template name picks its whole group
+        # A sub-record's template name selects its whole group.
         text = xq.get_text(["soldiers"], log_path=path, ids=["Medikit"])
         self.assertEqual([l.split("|", 1)[0] for l in body(text)], ["SECTION", "SOLDIER", "S_ABILS", "S_ITEM"])
         self.assertIn("SOLDIER|id=1|", text)
         lines = text.splitlines()
-        i = lines.index("SECTION|name=soldiers|count=2")   # count= stays the whole section's
+        i = lines.index("SECTION|name=soldiers|count=2")   # SECTION's count= stays the whole section's count.
         self.assertEqual(lines[i + 1], "# picked by id: 1 of the 2 records in this section")
-        # a sub-record's id fields do not: S_BOND|id=2|mate_id=1 leaves soldier 2 out
+        # A sub-record's other id fields do not match: S_BOND|id=2|mate_id=1 leaves soldier 2 out.
         self.assertEqual([l.split("|", 2)[:2] for l in body(xq.get_text(["soldiers"], log_path=path, ids=["1"]))
                           if l.startswith("SOLDIER")], [["SOLDIER", "id=1"]])
         none = xq.get_text(["soldiers", "research"], log_path=path, ids=["9"])
@@ -618,8 +621,7 @@ class UsabilityTest(TempLogs):
         self.assertNotIn("变更", nothing)                  # FORMAT.md keeps no version history
 
     def test_spec_is_documented(self):
-        """Every record type of the spec has its FORMAT.md row, and every section its row in "段和计数",
-        listing the record types the section counts."""
+        """Verify every spec record type has a FORMAT.md row and every section's counted types match "段和计数"."""
         rows, sections = xq._format_doc()
         spec = xq.load_spec()
         self.assertEqual([t for t in spec["records"] if t not in rows], [])
@@ -632,13 +634,13 @@ class UsabilityTest(TempLogs):
         self.assertEqual(counted, spec["sections"])
 
     def test_format_headings_unique(self):
-        """explain finds a section by its heading, so two sections must not share one."""
+        """Verify all FORMAT.md headings are unique because explain looks up sections by heading."""
         headings = [s[0].lstrip("#").strip() for s in xq._format_doc()[1]]
         self.assertEqual([h for h in dict.fromkeys(headings) if headings.count(h) > 1], [])
 
 
 def roster_export(seq=1):
-    """An export on the squad select screen: a selected mission and soldiers for the roster."""
+    """Build a squad-select export with a selected mission and soldiers for roster tests."""
     body = [
         BEGIN.format(seq=seq, screen="UISquadSelect") + "|selected_mission=67",
         "SECTION|name=resources|count=1",
@@ -670,7 +672,7 @@ def roster_export(seq=1):
 
 
 class IssuesTest(TempLogs):
-    """Reported usability issues: selected_mission, ids per section, explain S_ABILS, the roster."""
+    """Tests for reported usability issues: selected_mission, section-scoped ids, explain S_ABILS, and roster."""
 
     def setUp(self):
         super().setUp()
@@ -690,15 +692,15 @@ class IssuesTest(TempLogs):
     def test_ids_per_section(self):
         out = xq.get_text(["resources", "build_items"], log_path=self.path,
                           ids=["build_items:SniperRifle_MG_Schematic"])
-        self.assertIn("RESOURCES|supplies=100|intel=5", out)   # no id applies: the whole section
+        self.assertIn("RESOURCES|supplies=100|intel=5", out)   # No id applies to resources, so it is returned whole.
         self.assertIn("SniperRifle_MG_Schematic", out)
         self.assertNotIn("Medikit", out)
         self.assertIn("# picked by id: 1 of the 2 records in this section", out)
         plain = xq.get_text(["resources", "build_items"], log_path=self.path, ids=["SniperRifle_MG_Schematic"])
-        self.assertNotIn("RESOURCES|", plain)   # a plain id still applies to every section
+        self.assertNotIn("RESOURCES|", plain)   # A plain id still applies to every requested section.
         none = xq.get_text(["build_items"], log_path=self.path, ids=["build_items:Nope"])
         self.assertIn("has the id or template name build_items:Nope", none)
-        # a colon in front of a word that is not a section is part of the id
+        # A colon before a non-section word is treated as part of the id.
         self.assertIn("has the id or template name nope:X", xq.get_text(["build_items"], log_path=self.path,
                                                                          ids=["nope:X"]))
 
@@ -723,7 +725,7 @@ class IssuesTest(TempLogs):
                                "|mental=M|will=40/50|comint=G|ap_hidden=7|pcs_slots=1|pcs=Chip|pcs_t=CommonPCSSpeed"
                                "|weapon=Gun|weapon_t=AssaultRifle_MG|upg=1/2|armor_item=Vest|armor_item_t=KevlarArmor")
         player = xq.roster_text(top=3, log_path=self.path)
-        self.assertIn("|ap_hidden=7|", player)   # not a spoiler: only not shown in the game UI
+        self.assertIn("|ap_hidden=7|", player)   # Not a spoiler; only uiHidden.
         self.assertNotIn("spoiler", player)
         self.assertIn("# not shown in the game UI (may differ from the screen; see FORMAT.md): SOLDIER.ap_hidden",
                       player)
@@ -733,12 +735,15 @@ class IssuesTest(TempLogs):
         self.assertIn("# captured soldiers are not in the roster: 9 (soldier <id> shows one)", out)
         self.assertEqual(out.splitlines()[-1],
                          "# not shown in the game UI (may differ from the screen; see FORMAT.md): SOLDIER.captured")
-        self.assertNotIn("SOLDIER.captured", xq.roster_text(log_path=self.path))   # nobody captured
+        self.assertNotIn("SOLDIER.captured", xq.roster_text(log_path=self.path))   # No soldiers are captured in this export.
 
 
 def briefing_export(seq=1, extra_threats=(), extra_soldiers=(), events=None):
-    """An export for briefing: contacts A (outpost) - B (can contact, 30 intel) - C (locked, with a
-    doom facility), a Chosen with knowledge 48, a captured soldier, a covert action in progress."""
+    """Build an export for briefing tests.
+
+    Includes regions A (outpost) - B (offered contact, 30 intel) - C (locked, with a doom facility),
+    a Chosen at 48 knowledge, a captured soldier, and an in-progress covert action.
+    """
     if events is None:
         events = ["EVENT|pos=1|text=Edu|kind=covert|hours=20|days=1|action_id=80",
                   "EVENT|pos=2|text=\\u7A7A\\u6295\\u8865\\u7ED9|kind=resistance|hours=100|days=5"]   # 空投补给
@@ -813,10 +818,13 @@ def briefing_export(seq=1, extra_threats=(), extra_soldiers=(), events=None):
 
 
 def scan_export(at="supply_drop", market="hidden"):
-    """briefing_export with scan sites and the Black Market. at: where the Avenger is (supply_drop =
-    site 600, region = region 2 scanning for contact, black_market = site 610). market: BLACK_MARKET
-    state, or missing; a market that needs a scan or is open is also a SCAN_SITE, as in the game.
-    Mission 71 is about to expire (expiring=1), mission 72 expires later."""
+    """Extend briefing_export with scan sites and Black Market state.
+
+    - at: Avenger location: supply_drop (site 600), region (region 2 scanning contact),
+      or black_market (site 610).
+    - market: BLACK_MARKET state, or "missing". When needs_scan or open, it also appears as a SCAN_SITE, as in the game.
+    - Mission 71 is about to expire (expiring=1); mission 72 expires later.
+    """
     b = briefing_export()[:-1]
     j = b.index(next(x for x in b if x.startswith("MISSION|id=71|")))
     b[j] = b[j].replace("|expires_h=30|", "|expires_h=30|expiring=1|")
@@ -860,22 +868,22 @@ class BriefingTest(TempLogs):
         self.assertTrue(out.startswith(f"# briefing v=3 | export seq=1 v={V} date=2035-03-01T07:00 screen=UIFacilityGrid"))
         self.assertIn("| after: none | top=20 visibility=player", out.splitlines()[0])
         self.assertEqual(self.lines(out, "B_CLOCK"), [
-            "B_CLOCK|h=20|days=1|kind=covert|action_id=80|what=Edu",   # Ops: no expiring=1, expires_h is a spoiler
+            "B_CLOCK|h=20|days=1|kind=covert|action_id=80|what=Edu",   # Ops has no expiring=1 and its expires_h is a spoiler.
             "B_CLOCK|h=100|days=5|kind=month_end|what=空投补给（月末）|rules=" + xq.MONTH_END_RULES + "|est=1",
             "B_CLOCK|weeks=2|kind=new_facility|what=新外星设施",
             "B_CLOCK|weeks=4|kind=retaliation|what=报复行动"])
         idle = self.lines(out, "B_IDLE")
         self.assertIn("B_IDLE|kind=research|can_start=1", idle)
-        self.assertIn("B_IDLE|kind=engineer|unit_id=50|unit=Eng", idle)   # not the head engineer
+        self.assertIn("B_IDLE|kind=engineer|unit_id=50|unit=Eng", idle)   # Excludes head engineer Shen.
         self.assertIn("B_IDLE|kind=slot|room_id=5|place=OTS|slot_t=OTSStaffSlot|type=soldier|empty=1"
-                      "|effect=" + xq.SLOT_EFFECTS["OTSStaffSlot"], idle)   # the locked slot is left out
+                      "|effect=" + xq.SLOT_EFFECTS["OTSStaffSlot"], idle)   # Locked slot is excluded.
         self.assertNotIn("kind=covert", " ".join(idle))
         self.assertIn("B_MISSION|mission_id=70|mission=Fac|source_t=MissionSource_AlienNetwork|region=Gamma"
                       "|difficulty=Hard|can_launch=0|locked=1|squad_max=5|doom=2", out)
         self.assertIn("|de=Bad|de_t=DarkEvent_X", out)
         self.assertIn("B_COVERT|kind=slot|busy_action_id=80|busy=Edu|h=20|month_end_h=100"
                       "|free_before_month_end_h=80|est=1", out)
-        # contact path: Beta (30, from the map) then Gamma (30 per link x 2 links to the outpost)
+        # Contact path: Beta (30, quoted on map) then Gamma (30 per link x 2 links to outpost).
         self.assertIn("B_DOOM_SRC|mission_id=70|source_t=MissionSource_AlienNetwork|region=Gamma|doom=2|can_launch=0"
                       "|locked=1|path=Beta 30→Gamma 60|intel=90|contacts_needed=2|contacts_free=1|est=1", out)
         self.assertIn("B_DOOM|doom=3/12|fortress=0|facilities=2|new_facility_weeks=2|retaliation_weeks=4", out)
@@ -888,7 +896,7 @@ class BriefingTest(TempLogs):
         self.assertEqual(chosen[2], "B_CHOSEN|kind=rescue|captured_ids=9:Chosen_Assassin")
         self.assertIn("B_DARK|de_id=90|list=pending|de=Secret|secret=1|reveal_cost=20 Intel", out)
         self.assertIn("B_SCHEM|item=Gauss|item_t=SniperRifle_MG_Schematic|cost=100|afford=1|can_build=1", out)
-        self.assertIn("B_GEAR|slot=primary|items=AssaultRifle_MG:1 2", out)   # the captured soldier is left out
+        self.assertIn("B_GEAR|slot=primary|items=AssaultRifle_MG:1 2", out)   # Captured soldier is excluded.
         self.assertIn("B_GTS|unlock=Hunter|unlock_t=HuntersInstinctUnlock|cost=75|can_buy=0|classes_t=Ranger"
                       "|soldiers_of_class=1", out)
         self.assertIn("B_SQUAD|max=5|max_from=gts|soldiers=3|ready=1|shaken=1|injured=1", out)
@@ -908,7 +916,7 @@ class BriefingTest(TempLogs):
         self.assertNotIn("spoiler", out)
 
     def test_signal_flare_prices_only_the_first_contact(self):
-        # Beta quotes 0 only because of the free contact: Gamma, a contact later, has no known price
+        # Beta quotes 0 only because of free_contact. Gamma needs a later contact, so its price is unknown.
         ex = [l.replace("RES_NETWORK|contacts=1/2", "RES_NETWORK|contacts=1/2|free_contact=1")
                .replace("|cost=30 Intel|cost_t=Intel:30|", "|cost=0 Intel|cost_t=Intel:0|") for l in briefing_export()]
         out = xq.briefing_text(log_path=self.launch(*ex))
@@ -962,7 +970,7 @@ class BriefingTest(TempLogs):
         self.assertIn("B_COVERT|kind=slot|busy_action_id=80|busy=Edu|h=20\n", out)
 
     def test_spoiler_fields_are_not_used_by_player(self):
-        # all: the only spoiler field of this export that briefing uses is MISSION.expires_h
+        # Under visibility="all", MISSION.expires_h is the only spoiler field briefing uses here.
         path = self.launch(*briefing_export())
         out = xq.briefing_text(log_path=path, visibility="all")
         self.assertEqual([l.split("|")[:3] for l in body(out) if "spoiler=1" in l],
@@ -979,7 +987,7 @@ class BriefingTest(TempLogs):
             "B_CLOCK|h=100|days=5|kind=month_end|what=空投补给（月末）|rules=" + xq.MONTH_END_RULES + "|est=1",
             "B_CLOCK|weeks=2|kind=new_facility|what=新外星设施",
             "B_CLOCK|weeks=4|kind=retaliation|what=报复行动",
-            "B_CLOCK|kind=mission_expires|mission_id=71|expiring=1|what=Ops"])   # no hours: last
+            "B_CLOCK|kind=mission_expires|mission_id=71|expiring=1|what=Ops"])   # No hours: sorted last.
         self.assertEqual(self.lines(out, "B_SCAN"), [
             "B_SCAN|site_id=600|kind=supply_drop|name=Drop|continent=Asia|supplies=150|next_supplies=50|scans_done=1"
             "|scans_total=4|scan_h=40|scan_days=9|pct=20|here=1",
@@ -994,7 +1002,7 @@ class BriefingTest(TempLogs):
         self.assertNotIn("B_MISSING", out)
         for spoiler in ("despawn", "appear", "reward_amount", "expires_h", "h=200", "spoiler"):
             self.assertNotIn(spoiler, out)
-        self.assertIn("SCAN_SITE.scan_h, SCAN_SITE.next_supplies", out.splitlines()[-1])   # the uiHidden footer
+        self.assertIn("SCAN_SITE.scan_h, SCAN_SITE.next_supplies", out.splitlines()[-1])   # uiHidden footer
 
     def test_scan_spoilers(self):
         out = xq.briefing_text(log_path=self.launch(*scan_export()), visibility="all")
@@ -1013,7 +1021,7 @@ class BriefingTest(TempLogs):
         self.assertIn("B_SCAN|site_id=601|kind=poi|name=Rumor|continent=Asia|poi_t=POI_Scientist|reward=Scientist"
                       "|reward_t=Reward_Scientist|reward_amount=1 Scientist|scan_h=96|scan_days=4|pct=0|spoiler=1\n", out)
         self.assertEqual([l.split("|")[1] for l in self.lines(out, "B_SCAN") if "spoiler=1" in l], ["site_id=601"])
-        self.assertEqual(self.lines(out, "B_BM"), ["B_BM|site_id=610|state=hidden"])   # appear_h is in B_CLOCK
+        self.assertEqual(self.lines(out, "B_BM"), ["B_BM|site_id=610|state=hidden"])   # appear_h is shown in B_CLOCK instead.
         self.assertIn("# spoilers (the player cannot know these in the game): MISSION.expires_h, SCAN_SITE.despawn_h, "
                       "BLACK_MARKET.appear_h, SCAN_SITE.reward_amount", out)
 
@@ -1029,7 +1037,7 @@ class BriefingTest(TempLogs):
                       "|what=扫描完成：Black Market|est=1\n", out)
         self.assertIn("B_SCAN|site_id=610|kind=black_market|name=Black Market|continent=Asia|scan_h=30|scan_days=2"
                       "|pct=10|here=1\n", out)
-        # A faction HQ's scan repeats: a line only in the intel mode
+        # A faction HQ scan repeats, so B_CLOCK includes a line only in intel mode.
         out = xq.briefing_text(log_path=self.launch(*scan_export(at="faction_hq")))
         self.assertIn("B_CLOCK|h=10|days=1|kind=scan|site_id=603|site_kind=faction_hq|what=下一次扫描给情报：Reaper HQ"
                       "（每扫完一轮给一次情报，数量随机，然后重新开始）|est=1\n", out)
@@ -1040,7 +1048,7 @@ class BriefingTest(TempLogs):
         self.assertNotIn("B_BM|", out)
         self.assertNotIn("black_market_appears", out)
         self.assertIn("B_MISSING|item=black_market|what=黑市状态（导出时取不到黑市状态）|need=导出里没有", out)
-        out = xq.briefing_text(log_path=self.launch(*briefing_export()))   # no scan_sites, black_market sections
+        out = xq.briefing_text(log_path=self.launch(*briefing_export()))   # Export without scan_sites or black_market sections.
         self.assertEqual(self.lines(out, "B_MISSING"), [
             "B_MISSING|item=scan_sites|what=扫描点：传闻、补给空投点、黑市、派系总部|need=导出里没有",
             "B_MISSING|item=black_market|what=黑市状态|need=导出里没有"])
@@ -1056,21 +1064,21 @@ class BriefingTest(TempLogs):
 
     @staticmethod
     def ui_hidden(out):
-        """The fields of the "# not shown in the game UI" footer."""
+        """Return the field names listed in the "# not shown in the game UI" footer."""
         line = next((l for l in out.splitlines() if l.startswith("# not shown in the game UI")), "")
         return line.partition(": ")[2].split(", ") if line else []
 
     def test_ui_hidden_values_are_marked(self):
-        # The ids of captured soldiers are in B_CHOSEN captured_ids
+        # Captured soldier ids appear in B_CHOSEN captured_ids.
         out = xq.briefing_text(log_path=self.launch(*briefing_export()))
         self.assertIn("B_CHOSEN|kind=rescue|captured_ids=9:Chosen_Assassin", out)
         self.assertIn("SOLDIER.captured", self.ui_hidden(out))
-        # The month end from the event list's supply drop: its hours are in B_CLOCK and B_COVERT
+        # Month end from the event list's supply drop uses EVENT.hours in B_CLOCK and B_COVERT.
         drop = "EVENT|pos=1|text=\\u7A7A\\u6295\\u8865\\u7ED9|kind=resistance|hours=100|days=5"
         out = xq.briefing_text(log_path=self.launch(*briefing_export(events=[drop])))
         self.assertIn("|kind=month_end|", out)
         self.assertIn("EVENT.hours", self.ui_hidden(out))
-        # A region scanning while the Avenger is elsewhere: its hours are in B_NET scanning
+        # A region scanning while the Avenger is elsewhere uses REGION.scan_hours in B_NET scanning.
         scanning = [x + "|scan=contact|scan_hours=50|scan_days=3" if x.startswith("REGION|region_id=2|") else x
                     for x in scan_export()]
         out = xq.briefing_text(log_path=self.launch(*scanning))
@@ -1087,11 +1095,11 @@ class BriefingTest(TempLogs):
 
 
 class SubRecordParentTest(TempLogs):
-    """Which main record a sub-record belongs to comes from the spec's refs, not from their order."""
+    """Verify sub-record grouping comes from spec refs rather than ref order."""
 
     @staticmethod
     def candidates(spec):
-        """Sub-record type -> its refs that could name its parent (single target, a counted type)."""
+        """Return a map from each sub-record type to its single-target refs pointing at a counted type."""
         counted = {t for types in spec["sections"].values() for t in types}
         out = {}
         for ref in spec["refs"]:
@@ -1108,7 +1116,7 @@ class SubRecordParentTest(TempLogs):
             with self.subTest(src=src):
                 marked = [r["from"] for r in refs if r.get("parent")]
                 self.assertLessEqual(len(marked), 1)
-                if len(refs) > 1:   # S_COHESION: id and mate_id both point at SOLDIER.id
+                if len(refs) > 1:   # S_COHESION has both id and mate_id pointing to SOLDIER.id.
                     self.assertEqual(len(marked), 1)
                     self.assertEqual(xq._sub_rules(spec)[src][0], marked[0].split(".", 1)[1])
         stray = [r["from"] for r in spec["refs"] if r.get("parent") and r not in candidates.get(
@@ -1135,8 +1143,11 @@ class SubRecordParentTest(TempLogs):
 
 
 def strip_spoilers(bodies):
-    """bodies without the spoiler records and spoiler fields the spec marks. END's lines counts the
-    records kept; SECTION counts never include spoiler records, so they stay."""
+    """Return bodies with all spec-marked spoiler records and spoiler fields removed.
+
+    Rewrites each END's lines= field to count the kept records. SECTION counts stay unchanged because they never
+    include spoiler records.
+    """
     records = xq.load_spec()["records"]
     out, begin = [], None
     for b in bodies:
@@ -1154,8 +1165,10 @@ def strip_spoilers(bodies):
 
 
 class SpoilerDiffTest(TempLogs):
-    """With visibility=player, an export and the same export without its spoilers give the same
-    output. Any difference means a spoiler reached the output, directly or through a computed value."""
+    """Verify visibility="player" produces identical output with or without spoilers in the export.
+
+    Any difference means a spoiler leaked into output, either directly or through a computed value.
+    """
 
     EXPORTS = {"export": export(), "spoiler": spoiler_export(), "cohesion": cohesion_export(),
                "roster": roster_export(), "briefing": briefing_export(), "scan": scan_export(),
@@ -1166,7 +1179,7 @@ class SpoilerDiffTest(TempLogs):
     @staticmethod
     def outputs(path, visibility):
         calls = {"get all": lambda: xq.get_text(["all"], log_path=path, visibility=visibility),
-                 # ids of spoiler records and fields (S_TRAIT_PENDING, M_ENEMIES), and of plain ones
+                 # Mix ids of spoiler records/fields (S_TRAIT_PENDING, M_ENEMIES) with non-spoiler ids.
                  "get all --id": lambda: xq.get_text(["all"], log_path=path, visibility=visibility,
                                                      ids=["Trait_Cautious", "AdvTrooperM1", "1", "71", "610"]),
                  "soldier squad": lambda: xq.soldier_text("squad", log_path=path, visibility=visibility),
@@ -1185,12 +1198,12 @@ class SpoilerDiffTest(TempLogs):
                 self.assertEqual(self.outputs(orig_path, "player"), self.outputs(stripped_path, "player"))
             if self.outputs(orig_path, "all") != self.outputs(stripped_path, "all"):
                 differs_in_all.append(name)
-        # The check can fail: with visibility=all the spoilers are in the output
+        # Sanity check: under visibility="all", exports with spoilers must differ.
         self.assertEqual(differs_in_all, ["spoiler", "briefing", "scan", "scan_region", "scan_market", "scan_hq"])
 
 
 def regions(*rows):
-    """{region_id: fields} as briefing reads REGION; each row is (region_id, linked, other fields)."""
+    """Build a {region_id: fields} map, shaped as briefing reads REGION, from (region_id, linked, extra_fields) rows."""
     return {rid: {"region_id": rid, "region": f"R{rid}", "linked": linked, **more} for rid, linked, more in rows}
 
 
@@ -1200,12 +1213,12 @@ LOCKED = {"level": "locked"}
 
 
 def offer(intel):
-    """A region the map offers to contact for this much intel."""
+    """Return fields for an unlocked region offered for contact at this intel cost."""
     return {"level": "unlocked", "next": "contact", "cost_t": f"Intel:{intel}"}
 
 
 class ContactPlanTest(unittest.TestCase):
-    """The cheapest chain of contacts to a region (B_DOOM_SRC path)."""
+    """Tests for the cheapest contact chain to a region (B_DOOM_SRC path)."""
 
     CASES = [
         # name, regions, target, unit intel price per link, path [(region_id, intel, exact)]
@@ -1247,7 +1260,7 @@ class ContactPlanTest(unittest.TestCase):
                 got_unit, find = xq.contact_plan(rs)
                 self.assertEqual((got_unit, find(target)), (unit, path))
 
-    # Signal Flare (free_contact=1): every offer quotes 0 until the first contact is made
+    # Signal Flare (free_contact=1): every offer quotes 0 until the first contact is made.
     FLARE = regions(("1", "2", OUTPOST), ("2", "1,3", offer(0)), ("3", "2", LOCKED))
     FREE_CASES = [
         # name, target, free_contact, unit, path
@@ -1265,8 +1278,10 @@ class ContactPlanTest(unittest.TestCase):
 
 
 class ClockTest(TempLogs):
-    """How long ago the export and the log were written. The logs open at 11:00:00 and the export's
-    BEGIN is at [0006.00], so it was written at 11:00:06; the log file was last written at 11:10."""
+    """Tests for elapsed-time formatting of export and log timestamps.
+
+    Test logs open at 11:00:00 with BEGIN at [0006.00] (written at 11:00:06); file mtime is 11:10.
+    """
 
     WRITTEN = datetime(2026, 12, 17, 11, 10).timestamp()
 
@@ -1276,10 +1291,10 @@ class ClockTest(TempLogs):
                 (datetime(2026, 12, 17, 11, 15, 30),
                  "real_time: exported=2026-12-17 11:00:06 (15 min ago) "
                  "log_written=2026-12-17 11:10:00 (5 min ago) now=2026-12-17 11:15"),
-                (datetime(2026, 12, 17, 13, 30, 6),   # two hours or more: hours and minutes
+                (datetime(2026, 12, 17, 13, 30, 6),   # Two hours or more: show hours and minutes.
                  "real_time: exported=2026-12-17 11:00:06 (2 h 30 min ago) "
                  "log_written=2026-12-17 11:10:00 (2 h 20 min ago) now=2026-12-17 13:30"),
-                (datetime(2026, 12, 17, 11, 0),       # a clock behind the log: never negative
+                (datetime(2026, 12, 17, 11, 0),       # System clock behind the log: clamp to 0, never negative.
                  "real_time: exported=2026-12-17 11:00:06 (0 min ago) "
                  "log_written=2026-12-17 11:10:00 (0 min ago) now=2026-12-17 11:00")):
             with self.subTest(now=now), frozen_now(now):

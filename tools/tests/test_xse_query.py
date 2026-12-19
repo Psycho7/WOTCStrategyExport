@@ -618,13 +618,24 @@ class UsabilityTest(TempLogs):
         self.assertIn("SECTION|name=threats|count=1\n# picked by id: 1 of the 1 record in this section\n", one)
 
     def test_explain(self):
-        self.assertIn("M_ENEMIES: cached_fl（", xq.explain_text(["M_ENEMIES.cached_fl"]))
+        cached_fl = xq.explain_text(["M_ENEMIES.cached_fl"])
+        self.assertIn("M_ENEMIES: cached_fl（", cached_fl)
+        self.assertFalse([l for l in cached_fl.splitlines() if l.endswith("；")], cached_fl)
         self.assertTrue(xq.explain_text(["M_ENEMIES"]).startswith("| `M_ENEMIES` |"))
         self.assertTrue(xq.explain_text(["影子室数据"]).startswith("## 影子室数据"))
         nothing = xq.explain_text(["zzz"])
         self.assertIn("# nothing in FORMAT.md for 'zzz'", nothing)
         self.assertIn("visibility（剧透）", nothing)
         self.assertNotIn("变更", nothing)                  # FORMAT.md keeps no version history
+
+    def test_field_clauses_end_as_sentences(self):
+        # A clause cut at "；" ends in "。". "；" inside parentheses and ASCII ";" do not split.
+        word = re.compile(r"(?<![A-Za-z0-9_])f(?![A-Za-z0-9_])")
+        cell = " a；f 一（x；y）`p;q`；b。f 二。c；f 三 |"
+        self.assertEqual(xq._field_clauses(cell, word), ["f 一（x；y）`p;q`。", "f 二。", "f 三"])
+        # From a long list, only the matching item is kept. It also ends in "。" when cut at "；".
+        long = "、".join(f"g{i}" for i in range(80)) + "、f（说明）；h"
+        self.assertEqual(xq._field_clauses(long, word), ["f（说明）。"])
 
     def test_spec_is_documented(self):
         """Verify every spec record type has a FORMAT.md row and every section's counted types match "段和计数"."""

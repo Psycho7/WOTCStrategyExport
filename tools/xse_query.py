@@ -613,8 +613,16 @@ def _split_outside_parens(text, seps):
     return parts + [cur] if cur.strip() else parts
 
 
+def _end_sentence(clause):
+    """Return clause with a trailing "；" replaced by "。", so a clause cut from a longer sentence reads as one."""
+    return clause[:-1] + "。" if clause.endswith("；") else clause
+
+
 def _field_clauses(text, word):
-    """Return sentences in a table cell that name the field; for long lists, return only the matching item."""
+    """Return sentences in a table cell that name the field; for long lists, return only the matching item.
+
+    A sentence that ends in "；" is returned ending in "。".
+    """
     out = []
     for s in _split_outside_parens(text, "。；"):
         if not word.search(s):
@@ -627,7 +635,7 @@ def _field_clauses(text, word):
             if word.search(item):   # For "a、b（about both）", include items through the closing explanation.
                 end = next((j for j in range(i, len(items)) if "（" in items[j]), i)
                 out.append("".join(items[i:end + 1]).rstrip("、"))
-    return [c.strip(" |") for c in out]
+    return [_end_sentence(c.strip(" |")) for c in out]
 
 
 def _section_text(sections, i):

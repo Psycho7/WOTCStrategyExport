@@ -17,7 +17,7 @@
    - 有成对的 `XSE|BEGIN` / `XSE|END`；
    - 没有与 XSE 相关的 `Error:` 或 `Accessed None`。
 5. **验证**：用 `tools\xse_query.py read` 读出导出，和游戏界面截图逐项对照（见下文"验证方法"）。
-6. **更新文档**：导出变了（增删了记录或字段、或字段含义变了）就升 `XSE_Exporter.uc` 里的 `XSE_FORMAT_VERSION`，并更新 FORMAT.md；导出不变、只改 spec 里的标记（如 `uiHidden`、`spoiler`）不升，见下文"分支和提交"。改 FORMAT.md 时必须同步改 `tools/XseExportSpec.json`，这是 `tools/Test-XseExport.ps1` 检查导出用的字段规范；查询工具也用它把子记录归到主记录下（`refs`），并标注界面不显示的字段（各记录的 `uiHidden`，和 FORMAT.md 里标"界面不显示"的字段一致），默认不返回剧透（`spoiler`、`spoilerRecord`，和 FORMAT.md 里标"剧透"的一致；什么算剧透见 CLAUDE.md）。
+6. **更新文档**：导出变了（增删了记录或字段、或字段含义变了）就升 `XSE_Exporter.uc` 里的 `XSE_FORMAT_VERSION`，并更新 FORMAT.md；导出不变、只改 spec 里的标记（如 `uiHidden`、`spoiler`）不升，见下文"分支和提交"。改 FORMAT.md 时必须同步改 `tools/XseExportSpec.json`，这是 `tools/xse_format.py` 检查导出用的字段规范；查询工具也用它把子记录归到主记录下（`refs`），并标注界面不显示的字段（各记录的 `uiHidden`，和 FORMAT.md 里标"界面不显示"的字段一致），默认不返回剧透（`spoiler`、`spoilerRecord`，和 FORMAT.md 里标"剧透"的一致；什么算剧透见 CLAUDE.md）。
 
 ## 分支和提交
 
@@ -30,15 +30,14 @@
   - 类型：`feat`（新的导出内容）、`fix`（修正导出错误）、`docs`（只改文档）、`refactor`（不改输出的代码调整）、`build`（构建和启动脚本）、`chore`（其他杂项）。
   - 范围：`exporter`、`listener`、`scripts`、`docs` 等。
   - 输出格式有不兼容的变化（字段改名、删除或含义改变）时，在类型后加 `!`，如 `feat(exporter)!: ...`，并在正文写明变化。
-- 什么时候升 `XSE_FORMAT_VERSION`：工具和文档只支持一个格式版本（`XseExportSpec.json` 的 `version`），不做向后兼容。导出的版本和它不一样时，查询工具直接报错，`Test-XseExport.ps1` 报一个错误、不检查内容（见 FORMAT.md 的"格式版本"）。版本号的用处是发现游戏里装的 mod 和仓库里的工具对不上，比如改了格式却忘了重新编译。所以只有 mod 的导出变了，也就是增删了记录或字段、或字段含义变了，才升版本，同一个 PR 里一起改：spec 的 `version`、FORMAT.md、`tools/tests` 里样本的 `v=`（`check-*.txt`；单元测试从 spec 读版本）。FORMAT.md 不写版本变更记录，变化写在 PR 和提交正文里。导出不变、只改 spec 里的标记（如 `uiHidden`、`spoiler`）不升，哪怕查询结果末尾的说明行跟着变了。只把输出改成符合 FORMAT.md 的修复（比如在建设施原来错导成空房）也不升，在 PR 里写明即可。briefing 的输出变了，升 `xse_query.py` 的 `BRIEFING_VERSION`。
+- 什么时候升 `XSE_FORMAT_VERSION`：工具和文档只支持一个格式版本（`XseExportSpec.json` 的 `version`），不做向后兼容。导出的版本和它不一样时，查询工具直接报错，`xse_format.py` 报一个错误、不检查内容（见 FORMAT.md 的"格式版本"）。版本号的用处是发现游戏里装的 mod 和仓库里的工具对不上，比如改了格式却忘了重新编译。所以只有 mod 的导出变了，也就是增删了记录或字段、或字段含义变了，才升版本，同一个 PR 里一起改：spec 的 `version`、FORMAT.md、`tools/tests` 里样本的 `v=`（`check-*.txt`；单元测试从 spec 读版本）。FORMAT.md 不写版本变更记录，变化写在 PR 和提交正文里。导出不变、只改 spec 里的标记（如 `uiHidden`、`spoiler`）不升，哪怕查询结果末尾的说明行跟着变了。只把输出改成符合 FORMAT.md 的修复（比如在建设施原来错导成空房）也不升，在 PR 里写明即可。briefing 的输出变了，升 `xse_query.py` 的 `BRIEFING_VERSION`。
 
 ### CI
 
 GitHub Actions（`.github/workflows/script-tests.yml`）在 PR 和 `main` 上跑 `tools/tests` 里的测试，Windows 和 Ubuntu 各跑一遍：
 
 ```powershell
-pwsh -File tools/tests/Invoke-CheckSamples.ps1     # 格式自检脚本和 XseExportSpec.json
-python -m unittest discover -s tools/tests -p "test_*.py"   # 查询工具
+python -m unittest discover -s tools/tests -p "test_*.py"   # 查询工具，格式自检脚本和 XseExportSpec.json
 ```
 
 Python 测试只用标准库；没装 `mcp` 包时，MCP 入口的冒烟测试会跳过。CI 里装了 `mcp`，本机要连它一起跑：`uv run --with "mcp>=2,<3" python -m unittest discover -s tools/tests -p "test_*.py"`。

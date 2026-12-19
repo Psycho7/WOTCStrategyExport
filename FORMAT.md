@@ -323,7 +323,7 @@ python tools/xse_query.py read --visibility all       # 包括剧透
 This export (seq=53) is format v10, but these tools read only format v11: the mod in the game and the tools do not match. Deploy the newest mod (build.cmd), restart the game and export again.
 ```
 
-`Test-XseExport.ps1` 对这样的导出报一个错误，不检查它的内容。
+`xse_format.py` 对这样的导出报一个错误，不检查它的内容。
 
 ## 查询工具
 

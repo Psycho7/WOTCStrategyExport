@@ -36,7 +36,7 @@
 
 ## 使用
 
-需要：XCOM 2: War of the Chosen、War of the Chosen SDK、Steam、PowerShell 7（`pwsh`）。
+需要：XCOM 2: War of the Chosen、War of the Chosen SDK、Steam、Python 3.9 或更新版本。
 
 1. **编译**：运行 `build.cmd`。
    - 先按自己的安装位置修改 `build.cmd` 里的 SDK 和游戏路径。
@@ -69,7 +69,7 @@ mod 本身只读，但编译和启动脚本会改动下面这些项目外的文�
 
 ## 状态
 
-上面列出的内容都已实现，并在游戏里和界面截图逐项对照过。只有化身计时器在界面不显示，没法对照。当前输出格式为 `v=11`。还没验证过的情况见 [DEVELOPMENT.md](DEVELOPMENT.md#还没验证的情况)。
+上面列出的内容都已实现，并在游戏里和界面截图逐项对照过。化身计时器在界面不显示，没法对照。当前输出格式为 `v=11`。还没验证过的情况见 [DEVELOPMENT.md](DEVELOPMENT.md#还没验证的情况)。
 
 ## 目录
 

@@ -198,7 +198,7 @@ War of the Chosen SDK 装好后，还不能直接用命令行编译。先备份�
   - 月末报告里的天选者活动页 `UIResistanceReport_ChosenEvents`、新命令卡弹窗、教程弹窗：先出 SKIP、关掉后再出 `_focus` 的路径。
   - 晋升界面弹出确认框时的同一条路径。
   - 影子室资料库 `UIShadowChamberArchives`：应该没有输出。
-- **脚本**："文档"被 OneDrive 重定向时，各脚本用 `GetFolderPath('MyDocuments')` 取默认日志路径的情况。
+- **脚本**："文档"被 OneDrive 重定向时，`xse_query.py` 和 `xse_format.py` 用 `SHGetFolderPathW` 取默认日志路径的情况。
 - **装备和特质**（v8）：
   - 刚换过护甲、还没打开过军械库的士兵：`util_slots` 是否已更新。Highlander 的装备界面每次打开前都会重算格数，而导出读的是存着的值。
   - 死神学了战术装具 `TacticalRigging` 后，是否显示 1 格。

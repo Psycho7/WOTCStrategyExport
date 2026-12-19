@@ -100,7 +100,7 @@ War of the Chosen SDK 装好后，还不能直接用命令行编译。先备份�
 | 没用到的局部变量会报警告 | 删掉 |
 | 没有 `Trim()`；字符串里 `"\\"` 是一个反斜杠，`"\n"` 不是换行 | 写代码前查 `Core\Classes\Object.uc` 和 `Globals.uci`。日志用 `` `log(msg,,'Tag') ``，枚举转名字用 `GetEnum(Enum'X', v)` |
 | `SetTimer` 挂在 `WorldInfo` 上被拒，报错 `SetTimer() called on bStatic Actor` | WorldInfo 是静态 Actor。计时器挂到 `` `HQPRES `` 或正常的 UIScreen 上。注意 HQPRES 不是一直存在的：每次换地图后它都是新对象，例如读档、在战术层和战略层之间切换，不要保存它的引用 |
-| 需要跨读档、跨换地图保留的状态，例如导出序号、load 计数和去重记录 | 源码里看不出 listener 和其他对象的实例变量能不能跨读档保留。做法是把状态放在 DLCInfo 类的类默认值上，只在它自己的 static 函数里用 `default.X = ...` 修改。`Engine\Classes\GameInfo.uc` 的注释说，运行时给 `default.X` 赋值只能用于 config 变量，非 config 变量会编译报错。因此声明成 `var config`，但绝不调用 `SaveConfig` / `StaticSaveConfig`，也不加 ini 条目。只存 int、string 和它们的数组，不存 Actor、界面或游戏状态的引用。这种写法还没编译验证，见"还没验证的情况" |
+| 需要跨读档、跨换地图保留的状态，例如导出序号、load 计数和去重记录 | 源码里看不出 listener 和其他对象的实例变量能不能跨读档保留。做法是把状态放在 DLCInfo 类的类默认值上，只在它自己的 static 函数里用 `default.X = ...` 修改。`Engine\Classes\GameInfo.uc` 的注释说，运行时给 `default.X` 赋值只能用于 config 变量，非 config 变量会编译报错。因此声明成 `var config`，但绝不调用 `SaveConfig` / `StaticSaveConfig`，也不加 ini 条目。只存 int、string 和它们的数组，不存 Actor、界面或游戏状态的引用。这种写法已编译通过，v7 起在游戏里验证过：读档和换地图后 seq、load 接着增加；退出游戏后，用户目录的 XComGame.ini 里没有这个类的节 |
 | Launch.log 里中文变成乱码 | Launch.log 只能写 ASCII。所有显示名都转成 `\uXXXX`，由 `xse_query.py` 解码。不要改回直接输出中文 |
 | 散兵和圣殿骑士的左手武器显示名是 `Error! WristBladeLeft_MG has no FriendlyName!` | 外观用的副手物品没有本地化名。`CleanItemName()` 会把这种名字置空，只保留模板名 |
 | 正在建造的房间导成了 `state=empty` | 设施建好前没有挂到房间上，`Room.GetFacility()` 为空。它是房间建造项目 `XComGameState_HeadquartersProjectBuildFacility` 的 `ProjectFocus`。照原版 `UIFacilityGrid_FacilityOverlay.GetFacility` 从项目里取 |

@@ -327,7 +327,7 @@
     { "from": "BEGIN.selected_mission", "to": ["MISSION.id"] },
     { "from": "S_BOND.id", "to": ["SOLDIER.id"] },
     { "from": "S_BOND_AVAIL.id", "to": ["SOLDIER.id"] },
-    { "from": "S_COHESION.id", "to": ["SOLDIER.id"] },
+    { "from": "S_COHESION.id", "to": ["SOLDIER.id"], "parent": true },
     { "from": "S_COHESION.mate_id", "to": ["SOLDIER.id"] },
     { "from": "S_ABIL.id", "to": ["SOLDIER.id"] },
     { "from": "S_TRAIT.id", "to": ["SOLDIER.id"] },

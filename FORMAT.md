@@ -82,7 +82,7 @@ build.cmd debug
 | 隐秘行动 | 每次打开都提交一次叙事事件，其中有随机数。打开时弹了教程的，等教程关掉、界面第一次重新获得焦点时才提交 |
 | 晋升（三种） | 打开之前，游戏先给能晋升的士兵完成晋升（随机分配兵种、技能等）并提交 |
 
-一般情况下，这些提交都在本 mod 收到 open 或 focus 之前完成，导出又在那之后至少 0.75 秒，所以导出看到的是提交之后的状态。抵抗命令和隐秘行动是例外：它们在界面自己的 OnInit 里提交，而 OnInit 要等界面加载完才发出。在月初报告这类流程里，地球仪先重新获得焦点，游戏才推入这两个界面；如果界面加载超过 0.75 秒，可能先导出一次 `_focus`（在提交之前），再导出一次 `_open`（在提交之后）。因为 history 序号变了，这种导出不会被去重跳过，归档时再按内容去重。
+一般情况下，这些提交都在本 mod 收到 open 或 focus 之前完成，导出又在那之后至少 0.75 秒，所以导出看到的是提交之后的状态。抵抗命令和隐秘行动是例外：它们在界面自己的 OnInit 里提交，而 OnInit 要等界面加载完才发出。在月初报告这类流程里，地球仪先重新获得焦点，游戏才推入这两个界面；如果界面加载超过 0.75 秒，可能先导出一次 `_focus`（在提交之前），再导出一次 `_open`（在提交之后）。因为 history 序号变了，这种导出不会被去重跳过，日志里会有两份导出，查询工具读后一份。
 
 进入战术地图时（战术界面 `UITacticalHUD` 初始化）只输出一行 `PHASE`，不做完整导出，见下文"战役和时间线"。
 
@@ -362,11 +362,11 @@ after_export: none
 ### get 和 soldier 的输出
 
 - 第一行是 `# export v=… seq=… load=… date=… screen=… trigger=… selected_mission=…`，说明这份切片出自哪一份导出，没有的字段不写。读备份日志时，前面还有上一节的 `#` 说明行。`get missions` 在有 `selected_mission` 时，`SECTION` 行后另有一行 `# selected_mission=…`。
-- 每段先输出它的 `SECTION` 行，再输出记录。记录保持导出里的顺序，子记录紧跟在所属的主记录后面。哪些是子记录，由 `XseExportSpec.json` 的 `refs` 推出：不计入 count、而且指向本段一种计入 count 的记录（如 `S_ITEM.id` → `SOLDIER.id`，`R_STAFF.room_id` → `ROOM.room_id`）。找不到所属主记录的子记录留在原处。
+- 每段先输出它的 `SECTION` 行，再输出记录。记录保持导出里的顺序，子记录紧跟在所属的主记录后面。哪些是子记录，由 `XseExportSpec.json` 的 `refs` 推出：不计入 count、而且指向本段一种计入 count 的记录（如 `S_ITEM.id` → `SOLDIER.id`，`R_STAFF.room_id` → `ROOM.room_id`）。一种子记录有两条这样的引用时，挂在标了 `"parent": true` 的那条指向的记录下。例如 `S_COHESION` 挂在 `id` 的士兵下，不挂在 `mate_id` 的士兵下。找不到所属主记录的子记录留在原处。
 - `soldier` 还返回挂在别的士兵下、但另一方是这个士兵的 `S_COHESION`（`mate_id` 是他），放在他的记录最后；`soldier squad` 里两人都在时只返回一次。
 - 士兵的技能合成一行 `S_ABILS|id=<士兵>|abil=<显示名,…>|abil_t=<模板名,…>`，两个列表顺序一致，放在这个士兵的 `SOLDIER` 之后。显示名里的英文逗号写成 `\u002C`。这一行是查询工具生成的，导出里没有；`explain S_ABILS` 返回 `S_ABIL` 的说明。
 - 字段值已解码，只有三种字符保留转义，以免一条记录被拆开：`\` 写成 `\\`，`|` 写成 `\u007C`，换行和其他控制字符写成 `\n` 或 `\uXXXX`。`read` 命令不受影响，仍全部解码。
-- `get --id`（MCP 工具 `ids`）：按主记录和它的子记录成组匹配，匹配的组整组返回，不省略任何东西。主记录的 id 字段（`id`、`*_id`）或模板名（`*_t`）是这个值，或者某条子记录的模板名（`*_t`）是这个值，这一组就匹配；例如 `Chosen_Warlock` 只出现在 `MISSION` 下的 `M_CHOSEN` 里，按它能查到这个任务。子记录的 id 字段不参与匹配：它们是所属主记录的 id 或指向别的记录（如 `S_BOND.mate_id`），参与的话，按士兵 1 查会把和 1 结成羁绊的士兵也查出来。`SECTION` 行照常输出，`count` 仍是全段的；紧接着有一行 `# picked by id: 1 of the 10 records in this section`，两个数是筛选后和筛选前的组数。用 `all` 时，没有匹配记录的段不输出；都没找到时有一行说明。写成 `段名:id`（如 `build_items:SniperRifle_MG_Schematic`）时只在这一段里筛选；不加段名的 id 对所有段生效。没有任何 id 作用于的段整段返回，所以 `get resources build_items --id build_items:X` 返回全部 resources 和筛选后的 build_items。
+- `get --id`（MCP 工具 `ids`）：按主记录和它的子记录成组匹配，匹配的组整组返回，不省略任何东西。主记录的 id 字段（`id`、`*_id`）或模板名（`*_t`）是这个值，或者某条子记录的模板名（`*_t`）是这个值，这一组就匹配；例如 `Chosen_Warlock` 只出现在 `MISSION` 下的 `M_CHOSEN` 里，按它能查到这个任务。子记录的 id 字段不参与匹配：它们是所属主记录的 id 或指向别的记录（如 `S_BOND.mate_id`），参与的话，按士兵 1 查会把和 1 结成羁绊的士兵也查出来。`SECTION` 行照常输出，`count` 仍是全段的；紧接着有一行 `# picked by id: 1 of the 10 records in this section`，两个数是筛选后和筛选前的组数。匹配和计数都只看当前 visibility 下输出的组和字段。`player` 时剧透字段和剧透记录不参与匹配，例如按 `Trait_Cautious` 查不到只在 `S_TRAIT_PENDING` 里有它的士兵，输出和查一个不存在的 id 一样。`spoiler` 时只有剧透子记录的主记录仍能按 id 查到，因为子记录输出了这个 id。id 只在 `spoiler` 不输出的字段里时不返回记录：匹配到的组都没有剧透，输出 `# no spoilers in section '段名'`；否则输出 `# section '段名': the id is only in fields the spoiler view leaves out`。段名用 `all` 时，没有匹配记录的段不输出；都没找到时有一行说明。写成 `段名:id`（如 `build_items:SniperRifle_MG_Schematic`）时只在这一段里筛选；不加段名的 id 对所有段生效。没有任何 id 作用于的段整段返回，所以 `get resources build_items --id build_items:X` 返回全部 resources 和筛选后的 build_items。
 - `get` 默认省略（`soldier` 全部返回）：`summary`、`desc` 字段，`infinite=1` 的 `INV`，`R_DONE`。省略了东西时，末尾有一行 `# omitted: summary×20, R_DONE×35 (--full to include)`。命令行用 `--full` 取回，MCP 工具用 `full=true`。
 - 返回的记录里出现了界面不显示的字段时，末尾有一行 `# not shown in the game UI …`，列出这些字段（`记录.字段`）。哪些字段算界面不显示，由 `XseExportSpec.json` 里各记录的 `uiHidden` 决定，和本文标"界面不显示"的字段一致；只表示可能和界面不同，具体差别看本文。剧透不列在这一行，见下面的 visibility。
 - 结果为空时有说明，不返回空文本：段名写错时列出全部段名；导出里没有这一段时说明；段里没有记录时说明（`SECTION` 行的 `status` 照常输出）；`soldier` 找不到人时说明。
@@ -405,7 +405,7 @@ after_export: none
 
 - 只给事实和按游戏规则算出的值，不给建议、不排优先级、不设阈值、不截断：名单全列，"急不急""值不值"由读取方判断。按规则从导出推算、导出里没有原值的，标 `est=1`，依据见下面各记录。
 - 参数：`top`（默认 20）同"主力名单"，决定哪些人算主力（只用于 `B_PCS` 的空芯片槽）；`visibility` 只有 `player`（默认）和 `all`。`player` 时先按 visibility 去掉剧透字段和剧透记录，再在剩下的记录上计算，所以结果里连间接的剧透也没有；`all` 时在完整数据上计算，用到剧透的行加 `spoiler=1`，末尾照样列出剧透字段。用到界面不显示的字段时，末尾也有说明行。
-- 第一行是 `# briefing v=2 | export seq=… v=… date=… screen=… | exported … (N min ago) | after: … | top=… visibility=…`：导出是哪一份、写了多久、之后日志里最后一条是 `PHASE`（已进战术层）还是 `SKIP`。导出已过时或写到一半时，下面另有 `#` 行。
+- 第一行是 `# briefing v=3 | export seq=… v=… date=… screen=… | exported … (N min ago) | after: … | top=… visibility=…`：导出是哪一份、写了多久、之后日志里最后一条是 `PHASE`（已进战术层）还是 `SKIP`。导出已过时或写到一半时，下面另有 `#` 行。
 - 导出里没有的数据，不猜，末尾各输出一行 `B_MISSING`。被俘士兵（`SOLDIER` 的 `captured=1`）不计入任何士兵统计。
 - 字段值里的列表用英文逗号分隔；列表项内部的子字段用冒号分隔（如 `70208:blocked`）。
 
@@ -420,7 +420,7 @@ after_export: none
 | `B_SCAN` | 地球仪扫描栏的每个地点一行（`SCAN_SITE`，顺序同导出）：site_id、kind、name、continent，各类的字段（传闻：poi_t、reward、reward_t，`visibility=all` 时另有 reward_amount（剧透）；补给空投点：supplies、next_supplies、scans_done、scans_total；黑市：`open=1`；派系总部：faction_id、faction_t、mode、mode_t，没遇到的派系只有 faction_id、`known=0`；mod 加的扫描点：class），scan_h、scan_days、pct，都是 `SCAN_SITE` 的原值，含义见那里；另有 `here=1`（复仇者号停在这里，由 `AVENGER` 的 at_id 得出）。扫描完成和传闻消失的时间在 `B_CLOCK` |
 | `B_BM` | 黑市一行（`BLACK_MARKET`）：site_id、state（`hidden` / `needs_scan` / `open` / `closed`）、`new_goods=1`、buy_discount_pct、sell_bonus_pct。都是原值；位置和扫描进度在 kind=black_market 的 `B_SCAN` 行。货物和价格不在概览里（`get black_market` 查）；黑市最早出现的时间在 `B_CLOCK`（剧透） |
 | `B_DOOM` | 化身计划：doom（当前/上限）、lose_timer、meter_hidden、accelerating（`AVATAR.accelerating`）、fortress（要塞的进度格数）、facilities（各外星设施合计）、new_facility_weeks、retaliation_weeks、remove_doom_actions（"延缓化身进度"隐秘行动：action_id:status）、`sabotage_card=1`（命令槽里有"破坏行动"卡） |
-| `B_DOOM_SRC` | 每个化身进度来源一行：mission_id、source_t、region、doom、can_launch、locked。任务锁着、所在地区还没联络时，另有按规则推算的最便宜联络路径（`est=1`）：path（依次要联络的地区和情报费用）、intel（合计）、contacts_needed（要几点联络容量）、contacts_free。规则（原版 `XComGameState_WorldRegion` 的 `GetContactCostAmount`、`GetLinkCountToOutpost`、`Lock`）：联络费用 = 每个连接的单价 × 该地区到最近中继站（起始地区算）的连接数，没有路径时按 5 个连接算；只能联络和已联络地区相邻的地区。地图提供了费用的地区用原值；其他地区的单价取"地图上的联络费用 ÷ 到中继站的连接数"（多个地区时取最常见的值），所以难度、天选者地盘加价等算不进去的部分会有偏差。正在扫描联络的地区按已联络算。推不出时 `path=unknown` |
+| `B_DOOM_SRC` | 每个化身进度来源一行：mission_id、source_t、region、doom、can_launch、locked。任务锁着、所在地区还没联络时，另有按规则推算的最便宜联络路径（`est=1`）：path（依次要联络的地区和情报费用）、intel（合计）、contacts_needed（要几点联络容量）、contacts_free。规则（原版 `XComGameState_WorldRegion` 的 `GetContactCostAmount`、`GetLinkCountToOutpost`、`Lock`）：联络费用 = 每个连接的单价 × 该地区到最近中继站（起始地区算）的连接数，没有路径时按 5 个连接算；只能联络和已联络地区相邻的地区。地图提供了费用的地区用原值；其他地区的单价取"地图上的联络费用 ÷ 到中继站的连接数"（多个地区时取最常见的值），所以难度、天选者地盘加价等算不进去的部分会有偏差。正在扫描联络的地区按已联络算，不算一步。不要情报的新联络仍算一步，也占一点联络容量。信号弹生效时（`RES_NETWORK` 有 `free_contact=1`）地图上的联络费用都是 0，但只有第一次联络免费：这个 0 只算路径的第一步，不用来推单价。费用推不出的地区不经过，按其余地区找路径。这样也到不了时 `path=unknown` |
 | `B_CHOSEN` | 每个天选者一行。没遇到的只有 chosen_id、`known=0`。已知的：chosen、class、chosen_t、defeated、knowledge（情报条，含本月增长）、level（当前情报条所在的等级：0-24 开始、25-49 破坏者、50-74 哨兵、75-99 收藏家、100 突袭者，依据 `MaxScoreAtKnowledgeLevel`）、next_level（下一级名和门槛）、to_next（还差几点）、month_end（月末已见面的天选者保底 +4 之后的值和等级，跨级时括号里写新等级的效果；`est=1`；没有计入"每月最多升一级"的上限，导出里没有月初等级，也没计入本月行动"报复行动"触发时的 +15）、action、action_t（`CHOSEN.action_t`）、counter（`可挡`：报复行动、破坏行动、复仇者号突袭这类定时行动，宿敌派系的"反击天选者活动"在行动触发前开始即可取消；`挡不了`：训练、黑暗事件；依据原版 `X2StrategyElement_DefaultCovertActions.OnCancelChosenActivityStarted`：只取消用计时器、还没触发的行动（`bActionUsesTimer`）；哪些行动用计时器由配置决定，由读取方自己查）、counter_actions（宿敌派系的"反击天选者活动"：action_id:status；行动可挡却没有时为 `none`）、hunt_stage、hunt_actions（宿敌派系的狩猎隐秘行动：action_id:第几步:status:军衔要求:小时）、stronghold（这个天选者的要塞任务：id、can_launch、locked）、captured（被俘人数）、captured_ids（被俘士兵的 id，`SOLDIER.captor_id`）。另有一行 `kind=rescue`：rescue_actions（营救士兵的隐秘行动）、captured_ids（id:captor_t） |
 | `B_DARK` | 准备中和进行中的黑暗事件，一个一行：de_id、list、de、de_t、`secret=1` 和 reveal_cost（秘密事件只有秘密标题和揭示费用）、`chosen=1` |
 | `B_ORDERS` | 命令卡槽有空，或手牌里有卡时：empty_slots、hand（手牌的卡名） |

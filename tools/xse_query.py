@@ -37,9 +37,14 @@ def decode(s: str) -> str:
     return s.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
 
 
+def _pv(v):
+    """A decoded value as get prints it: \\, |, newline and control characters escaped again."""
+    return _UNSAFE.sub(lambda m: {"\\": "\\\\", "\n": "\\n"}.get(m[0], "\\u%04X" % ord(m[0])), v)
+
+
 def query_value(raw: str) -> str:
     """A field value as get / soldier print it: decoded, except \\, |, newline and control characters."""
-    return _UNSAFE.sub(lambda m: {"\\": "\\\\", "\n": "\\n"}.get(m[0], "\\u%04X" % ord(m[0])), decode(raw))
+    return _pv(decode(raw))
 
 
 def resolve_log_path(log_path: str | None) -> Path:
@@ -204,15 +209,16 @@ def parse_export(block) -> Export:
 
 
 def _sub_rules(spec):
-    """Sub-record type -> (its field, parent type, parent field), from the first such ref."""
+    """Sub-record type -> (its field, parent type, parent field). A type with two such refs names
+    its parent with "parent": true (S_COHESION.id, not mate_id)."""
     counted = {t for types in spec["sections"].values() for t in types}
     rules = {}
     for ref in spec["refs"]:
         src, src_f = ref["from"].split(".", 1)
         if not ref.get("list") and len(ref["to"]) == 1 and src not in counted:
             dst, dst_f = ref["to"][0].split(".", 1)
-            if dst in counted:
-                rules.setdefault(src, (src_f, dst, dst_f))
+            if dst in counted and (ref.get("parent") or src not in rules):
+                rules[src] = (src_f, dst, dst_f)
     return rules
 
 
@@ -340,14 +346,18 @@ _AFTER_HINTS = {
 }
 
 
+def _ago(t, now):
+    """How long before now t was: "14 min ago", from two hours on "2 h 5 min ago"; never negative."""
+    mins = max(0, int((now - t).total_seconds() // 60))
+    return f"{mins} min ago" if mins < 120 else f"{mins // 60} h {mins % 60} min ago"
+
+
 def _real_time_line(log):
     """When the export was written and the log last written, in local time, and how long ago."""
     now = datetime.now()
 
     def at(t):
-        mins = max(0, int((now - t).total_seconds() // 60))
-        ago = f"{mins} min" if mins < 120 else f"{mins // 60} h {mins % 60} min"
-        return f"{t:%Y-%m-%d %H:%M:%S} ({ago} ago)"
+        return f"{t:%Y-%m-%d %H:%M:%S} ({_ago(t, now)})"
     parts = []
     if log.opened and log.begin_secs and log.begin_secs[-1] is not None:
         parts.append("exported=" + at(log.opened + timedelta(seconds=log.begin_secs[-1])))
@@ -408,15 +418,27 @@ def merge_abilities(main, kids):
     return [Record("S_ABILS", [("id", main.get("id")), ("abil", None), ("abil_t", None)], line)] + rest
 
 
-def _matches(group, ids):
-    """The main record has one of ids as an id field (id, *_id) or template name (*_t), or a
-    sub-record has one as a template name. A sub-record's id fields name its parent or another
-    record (S_BOND.mate_id), so they do not count."""
+def _shown(spec, group, visibility):
+    """Whether visibility shows any record of the group (main record or sub-record)."""
     main, kids = group
+    return any(visible_drop(spec, r, visibility) is not None for r in [main] + kids)
+
+
+def _matches(group, ids, spec, visibility):
+    """The main record has one of ids as an id field (id, *_id) or template name (*_t), or a
+    sub-record has one as a template name or as the field that names its parent (the main
+    record's id). A sub-record's other id fields name another record (S_BOND.mate_id), so they do
+    not count. Only fields that visibility prints match: what it hides cannot be found by id
+    either. So with spoiler, a soldier whose only spoilers are sub-records matches by the id that
+    those sub-records print."""
+    main, kids = group
+    parent_field = {t: rule[0] for t, rule in _sub_rules(spec).items()}   # S_TRAIT -> id
     def has(r, is_key):
-        return any(v is not None and is_key(k) and decode(v) in ids for k, v in r.fields)
+        drop = visible_drop(spec, r, visibility)
+        return drop is not None and any(v is not None and k not in drop and is_key(k) and decode(v) in ids
+                                        for k, v in r.fields)
     return (has(main, lambda k: k == "id" or k.endswith(("_id", "_t")))
-            or any(has(r, lambda k: k.endswith("_t")) for r in kids))
+            or any(has(r, lambda k: k.endswith("_t") or k == parent_field.get(r.type)) for r in kids))
 
 
 def _parse_ids(ids, sections):
@@ -451,10 +473,24 @@ def get_text(sections, full=False, log_path=None, full_hint="--full", visibility
             out.append(f"# section '{name}' is not in this export")
             continue
         header, recs = ex.sections[name]
-        groups = group_section(recs, ex.spec)
+        every_group = group_section(recs, ex.spec)
+        groups = [g for g in every_group if _shown(ex.spec, g, visibility)]
         total = len(groups)
+        selected = ([f"# selected_mission={ex.begin.value('selected_mission')}: the mission the player is "
+                     "looking at (BEGIN, FORMAT.md selected_mission)"]
+                    if name == "missions" and ex.begin.get("selected_mission") is not None else [])
         if ids:
-            groups = [g for g in groups if _matches(g, ids)]
+            groups = [g for g in groups if _matches(g, ids, ex.spec, visibility)]
+            # spoiler: the id is there, only not in a field this view prints. Player never hints at this.
+            elsewhere = visibility == "spoiler" and not groups and [
+                g for g in every_group if _matches(g, ids, ex.spec, "all")]
+            if elsewhere:
+                found = True
+                out += [header.render()] + selected + [
+                        f"# section '{name}': the id is only in fields the spoiler view leaves out "
+                        "(visibility all shows them)" if any(_shown(ex.spec, g, visibility) for g in elsewhere)
+                        else f"# no spoilers in section '{name}'"]
+                continue
             if not groups:   # a section named only through "all" is left out silently
                 no_match += [name] if name in sections else []
                 continue
@@ -463,9 +499,7 @@ def get_text(sections, full=False, log_path=None, full_hint="--full", visibility
         if ids:   # count= on the SECTION line is still the whole section's
             out.append(f"# picked by id: {len(groups)} of the {total} record{'s' if total != 1 else ''} "
                        "in this section")
-        if name == "missions" and ex.begin.get("selected_mission") is not None:
-            out.append(f"# selected_mission={ex.begin.value('selected_mission')}: the mission the player is "
-                       "looking at (BEGIN, FORMAT.md selected_mission)")
+        out += selected
         n = 0
         for main, kids in groups:
             if not full and (main.type == "R_DONE" or main.type == "INV" and main.get("infinite") == "1"):
@@ -709,10 +743,11 @@ def soldier_groups(ex):
     return [g for g in group_section(ex.sections["soldiers"][1], ex.spec) if g[0].type == "SOLDIER"]
 
 
-def roster_order(groups):
+def roster_order(groups, vis):
     """Soldiers in the barracks (captured soldiers left out) by rank (highest first), then id: the
-    order of the roster, whose first N are the main force. FORMAT.md, 主力名单."""
-    here = [g for g in groups if g[0].get("captured") != "1"]
+    order of the roster, whose first N are the main force. FORMAT.md, 主力名单. Leaving the captured
+    out agrees with the barracks screen, so it does not mark SOLDIER.captured."""
+    here = [g for g in groups if vis.fields(g[0]).get("captured") != "1"]
     return sorted(here, key=lambda g: (-_int(g[0].value("rank_n")), _int(g[0].value("id"))))
 
 
@@ -721,15 +756,10 @@ def _field(out_fields, key, value):
         out_fields.append(f"{key}={value}")
 
 
-def _pv(v):
-    """A value as get prints it, for a value that is already decoded."""
-    return _UNSAFE.sub(lambda m: {"\\": "\\\\", "\n": "\\n"}.get(m[0], "\\u%04X" % ord(m[0])), v)
-
-
 def roster_lines(ex, vis, top):
     """ROSTER_MAIN for the first top soldiers in roster order, ROSTER_REST for the others."""
     lines = []
-    for n, (main, kids) in enumerate(roster_order(soldier_groups(ex))):
+    for n, (main, kids) in enumerate(roster_order(soldier_groups(ex), vis)):
         s = vis.fields(main)
         if s is None:
             continue
@@ -786,13 +816,18 @@ def roster_text(top=20, log_path=None, visibility="player") -> str:
     if "soldiers" not in ex.sections:
         return "\n".join(out + ["# section 'soldiers' is not in this export"]) + "\n"
     top = max(0, int(top))
-    here = roster_order(groups)
-    captured = [g[0].value("id") for g in groups if g[0].get("captured") == "1"]
+    vis = Visible(ex, visibility)
+    here = roster_order(groups, vis)
+    captured = []
+    for main, _ in groups:
+        s = vis.fields(main)
+        if s.get("captured") == "1":
+            s.use("captured")   # the ids are in the output
+            captured.append(s.use("id"))
     out.append(f"# roster: {len(here)} soldiers by rank (highest first), then id; the first "
                f"{min(top, len(here))} are ROSTER_MAIN (top={top}), the rest ROSTER_REST")
     if captured:
         out.append(f"# captured soldiers are not in the roster: {', '.join(captured)} (soldier <id> shows one)")
-    vis = Visible(ex, visibility)
     out += roster_lines(ex, vis, top)
     return "\n".join(out + _footer(vis.marks)) + "\n"
 
@@ -802,7 +837,7 @@ def roster_text(top=20, log_path=None, visibility="player") -> str:
 # the game's rules (marked est=1). No advice, priorities or thresholds.
 # ---------------------------------------------------------------------------------------------
 
-BRIEFING_VERSION = 2
+BRIEFING_VERSION = 3
 
 # What an empty staff slot does when filled (FORMAT.md, 战略概览): the slot templates' FillFn in
 # X2StrategyElement_DefaultStaffSlots, _XpackStaffSlots, _DLC_Day90StaffSlots; the amounts are config
@@ -862,19 +897,86 @@ class _BLine:
         return "|".join(self.parts)
 
 
+def contact_plan(regions, free_contact=False):
+    """(unit, path): the unit intel price per link (est; None when no offered contact shows it), and
+    path(region_id), the cheapest chain of contacts to that region. regions: {region_id: REGION
+    fields}. XComGameState_WorldRegion.GetContactCostAmount.
+
+    free_contact (Signal Flare): every offer quotes 0 and the first contact clears the flag, so a
+    quote prices only a path's first step and says nothing about the unit price."""
+    links = {rid: [x for x in r.get("linked", "").split(",") if x in regions] for rid, r in regions.items()}
+    outposts = [rid for rid, r in regions.items() if r.get("level") == "outpost" or r.get("res_hq") == "1"]
+    dist = {rid: 0 for rid in outposts}
+    queue = list(outposts)
+    while queue:
+        cur = queue.pop(0)
+        for n in links[cur]:
+            if n not in dist:
+                dist[n] = dist[cur] + 1
+                queue.append(n)
+    units = []
+    for rid, r in regions.items():
+        if not free_contact and r.get("next") == "contact" and dist.get(rid):
+            m = re.search(r"Intel:(\d+)", r.get("cost_t", ""))
+            if m:
+                units.append(int(m[1]) / dist[rid])
+    unit = Counter(units).most_common(1)[0][0] if units else None
+
+    def contacted(rid):
+        """Contacted already, or being scanned for contact: not a step of the path."""
+        r = regions[rid]
+        return r.get("level") in ("contact", "outpost") or r.get("scan") == "contact"
+
+    def cost(rid, first):
+        """(intel, exact) of contacting rid; first: no contact is made on the path before it."""
+        r = regions[rid]
+        if contacted(rid):
+            return 0, True
+        quoted = r.get("next") == "contact" and (first or not free_contact)
+        m = re.search(r"Intel:(\d+)", r.get("cost_t", "")) if quoted else None
+        if m:
+            return int(m[1]), True
+        if unit is None:
+            return None, False
+        return round(unit * dist.get(rid, 5)), False   # no route to an outpost: LinkCostMax = 5
+
+    def path(target):
+        """[(region_id, intel, exact)] of the regions still to contact, cheapest total; None when
+        no route of regions with a known cost reaches target."""
+        start = [rid for rid, r in regions.items() if r.get("level") in ("contact", "outpost")]
+        if not start or target not in regions:
+            return None
+        best = {rid: (0, []) for rid in start}
+        frontier = list(start)
+        while frontier:   # small graph: relax until nothing improves
+            frontier.sort(key=lambda x: best[x][0])
+            cur = frontier.pop(0)
+            for n in links[cur]:
+                c, exact = cost(n, not best[cur][1])
+                if c is None:   # no route through a region whose cost is unknown
+                    continue
+                total = best[cur][0] + c
+                if n not in best or total < best[n][0]:
+                    best[n] = (total, best[cur][1] + ([] if contacted(n) else [(n, c, exact)]))
+                    frontier.append(n)
+        return best.get(target, (None, None))[1]
+    return unit, path
+
+
 class _Briefing:
     def __init__(self, log, ex, visibility, top):
         self.log, self.ex, self.top = log, ex, top
         self.vis = Visible(ex, visibility)
         self.all = visibility == "all"
         self.out, self.missing = [], []
-        self.groups = {name: group_section(recs, ex.spec) for name, (_, recs) in ex.sections.items()}
+        self.mission_groups = group_section(ex.sections["missions"][1], ex.spec) if "missions" in ex.sections else []
         self.by_type = {}
         for _, recs in ex.sections.values():
             for r in recs:
                 f = self.vis.fields(r)
                 if f is not None:
                     self.by_type.setdefault(r.type, []).append(f)
+        self.soldiers = self._barracks()
 
     # --- reading -------------------------------------------------------------------------------
     def recs(self, rtype):
@@ -892,10 +994,10 @@ class _Briefing:
         """A fact the export does not have: said once, at the end."""
         self.missing.append(self.line("B_MISSING").add("item", item).add("what", what).add("need", "导出里没有").text())
 
-    def soldiers(self):
+    def _barracks(self):
         """(fields, sub-record fields by type) of the soldiers in the barracks, in roster order."""
         out = []
-        for main, kids in roster_order(soldier_groups(self.ex)):
+        for main, kids in roster_order(soldier_groups(self.ex), self.vis):
             s = self.vis.fields(main)
             if s is None:
                 continue
@@ -908,7 +1010,11 @@ class _Briefing:
         return out
 
     def captured(self):
-        return [f for f in self.recs("SOLDIER") if f.get("captured") == "1"]
+        """The captured soldiers. Their ids are in B_CHOSEN, so SOLDIER.captured is marked."""
+        out = [f for f in self.recs("SOLDIER") if f.get("captured") == "1"]
+        for f in out:
+            f.use("captured")
+        return out
 
     # --- header --------------------------------------------------------------------------------
     def header(self):
@@ -919,9 +1025,7 @@ class _Briefing:
             parts[0] += f" selected_mission={ex.begin.value('selected_mission')}"
         if log.opened and log.begin_secs and log.begin_secs[-1] is not None:
             t = log.opened + timedelta(seconds=log.begin_secs[-1])
-            mins = max(0, int((datetime.now() - t).total_seconds() // 60))
-            parts.append(f"exported {t:%Y-%m-%d %H:%M} ({mins} min ago)" if mins < 120
-                         else f"exported {t:%Y-%m-%d %H:%M} ({mins // 60} h {mins % 60} min ago)")
+            parts.append(f"exported {t:%Y-%m-%d %H:%M} ({_ago(t, datetime.now())})")
         if log.after:
             last = parse_record(log.after[-1])
             parts.append("after: " + (f"PHASE (tactical) seq={last.value('seq')}" if last.type == "PHASE"
@@ -960,7 +1064,7 @@ class _Briefing:
             return _int(net.use("month_end_h")), False
         for e in self.recs("EVENT"):
             if "空投补给" in e.get("text", "") and _int(e.get("hours"), -1) >= 0:
-                return _int(e.get("hours")), True
+                return _int(e.use("hours")), True
         return None, False
 
     def clock(self):
@@ -1104,7 +1208,7 @@ class _Briefing:
     def missions(self):
         doom = {d.get("mission_id"): d.get("doom") for d in self.recs("DOOM_SOURCE")}
         sel = self.ex.begin.value("selected_mission")
-        for main, kids in self.groups.get("missions", []):
+        for main, kids in self.mission_groups:
             m = self.vis.fields(main)
             if m is None or main.type != "MISSION":
                 continue
@@ -1132,7 +1236,7 @@ class _Briefing:
                 self.out.append(self.line("B_SCHEM").add("item", bld.use("item")).add("item_t", bld.use("item_t"))
                                 .add("cost", bld.use("cost", None)).add("afford", bld.use("afford", None))
                                 .add("can_build", bld.use("can_build", None)).add("req", bld.use("req", None)).text())
-        soldiers = self.soldiers()
+        soldiers = self.soldiers
         for slot, name in (("eInvSlot_PrimaryWeapon", "primary"), ("eInvSlot_SecondaryWeapon", "secondary"),
                            ("eInvSlot_Armor", "armor")):
             who = {}
@@ -1152,7 +1256,7 @@ class _Briefing:
         if header.value("status") == "no_facility":
             self.out.append(self.line("B_GTS").add("status", "no_facility").text())
             return
-        classes = Counter(s.get("class_t") for s, _ in self.soldiers())
+        classes = Counter(s.get("class_t") for s, _ in self.soldiers)
         for u in self.recs("GTS_UNLOCK"):
             if u.get("purchased") == "1":
                 continue
@@ -1164,7 +1268,7 @@ class _Briefing:
             self.out.append(b.text())
 
     def soldiers_topics(self):
-        soldiers = self.soldiers()
+        soldiers = self.soldiers
         cats = Counter()
         unavail = []
         for s, sub in soldiers:
@@ -1286,59 +1390,6 @@ class _Briefing:
     def regions(self):
         return {r.get("region_id"): r for r in self.recs("REGION")}
 
-    def contact_plan(self, regions):
-        """dist_to_outpost per region, unit intel price per link (est), and a function that finds
-        the cheapest chain of contacts to a region. XComGameState_WorldRegion.GetContactCostAmount."""
-        links = {rid: [x for x in r.get("linked", "").split(",") if x in regions] for rid, r in regions.items()}
-        outposts = [rid for rid, r in regions.items() if r.get("level") == "outpost" or r.get("res_hq") == "1"]
-        dist = {rid: 0 for rid in outposts}
-        queue = list(outposts)
-        while queue:
-            cur = queue.pop(0)
-            for n in links[cur]:
-                if n not in dist:
-                    dist[n] = dist[cur] + 1
-                    queue.append(n)
-        units = []
-        for rid, r in regions.items():
-            if r.get("next") == "contact" and dist.get(rid):
-                m = re.search(r"Intel:(\d+)", r.get("cost_t", ""))
-                if m:
-                    units.append(int(m[1]) / dist[rid])
-        unit = Counter(units).most_common(1)[0][0] if units else None
-
-        def cost(rid):
-            r = regions[rid]
-            if r.get("level") in ("contact", "outpost") or r.get("scan") == "contact":
-                return 0, True
-            m = re.search(r"Intel:(\d+)", r.get("cost_t", "")) if r.get("next") == "contact" else None
-            if m:
-                return int(m[1]), True
-            if unit is None:
-                return None, False
-            return round(unit * dist.get(rid, 5)), False   # no route to an outpost: LinkCostMax = 5
-
-        def path(target):
-            """[(region_id, intel, exact)] of the regions still to contact, cheapest total."""
-            start = [rid for rid, r in regions.items() if r.get("level") in ("contact", "outpost")]
-            if not start or target not in regions:
-                return None
-            best = {rid: (0, []) for rid in start}
-            frontier = list(start)
-            while frontier:   # small graph: relax until nothing improves
-                frontier.sort(key=lambda x: best[x][0])
-                cur = frontier.pop(0)
-                for n in links[cur]:
-                    c, exact = cost(n)
-                    if c is None:
-                        return None
-                    total = best[cur][0] + c
-                    if n not in best or total < best[n][0]:
-                        best[n] = (total, best[cur][1] + ([(n, c, exact)] if c else []))
-                        frontier.append(n)
-            return best.get(target, (None, None))[1]
-        return unit, path
-
     def doom(self):
         av = self.one("AVATAR")
         if av is None:
@@ -1359,8 +1410,8 @@ class _Briefing:
         self.out.append(b.text())
         regions = self.regions()
         by_t = {r.get("region_t"): rid for rid, r in regions.items()}
-        unit, path = self.contact_plan(regions)
         net = self.one("RES_NETWORK")
+        _, path = contact_plan(regions, net is not None and net.get("free_contact") == "1")
         free = None
         if net is not None and "/" in net.get("contacts", ""):
             used, cap = net.get("contacts").split("/")
@@ -1399,7 +1450,7 @@ class _Briefing:
             return f"{rg.get('region')} {rg.get('cost', '')}{afford}{cap} {rg.get('next_days', '')}d"
         b.add("contact", [opt(rg) for rg in regions.values() if rg.get("next") == "contact"])
         b.add("outpost", [opt(rg) for rg in regions.values() if rg.get("next") == "outpost"])
-        b.add("scanning", [f"{rg.get('region')} {rg.get('scan')} {rg.get('scan_hours')}h"
+        b.add("scanning", [f"{rg.get('region')} {rg.get('scan')} {rg.use('scan_hours', None)}h"
                            for rg in regions.values() if rg.get("scan")])
         cap = []
         rooms = self.recs("ROOM")
@@ -1460,7 +1511,7 @@ class _Briefing:
         for s in self.recs("CA_STAFF"):
             staff.setdefault(s.get("action_id"), []).append(s)
         captured = self.captured()
-        missions = self.groups.get("missions", [])
+        missions = self.mission_groups
         for c in self.recs("CHOSEN"):
             b = self.line("B_CHOSEN").add("chosen_id", c.use("chosen_id"))
             if c.get("known") != "1":
@@ -1497,7 +1548,7 @@ class _Briefing:
                 if a.get("action_t") in HUNT_STEPS and a.get("faction_t") == rival:
                     ranks = [_int(s.get("min_rank")) for s in staff.get(a.get("action_id"), []) if s.get("min_rank")]
                     hunt.append(f"{a.get('action_id')}:{HUNT_STEPS[a.get('action_t')]}:{a.get('status')}"
-                                + (f":rank>={max(ranks)}" if ranks else "") + f":{a.get('hours', '')}h")
+                                + (f":rank>={max(ranks)}" if ranks else "") + f":{a.use('hours')}h")
             b.add("hunt_actions", hunt)
             for main, kids in missions:
                 if main.type == "MISSION" and main.value("source_t") == "MissionSource_ChosenStronghold" and any(
@@ -1525,7 +1576,7 @@ class _Briefing:
         me_h, me_est = self.month_end()
         b = self.line("B_COVERT").add("kind", "slot")
         if busy:
-            h = _int(busy[0].get("hours"), -1)
+            h = _int(busy[0].use("hours"), -1)
             b.add("busy_action_id", busy[0].use("action_id")).add("busy", busy[0].use("action")).add("h", h)
             if me_h is not None and h >= 0:
                 b.add("month_end_h", me_h).add("free_before_month_end_h", max(0, me_h - h)).add("est", "1")

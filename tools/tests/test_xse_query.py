@@ -817,7 +817,7 @@ class BriefingTest(TempLogs):
 
     def test_facts(self):
         out = xq.briefing_text(log_path=self.launch(*briefing_export()))
-        self.assertTrue(out.startswith(f"# briefing v=2 | export seq=1 v={V} date=2035-03-01T07:00 screen=UIFacilityGrid"))
+        self.assertTrue(out.startswith(f"# briefing v=3 | export seq=1 v={V} date=2035-03-01T07:00 screen=UIFacilityGrid"))
         self.assertIn("| after: none | top=20 visibility=player", out.splitlines()[0])
         self.assertEqual(self.lines(out, "B_CLOCK"), [
             "B_CLOCK|h=20|days=1|kind=covert|action_id=80|what=Edu",   # Ops: no expiring=1, expires_h is a spoiler

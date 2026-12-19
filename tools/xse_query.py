@@ -822,7 +822,7 @@ def roster_text(top=20, log_path=None, visibility="player") -> str:
 # the game's rules (marked est=1). No advice, priorities or thresholds.
 # ---------------------------------------------------------------------------------------------
 
-BRIEFING_VERSION = 2
+BRIEFING_VERSION = 3
 
 # What an empty staff slot does when filled (FORMAT.md, 战略概览): the slot templates' FillFn in
 # X2StrategyElement_DefaultStaffSlots, _XpackStaffSlots, _DLC_Day90StaffSlots; the amounts are config

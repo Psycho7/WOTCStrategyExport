@@ -405,7 +405,7 @@ after_export: none
 
 - 只给事实和按游戏规则算出的值，不给建议、不排优先级、不设阈值、不截断：名单全列，"急不急""值不值"由读取方判断。按规则从导出推算、导出里没有原值的，标 `est=1`，依据见下面各记录。
 - 参数：`top`（默认 20）同"主力名单"，决定哪些人算主力（只用于 `B_PCS` 的空芯片槽）；`visibility` 只有 `player`（默认）和 `all`。`player` 时先按 visibility 去掉剧透字段和剧透记录，再在剩下的记录上计算，所以结果里连间接的剧透也没有；`all` 时在完整数据上计算，用到剧透的行加 `spoiler=1`，末尾照样列出剧透字段。用到界面不显示的字段时，末尾也有说明行。
-- 第一行是 `# briefing v=2 | export seq=… v=… date=… screen=… | exported … (N min ago) | after: … | top=… visibility=…`：导出是哪一份、写了多久、之后日志里最后一条是 `PHASE`（已进战术层）还是 `SKIP`。导出已过时或写到一半时，下面另有 `#` 行。
+- 第一行是 `# briefing v=3 | export seq=… v=… date=… screen=… | exported … (N min ago) | after: … | top=… visibility=…`：导出是哪一份、写了多久、之后日志里最后一条是 `PHASE`（已进战术层）还是 `SKIP`。导出已过时或写到一半时，下面另有 `#` 行。
 - 导出里没有的数据，不猜，末尾各输出一行 `B_MISSING`。被俘士兵（`SOLDIER` 的 `captured=1`）不计入任何士兵统计。
 - 字段值里的列表用英文逗号分隔；列表项内部的子字段用冒号分隔（如 `70208:blocked`）。
 

@@ -1339,7 +1339,8 @@ class _Briefing:
             return round(unit * dist.get(rid, 5)), False   # no route to an outpost: LinkCostMax = 5
 
         def path(target):
-            """[(region_id, intel, exact)] of the regions still to contact, cheapest total."""
+            """[(region_id, intel, exact)] of the regions still to contact, cheapest total; None when
+            no route of regions with a known cost reaches target."""
             start = [rid for rid, r in regions.items() if r.get("level") in ("contact", "outpost")]
             if not start or target not in regions:
                 return None
@@ -1350,8 +1351,8 @@ class _Briefing:
                 cur = frontier.pop(0)
                 for n in links[cur]:
                     c, exact = cost(n)
-                    if c is None:
-                        return None
+                    if c is None:   # no route through a region whose cost is unknown
+                        continue
                     total = best[cur][0] + c
                     if n not in best or total < best[n][0]:
                         best[n] = (total, best[cur][1] + ([(n, c, exact)] if c else []))

@@ -1183,9 +1183,10 @@ class ContactPlanTest(unittest.TestCase):
         ("nothing contacted yet", regions(("1", "2", LOCKED), ("2", "1", offer(30))), "2", None, None),
         ("an unknown region id", regions(("1", "2", OUTPOST), ("2", "1", offer(30))), "9", 30, None),
         ("no link to the target", regions(("1", "", OUTPOST), ("2", "", LOCKED)), "2", None, None),
-        # Today one neighbour with an unknown cost (no unit price) throws away the known route to 2
-        ("an unknown neighbour",
-         regions(("1", "2,3", CONTACT), ("2", "1", offer(40)), ("3", "1", LOCKED)), "2", None, None),
+        ("a neighbour with an unknown cost (no unit price) does not hide the known route",
+         regions(("1", "2,3", CONTACT), ("2", "1", offer(40)), ("3", "1", LOCKED)), "2", None, [("2", 40, True)]),
+        ("the target's cost is unknown",
+         regions(("1", "2,3", CONTACT), ("2", "1", offer(40)), ("3", "1", LOCKED)), "3", None, None),
         # Today a new contact that costs 0 is not a step
         ("a new contact that costs 0",
          regions(("1", "2,4,5", OUTPOST), ("2", "1,3", offer(0)), ("3", "2", LOCKED), ("4", "1", offer(30)),

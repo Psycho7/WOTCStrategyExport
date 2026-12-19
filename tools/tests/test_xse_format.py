@@ -154,12 +154,6 @@ class ParserTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertEqual(xf.escape_problem(value), problem)
 
-    def test_bytes_read_as_latin1(self):
-        spec = xf.load_spec(xf.SPEC_PATH)
-        text = f"XSE: XSE|BEGIN|v={spec.version}|seq=1|bad\xc3\xa9\n"
-        out, _ = xf.Checker(spec).run(text)
-        self.assertIn("  ERROR line 1: BEGIN: malformed field 'bad\xc3\xa9' (expected key=value)", out)
-
     def test_lone_cr_is_not_a_line_break(self):
         spec = xf.load_spec(xf.SPEC_PATH)
         out, total = xf.Checker(spec).run("XSE: XSE|NOPE\rXSE: XSE|NOPE\nXSE: XSE|NOPE\r\n")
@@ -202,6 +196,16 @@ class CommandLineTests(TempDirTest):
         code, output = run_checker(self.write("Launch.log", b"Log: nothing here\n"))
         self.assertEqual(code, 0)
         self.assertIn("No XSE export found.", output)
+
+    def test_bytes_read_as_latin1(self):
+        # UTF-8 bytes and a byte that is not UTF-8 each come out as one char per byte.
+        version = xf.load_spec(xf.SPEC_PATH).version.encode()
+        log = (b"XSE: XSE|SKIP|trigger=console|reason=not_in_strategy|\xff\n"
+               b"XSE: XSE|BEGIN|v=" + version + b"|seq=1|bad\xc3\xa9\n")
+        code, output = run_checker(self.write("Launch.log", log))
+        self.assertEqual(code, 1)
+        self.assertIn("  ERROR line 1: SKIP: malformed field '\xff' (expected key=value)", output)
+        self.assertIn("  ERROR line 2: BEGIN: malformed field 'bad\xc3\xa9' (expected key=value)", output)
 
     def test_missing_log_exits_1(self):
         err = io.StringIO()

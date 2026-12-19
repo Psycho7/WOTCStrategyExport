@@ -404,9 +404,13 @@ def error_lines(errors):
 def default_log_path() -> Path:
     # The game writes under the user's Documents folder, wherever it is redirected (OneDrive).
     if os.name == "nt":
-        import ctypes
-        buf = ctypes.create_unicode_buffer(260)
-        if ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buf) == 0:  # CSIDL_PERSONAL
+        try:
+            import ctypes
+            buf = ctypes.create_unicode_buffer(260)
+            found = ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buf) == 0  # CSIDL_PERSONAL
+        except (ImportError, AttributeError, OSError):  # no ctypes, or the call is blocked: use the hint
+            found = False
+        if found:
             return Path(buf.value) / LOG_SUBDIR / "Launch.log"
     raise CheckError("No default Launch.log location on this system: pass --log-path.")
 

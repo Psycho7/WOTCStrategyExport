@@ -17,6 +17,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 TOOLS = HERE.parent
@@ -165,6 +166,25 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(total, 3)
         self.assertIn("  ERROR line 1: unknown record type 'NOPE\rXSE: XSE'", out)
         self.assertIn("  ERROR line 2: unknown record type 'NOPE'", out)
+
+
+class DocumentsFolderTests(unittest.TestCase):
+    """Without --log-path, Windows asks the shell for the Documents folder."""
+
+    def assert_hint(self):
+        with mock.patch.object(xf.os, "name", "nt"):
+            with self.assertRaisesRegex(xf.CheckError, "pass --log-path"):
+                xf.default_log_path()
+
+    def test_no_ctypes(self):
+        with mock.patch.dict(sys.modules, {"ctypes": None}):   # import ctypes raises ImportError
+            self.assert_hint()
+
+    def test_shell_call_fails(self):
+        broken = mock.MagicMock()
+        broken.windll.shell32.SHGetFolderPathW.side_effect = OSError("blocked")
+        with mock.patch.dict(sys.modules, {"ctypes": broken}):
+            self.assert_hint()
 
 
 class CommandLineTests(TempDirTest):

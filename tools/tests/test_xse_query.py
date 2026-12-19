@@ -5,6 +5,7 @@
 Logs are written to a temporary folder.
 """
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -549,6 +550,20 @@ class UsabilityTest(TempLogs):
         self.assertIn("# nothing in FORMAT.md for 'zzz'", nothing)
         self.assertIn("visibility（剧透）", nothing)
         self.assertNotIn("变更", nothing)                  # FORMAT.md keeps no version history
+
+    def test_spec_is_documented(self):
+        """Every record type of the spec has its FORMAT.md row, and every section its row in "段和计数",
+        listing the record types the section counts."""
+        rows, sections = xq._format_doc()
+        spec = xq.load_spec()
+        self.assertEqual([t for t in spec["records"] if t not in rows], [])
+        table = next(s for s in sections if s[0].lstrip("#").strip() == "段和计数")
+        counted = {}
+        for line in table:
+            cells = line.split("|")
+            if len(cells) > 3 and not set(cells[1].strip()) <= set("-") and cells[1].strip() != "段":
+                counted[cells[1].strip()] = re.findall(r"`([A-Z][A-Z0-9_]*)`", cells[2])
+        self.assertEqual(counted, spec["sections"])
 
     def test_format_headings_unique(self):
         """explain finds a section by its heading, so two sections must not share one."""

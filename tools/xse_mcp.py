@@ -31,12 +31,16 @@ READ_ONLY = ToolAnnotations(read_only_hint=True)
 mcp = MCPServer(
     "xse",
     instructions=(
-        "Read XCOM 2: War of the Chosen strategy-layer state from the latest WOTCStrategyExport "
-        "export in Launch.log. "
+        "Read XCOM 2: War of the Chosen strategy-layer state from the latest export that the "
+        "WOTCStrategyExport mod wrote to Launch.log. "
         "Call status first to check how old the export is. "
-        "If the export uses a different format version than these tools read, the tool returns an "
-        "error explaining what to do. "
-        "Every result starts with the export it came from, including seq, date, and screen. "
+        "Lines starting with # are notes from the tools. "
+        "Errors the tools detect come back as plain text: one line starting with '# error:'. "
+        "For example, an export in a different format version than these tools read gives such a "
+        "line, and it says what to do. "
+        "Every result except explain names the export it came from, with seq, date, and screen. "
+        "That line comes first, except in status, which starts with source= and old_process=. "
+        "When Launch.log has no complete export, the tools read a backup log and add a # note on top. "
         "Output lines use RECORD|field=value|... format. "
         "Call explain with a record or field name, such as M_ENEMIES, M_ENEMIES.cached_fl, or "
         "in_squad, to read the matching part of the format documentation. "
@@ -51,8 +55,11 @@ Visibility = Annotated[
     Literal["player", "all", "spoiler"],
     Field(description="Controls spoiler visibility. "
                       "player (default): only what the player can know in the game. "
-                      "all: include spoilers, listed in the last lines. "
-                      "spoiler: only spoilers, plus the id fields that place them. "
+                      "all: also return spoilers, inside their records. "
+                      "The last lines name the spoiler fields and records shown. "
+                      "spoiler: only spoilers. A record with spoiler fields keeps those fields, the id "
+                      "fields that place it, and template names (*_t). A record that is wholly a spoiler "
+                      "comes back complete. "
                       "Ask for spoilers only when the player wants them."),
 ]
 
@@ -66,11 +73,13 @@ def _run(fn, **kwargs) -> str:
 
 @mcp.tool(structured_output=False, annotations=READ_ONLY)
 def status() -> str:
-    """Return metadata for the latest export and whether it may be out of date.
+    """Return which export is the latest and whether it may be out of date.
 
-    Shows seq, load, date, screen, trigger, and campaign, plus when the export was written in real
-    time. Also reports whether it came from an earlier game process, and the last SKIP or PHASE
-    line logged after it.
+    Shows seq, load, date, screen, trigger, and campaign.
+    Shows when the export was written in real-world time, and how long ago.
+    Says whether the export came from an earlier game process.
+    Shows the last SKIP or PHASE line logged after the export.
+    That line tells whether the export may be out of date.
     """
     return _run(xq.status_text)
 
@@ -81,13 +90,18 @@ def get(
     full: Annotated[bool, Field(description="Include fields and records omitted by default: summary, "
                                             "desc, infinite inventory items, and completed research.")] = False,
     visibility: Visibility = "player",
-    ids: Annotated[list[str] | None, Field(description="Return only matching main records with all of their "
-                                                       "sub-records, shown whole. A main record matches on an "
+    ids: Annotated[list[str] | None, Field(description="Return only matching main records, each with all of "
+                                                       "its sub-records. They come back as with full=true; "
+                                                       "visibility still applies. A main record matches on an "
                                                        "id field (id or *_id, such as a MISSION id) or a "
-                                                       "template name (*_t). A group also matches when a "
-                                                       "sub-record has the value as a template name, such as "
-                                                       "M_CHOSEN chosen_t under a MISSION; sub-record id "
-                                                       "fields do not count. Plain ids apply to every "
+                                                       "template name (*_t). A main record also matches when "
+                                                       "one of its sub-records has the value as a template "
+                                                       "name, such as M_CHOSEN chosen_t under a MISSION. The "
+                                                       "sub-record field that names its main record also "
+                                                       "counts, such as M_ENEMIES id. Other sub-record id "
+                                                       "fields do not count, such as S_BOND mate_id. Only "
+                                                       "fields that the chosen visibility shows can match. "
+                                                       "Plain ids apply to every "
                                                        "requested section. 'SECTION:ID', such as "
                                                        "'build_items:SniperRifle_MG_Schematic', applies only "
                                                        "to that section. Any section with no id applied to it "
@@ -107,7 +121,9 @@ def get(
 def soldier(
     who: Annotated[str, Field(description="Soldier id, name, nickname, or part of a name or nickname; "
                                           "close spellings are tried last. Pass 'squad' to get every "
-                                          "soldier with in_squad=1.")],
+                                          "soldier with in_squad=1. Outside the squad select screen, "
+                                          "in_squad=1 means soldiers from the last squad who can still "
+                                          "go on missions.")],
     visibility: Visibility = "player",
 ) -> str:
     """Return one soldier or the squad with stats, abilities, equipment, traits, and bonds together.
@@ -124,14 +140,18 @@ def roster(
                                           "force (ROSTER_MAIN); the rest are ROSTER_REST.", ge=0)] = 20,
     visibility: Annotated[Literal["player", "all"],
                           Field(description="player (default): only what the player can know. "
-                                            "all: include spoilers, listed in the last lines.")] = "player",
+                                            "all: also use spoilers. The last lines name the spoiler "
+                                            "fields used.")] = "player",
 ) -> str:
     """Return barracks soldiers, one line each, sorted by rank (highest first), then id.
 
-    - The first `top` soldiers get main-force planning fields: status and recovery days, will,
-      combat intelligence, AP, chips, primary weapon and its upgrade slots, armor, and bond.
-    - The rest get only rank, class, combat intelligence, will, and status.
+    Every line has id, name, nickname, rank, and class.
+    - The first `top` soldiers add main-force planning fields: status and recovery days,
+      mental state, will, combat intelligence, AP, chips, primary weapon and its upgrade slots,
+      armor, and bond.
+    - The other soldiers add only combat intelligence, will, status, and mental state.
 
+    Captured soldiers are left out. A # line lists their ids.
     Facts only. Call explain with ROSTER_MAIN for the field definitions.
     """
     return _run(xq.roster_text, top=top, visibility=visibility)
@@ -140,8 +160,8 @@ def roster(
 @mcp.tool(structured_output=False, annotations=READ_ONLY)
 def briefing(
     top: Annotated[int, Field(description="Number of soldiers in roster order treated as the main "
-                                          "force, using the same rule as roster. Used for open chip "
-                                          "slots.", ge=0)] = 20,
+                                          "force, using the same rule as roster. Only the open chip "
+                                          "slots (B_PCS) use it.", ge=0)] = 20,
     visibility: Annotated[Literal["player", "all"],
                           Field(description="player (default): computed only from what the player can "
                                             "know. all: also use spoilers; lines using them carry "
@@ -151,13 +171,18 @@ def briefing(
 
     Covers:
     - resources and a timeline sorted by hours;
-    - idle research, proving ground, covert slot, engineers, and staff slots;
+    - idle capacity: no lab research running, an idle proving ground, no covert action running,
+      idle engineers, and empty staff slots;
     - every mission, covert actions, contacts, and the cheapest contact path to each locked doom source;
-    - the Avatar Project, the Chosen (knowledge level and month-end +4), and dark events;
+    - scan sites and the black market;
+    - the Avatar Project, the Chosen (knowledge level and month-end +4), dark events, and
+      resistance orders;
     - buyable schematics, the gear soldiers carry, and GTS;
-    - soldiers who cannot deploy, promotions, bonds, psi lab, and idle weapon upgrades and chips.
+    - squad size and readiness, soldiers who cannot deploy, promotions, bonds, and psi lab;
+    - weapon upgrades and chips: idle ones in storage, and open slots.
 
-    Reports only facts and values computed by game rules (est=1), with no advice or priorities.
+    Reports only facts and values computed by game rules, with no advice or priorities.
+    A line has est=1 when the tool estimated a value by game rules because the export lacks it.
     B_MISSING lines name what the export lacks.
     Records start with B_*; call explain with names such as B_DOOM_SRC for details.
     """
@@ -172,8 +197,8 @@ def explain(
 ) -> str:
     """Return what the format documentation (FORMAT.md) says about the given records, fields, or sections.
 
-    Returns a record's table row, the sentences that name a field, or a whole section, plus
-    pointers to sections.
+    A record gives its table row. A field gives the sentences that name it.
+    A section heading gives the whole section. Pointers to other sections may follow.
     """
     return _run(xq.explain_text, names=names)
 

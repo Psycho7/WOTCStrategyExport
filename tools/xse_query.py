@@ -37,9 +37,14 @@ def decode(s: str) -> str:
     return s.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
 
 
+def _pv(v):
+    """A decoded value as get prints it: \\, |, newline and control characters escaped again."""
+    return _UNSAFE.sub(lambda m: {"\\": "\\\\", "\n": "\\n"}.get(m[0], "\\u%04X" % ord(m[0])), v)
+
+
 def query_value(raw: str) -> str:
     """A field value as get / soldier print it: decoded, except \\, |, newline and control characters."""
-    return _UNSAFE.sub(lambda m: {"\\": "\\\\", "\n": "\\n"}.get(m[0], "\\u%04X" % ord(m[0])), decode(raw))
+    return _pv(decode(raw))
 
 
 def resolve_log_path(log_path: str | None) -> Path:
@@ -734,11 +739,6 @@ def roster_order(groups, vis):
 def _field(out_fields, key, value):
     if value is not None and value != "":
         out_fields.append(f"{key}={value}")
-
-
-def _pv(v):
-    """A value as get prints it, for a value that is already decoded."""
-    return _UNSAFE.sub(lambda m: {"\\": "\\\\", "\n": "\\n"}.get(m[0], "\\u%04X" % ord(m[0])), v)
 
 
 def roster_lines(ex, vis, top):

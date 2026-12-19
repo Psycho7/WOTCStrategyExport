@@ -523,6 +523,17 @@ class VisibilityTest(TempLogs):
                                            "leaves out (visibility all shows them)"])
                 self.assertTrue(out[1].startswith(f"SECTION|name={section}|"))
 
+    def test_spoiler_get_by_id_note_keeps_selected_mission(self):
+        ex = briefing_export()
+        ex[0] += "|selected_mission=71"
+        out = xq.get_text(["missions"], log_path=self.launch(*ex), ids=["DarkEvent_X"],
+                          visibility="spoiler").splitlines()
+        self.assertTrue(out[1].startswith("SECTION|name=missions|"))
+        self.assertEqual(out[2:], ["# selected_mission=71: the mission the player is looking at "
+                                   "(BEGIN, FORMAT.md selected_mission)",
+                                   "# section 'missions': the id is only in fields the spoiler view "
+                                   "leaves out (visibility all shows them)"])
+
     def test_spoiler_get_by_id_in_a_section_without_spoilers(self):
         for sections in (["inventory"], ["all"]):
             with self.subTest(sections=sections):

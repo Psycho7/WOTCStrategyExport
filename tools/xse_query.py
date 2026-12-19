@@ -476,6 +476,9 @@ def get_text(sections, full=False, log_path=None, full_hint="--full", visibility
         every_group = group_section(recs, ex.spec)
         groups = [g for g in every_group if _shown(ex.spec, g, visibility)]
         total = len(groups)
+        selected = ([f"# selected_mission={ex.begin.value('selected_mission')}: the mission the player is "
+                     "looking at (BEGIN, FORMAT.md selected_mission)"]
+                    if name == "missions" and ex.begin.get("selected_mission") is not None else [])
         if ids:
             groups = [g for g in groups if _matches(g, ids, ex.spec, visibility)]
             # spoiler: the id is there, only not in a field this view prints. Player never hints at this.
@@ -483,7 +486,7 @@ def get_text(sections, full=False, log_path=None, full_hint="--full", visibility
                 g for g in every_group if _matches(g, ids, ex.spec, "all")]
             if elsewhere:
                 found = True
-                out += [header.render(),
+                out += [header.render()] + selected + [
                         f"# section '{name}': the id is only in fields the spoiler view leaves out "
                         "(visibility all shows them)" if any(_shown(ex.spec, g, visibility) for g in elsewhere)
                         else f"# no spoilers in section '{name}'"]
@@ -496,9 +499,7 @@ def get_text(sections, full=False, log_path=None, full_hint="--full", visibility
         if ids:   # count= on the SECTION line is still the whole section's
             out.append(f"# picked by id: {len(groups)} of the {total} record{'s' if total != 1 else ''} "
                        "in this section")
-        if name == "missions" and ex.begin.get("selected_mission") is not None:
-            out.append(f"# selected_mission={ex.begin.value('selected_mission')}: the mission the player is "
-                       "looking at (BEGIN, FORMAT.md selected_mission)")
+        out += selected
         n = 0
         for main, kids in groups:
             if not full and (main.type == "R_DONE" or main.type == "INV" and main.get("infinite") == "1"):

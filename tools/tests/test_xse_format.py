@@ -6,8 +6,8 @@ Each check-*.txt sample in this folder ends with its expectations:
     # expect-exit <code>
     # expect-error <line> <text>    an ERROR on that line whose message contains <text>
     # expect-note <line> <text>     a NOTE on that line whose message contains <text>
-Every ERROR and NOTE the checker prints must be expected. Each sample runs twice: as written
-(LF) and with mixed CRLF / LF line endings.
+Every ERROR and NOTE the checker prints must be expected. Each sample runs twice, from copies
+with LF and with mixed CRLF / LF line endings (a Windows checkout may have CRLF).
 """
 import contextlib
 import io
@@ -111,7 +111,9 @@ class CheckSampleTests(TempDirTest):
         for sample in SAMPLES:
             expected_exit, items = read_expectations(sample)
             data = sample.read_bytes()
-            for run, path in (("LF", sample), ("mixed", self.write(sample.name, mixed_line_endings(data)))):
+            runs = (("LF", self.write("lf-" + sample.name, data.replace(b"\r\n", b"\n"))),
+                    ("mixed", self.write("mixed-" + sample.name, mixed_line_endings(data))))
+            for run, path in runs:
                 with self.subTest(sample=sample.name, endings=run):
                     code, output = run_checker(path)
                     self.assertEqual(compare_output(expected_exit, items, output, code), [], output)

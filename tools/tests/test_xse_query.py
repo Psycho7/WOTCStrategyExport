@@ -2,8 +2,7 @@
 
     python -m unittest discover -s tools/tests -p "test_*.py"
 
-Logs are written to a temporary folder. The consistency test also runs Read-XseExport.ps1 and is
-skipped when pwsh is not installed.
+Logs are written to a temporary folder.
 """
 import os
 import shutil
@@ -13,6 +12,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 TOOLS = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(TOOLS))
@@ -159,6 +159,26 @@ class ReadTest(TempLogs):
             xq.read_text(log_path=str(self.dir / "Launch.log"))
 
 
+class DocumentsFolderTest(unittest.TestCase):
+    """Without --log-path or XSE_LOG_DIR, Windows asks the shell for the Documents folder."""
+
+    def assert_hint(self):
+        env = {k: v for k, v in os.environ.items() if k != "XSE_LOG_DIR"}
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(xq.os, "name", "nt"):
+            with self.assertRaisesRegex(xq.XseError, "pass --log-path, or set XSE_LOG_DIR"):
+                xq.resolve_log_path(None)
+
+    def test_no_ctypes(self):
+        with mock.patch.dict(sys.modules, {"ctypes": None}):   # import ctypes raises ImportError
+            self.assert_hint()
+
+    def test_shell_call_fails(self):
+        broken = mock.MagicMock()
+        broken.windll.shell32.SHGetFolderPathW.side_effect = OSError("blocked")
+        with mock.patch.dict(sys.modules, {"ctypes": broken}):
+            self.assert_hint()
+
+
 class StatusTest(TempLogs):
     def test_nothing_after(self):
         out = xq.status_text(self.launch(*export(4)))
@@ -188,10 +208,30 @@ class StatusTest(TempLogs):
         self.assertIn("old_process=1", out)
         self.assertIn("after_export: PHASE|phase=tactical", out)
 
+    def test_backup_passed_directly(self):
+        # Read on purpose, the backup is still an earlier process's log; only the fallback has the note.
+        path = self.write("Launch-backup-2026.12.16-10.00.00.log", *export(7))
+        out = xq.status_text(str(path))
+        self.assertTrue(out.startswith("source=Launch-backup-2026.12.16-10.00.00.log old_process=1\n"))
+
     def test_open_block(self):
         out = xq.status_text(self.launch(*export(1), *export(2)[:4]))
         self.assertIn("seq=1", out)
         self.assertIn("started but not finished", out)
+
+    def test_only_xse_log_lines(self):
+        # A line that only quotes "XSE|BEGIN" is not an export line, so no export is left open.
+        out = xq.status_text(str(TOOLS / "tests" / "check-valid.txt"))
+        self.assertIn("seq=4", out)
+        self.assertNotIn("started but not finished", out)
+
+    def test_lines_without_timestamp(self):
+        text = "Log: Log file open, 12/17/26 11:00:00\r\n" + "".join(f"XSE: XSE|{b}\r\n" for b in export(5))
+        (self.dir / "Launch.log").write_bytes(text.encode("utf-8"))
+        log = xq.locate(str(self.dir / "Launch.log"))
+        self.assertEqual(log.begin_secs, [None])
+        self.assertEqual(log.blocks[0], export(5))   # no "\r" left at the ends
+        self.assertIn("seq=5", xq.status_text(str(self.dir / "Launch.log")))
 
     def test_phase_after_aborted_export(self):
         # An export that never wrote END must not hide the lines logged after it.
@@ -387,36 +427,6 @@ class VisibilityTest(TempLogs):
                                                                          , visibility="spoiler"))
 
 
-@unittest.skipUnless(shutil.which("pwsh"), "pwsh not installed")
-class SameAsPowerShellTest(unittest.TestCase):
-    """read gives the same text as Read-XseExport.ps1 for every synthetic log in tools/tests."""
-
-    def pwsh(self, log, all_exports):
-        script = TOOLS / "Read-XseExport.ps1"
-        cmd = ("[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); "
-               f"& '{script}' -LogPath '{log}'" + (" -All" if all_exports else ""))
-        r = subprocess.run(["pwsh", "-NoProfile", "-Command", cmd], capture_output=True)
-        return r.stdout.decode("utf-8").replace("\r\n", "\n").rstrip("\n")
-
-    def test_samples(self):
-        samples = sorted((TOOLS / "tests").glob("watch-*.txt"))
-        self.assertTrue(samples)
-        tmp = Path(tempfile.mkdtemp(prefix="xse_query_test_"))
-        self.addCleanup(shutil.rmtree, tmp, True)
-        for name, v in (("older.log", "v=1"), ("newer.log", f"v={V + 1}"), ("none.log", None)):
-            lines = [l.replace(f"v={V}|", f"{v}|" if v else "") for l in export(3)]
-            (tmp / name).write_text(log_text(*export(1), *lines), encoding="utf-8")
-            samples.append(tmp / name)   # another format version: the same error from both
-        for log in samples:
-            for all_exports in (False, True):
-                with self.subTest(log=log.name, all=all_exports):
-                    try:
-                        mine = xq.read_text(all_exports, log_path=str(log), visibility="all").rstrip("\n")
-                    except xq.XseError as e:
-                        mine = str(e)
-                    self.assertEqual(mine, self.pwsh(log, all_exports))
-
-
 class UsabilityTest(TempLogs):
     """Real time, the format version, get --id and explain."""
 
@@ -522,7 +532,7 @@ def roster_export(seq=1):
 
 
 class IssuesTest(TempLogs):
-    """xse-issues.md: selected_mission, ids per section, explain S_ABILS, the roster."""
+    """Reported usability issues: selected_mission, ids per section, explain S_ABILS, the roster."""
 
     def setUp(self):
         super().setUp()

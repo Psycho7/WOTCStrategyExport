@@ -1,8 +1,0 @@
-Log: Log file open, 12/17/26 11:00:00
-Init: Synthetic Launch.log for Watch-XseExport tests, second game session
-[0006.00] XSE: XSE|BEGIN|v=11|seq=1|trigger=avenger_open|date=2035-03-01T07:00|history=100|realtime=3|load=1|load_kind=new_campaign|rewind=0|campaign_changed=0|screen=UIFacilityGrid
-[0006.00] XSE: XSE|CAMPAIGN|campaign=2026/12/5 \u4E0B\u5348 3:04:05|difficulty=\u8001\u5175|difficulty_n=1|tactical_difficulty_n=1|strategy_difficulty_n=1|game_length_n=3|ironman=0|tutorial=0|xpack_narrative=1|integrated_dlc=1|second_wave=|second_wave_t=|narrative_dlc_t=|required_dlc_t=
-[0006.00] XSE: XSE|ENCTEST|raw=?|esc=\u6D4B\u8BD5
-[0006.00] XSE: XSE|RESOURCES|supplies=150|intel=10
-[0006.01] XSE: XSE|END|seq=1|lines=5
-[0012.00] XSE: XSE|PHASE|phase=tactical|seq=2|campaign=2026/12/5 \u4E0B\u5348 3:04:05|date=2035-03-01T07:30|mission=Operation \u6D4B\u8BD5|mission_id=12

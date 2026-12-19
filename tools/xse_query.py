@@ -32,7 +32,7 @@ _UNSAFE = re.compile(r"[\\|\x00-\x1f]")
 
 
 def decode(s: str) -> str:
-    """Undo the exporter's escapes (\\uXXXX, \\n, \\\\) like Read-XseExport.ps1; join UTF-16 surrogates."""
+    """Undo the exporter's escapes (\\uXXXX, \\n, \\\\); join UTF-16 surrogates."""
     s = _ESC.sub(lambda m: chr(int(m[1], 16)) if m[1] else "\n" if m[0] == "\\n" else "\\", s)
     return s.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
 
@@ -49,9 +49,13 @@ def resolve_log_path(log_path: str | None) -> Path:
     if os.environ.get("XSE_LOG_DIR"):
         return Path(os.environ["XSE_LOG_DIR"]) / "Launch.log"
     if os.name == "nt":  # the real Documents folder, also when it is redirected (OneDrive)
-        import ctypes
-        buf = ctypes.create_unicode_buffer(260)
-        if ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buf) == 0:  # CSIDL_PERSONAL
+        try:
+            import ctypes
+            buf = ctypes.create_unicode_buffer(260)
+            found = ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buf) == 0  # CSIDL_PERSONAL
+        except (ImportError, AttributeError, OSError):  # no ctypes, or the call is blocked: use the hint
+            found = False
+        if found:
             return Path(buf.value) / LOG_SUBDIR / "Launch.log"
     raise XseError("No log path: pass --log-path, or set XSE_LOG_DIR to the game's Logs folder "
                    "(Documents/my games/XCOM2 War of the Chosen/XComGame/Logs).")
@@ -63,7 +67,8 @@ class Log:
     blocks: list = field(default_factory=list)  # complete BEGIN..END blocks, line bodies
     after: list = field(default_factory=list)   # SKIP / PHASE lines after the last complete block
     open_block: bool = False                    # a BEGIN without END after the last block
-    note: str | None = None                     # the "# ..." line when a backup is read
+    backup: bool = False                        # a Launch-backup-*.log: an earlier game process's log
+    note: str | None = None                     # the "# ..." line when the fallback reads a backup
     opened: datetime | None = None              # "Log file open, 12/16/26 18:36:56" (local time)
     begin_secs: list = field(default_factory=list)  # each block's "[0728.81]": seconds after opened
 
@@ -76,8 +81,14 @@ def _log_opened(text):
         return None
 
 
+_BACKUP_NAME = re.compile(r"launch-backup-.*\.log", re.I)
+# "[0035.89] XSE: XSE|RECORD|key=value|..." (the timestamp can be turned off in the engine). Other
+# lines that merely contain "XSE|" (a script quoting an export line) are not export lines.
+_XSE_LINE = re.compile(r"^(?:\[(?:(\d+\.\d+)|[^\]\r\n]*)\] )?XSE: XSE\|([^\r\n]*)", re.M)
+
+
 def scan_log(path: Path) -> Log:
-    log = Log(path)
+    log = Log(path, backup=bool(_BACKUP_NAME.fullmatch(path.name)))
     if not path.is_file():
         return log
     data = path.read_bytes()  # shared access on Windows: the running game is not disturbed
@@ -85,13 +96,11 @@ def scan_log(path: Path) -> Log:
     text = data.decode("utf-16" if utf16 else "utf-8-sig", "replace")
     log.opened = _log_opened(text)
     cur, secs = None, None
-    # Everything after the first "XSE|" of a line, like Read-XseExport.ps1
-    for m in re.finditer(r"XSE\|([^\r\n]*)", text):
-        body = m[1]
+    for m in _XSE_LINE.finditer(text):
+        body = m[2]
         if body.startswith("BEGIN|"):
             cur = []
-            stamp = re.match(r"\[(\d+\.\d+)\]", text[text.rfind("\n", 0, m.start()) + 1:m.start()])
-            secs = float(stamp[1]) if stamp else None
+            secs = float(m[1]) if m[1] else None
         if body.startswith(("SKIP|", "PHASE|")):  # outside blocks; kept even after an unfinished BEGIN
             log.after.append(body)
         if cur is not None:
@@ -105,7 +114,7 @@ def scan_log(path: Path) -> Log:
 
 
 def locate(log_path: str | None = None) -> Log:
-    """The log with the latest complete export, falling back to backups like Read-XseExport.ps1."""
+    """The log with the latest complete export, falling back to backups."""
     path = resolve_log_path(log_path)
     log = scan_log(path)
     if log.blocks:
@@ -159,8 +168,7 @@ def load_spec():
 
 
 def check_version(begin, spec):
-    """An export of another format version than the spec's is an error: the tools read only one.
-    Read-XseExport.ps1 prints the same message."""
+    """An export of another format version than the spec's is an error: the tools read only one."""
     v, want = begin.value("v"), str(spec["version"])
     if v == want:
         return
@@ -305,8 +313,8 @@ def _latest(log_path, keys=("v", "seq", "load", "date", "screen", "trigger", "se
 
 
 def read_text(all_exports=False, raw=False, log_path=None, visibility="player") -> str:
-    """The latest (or every) complete export, decoded. With visibility "all" this is the output
-    of Read-XseExport.ps1; otherwise records and fields are left out as in get."""
+    """The latest (or every) complete export, decoded. With visibility "all" nothing is left out;
+    otherwise records and fields are left out as in get."""
     log = locate(log_path)
     out = [log.note, ""] if log.note else []
     spec = load_spec()
@@ -364,7 +372,7 @@ def _selected_mission_line(ex):
 def status_text(log_path=None) -> str:
     log, ex, _ = _latest(log_path)
     out = [log.note] if log.note else []
-    out.append(f"source={log.path.name} old_process={int(bool(log.note))}")
+    out.append(f"source={log.path.name} old_process={int(log.backup)}")
     keys = ("v", "seq", "load", "load_kind", "date", "screen", "trigger", "rewind", "history",
             "selected_mission")
     out.append("export: " + " ".join(f"{k}={ex.begin.value(k)}" for k in keys if ex.begin.get(k) is not None))
@@ -796,7 +804,8 @@ def roster_text(top=20, log_path=None, visibility="player") -> str:
 
 BRIEFING_VERSION = 2
 
-# What an empty staff slot does when filled (FORMAT.md, 战略概览; KB strategy/base-facilities.md §7)
+# What an empty staff slot does when filled (FORMAT.md, 战略概览): the slot templates' FillFn in
+# X2StrategyElement_DefaultStaffSlots, _XpackStaffSlots, _DLC_Day90StaffSlots; the amounts are config
 SLOT_EFFECTS = {
     "ResCommsStaffSlot": "联络容量 +2",
     "ResCommsBetterStaffSlot": "联络容量 +4",
@@ -820,7 +829,8 @@ CHOSEN_LEVELS = ((24, "开始"), (49, "破坏者"), (74, "哨兵"), (99, "收藏
 CHOSEN_LEVEL_EFFECTS = {"哨兵": "宿敌派系隐秘行动风险几率 +25", "收藏家": "战斗中绑架几率 ×2",
                         "突袭者": "可执行复仇者号突袭"}
 # Monthly actions the rival faction's "counter Chosen activity" covert action cancels when it starts
-# before they fire: the timed ones (KB enemies/chosen.md §5)
+# before they fire: the timed ones (X2StrategyElement_DefaultCovertActions.OnCancelChosenActivityStarted
+# counters only an action with bActionUsesTimer)
 CHOSEN_COUNTERABLE = {"ChosenAction_Retribution", "ChosenAction_Sabotage", "ChosenAction_AvengerAssault"}
 CHOSEN_NOT_COUNTERABLE = {"ChosenAction_Training", "ChosenAction_DarkEvent"}
 HUNT_STEPS = {"CovertAction_RevealChosenMovements": "I", "CovertAction_RevealChosenStrengths": "II",
@@ -1278,7 +1288,7 @@ class _Briefing:
 
     def contact_plan(self, regions):
         """dist_to_outpost per region, unit intel price per link (est), and a function that finds
-        the cheapest chain of contacts to a region. KB strategy/geo-resistance.md §2."""
+        the cheapest chain of contacts to a region. XComGameState_WorldRegion.GetContactCostAmount."""
         links = {rid: [x for x in r.get("linked", "").split(",") if x in regions] for rid, r in regions.items()}
         outposts = [rid for rid, r in regions.items() if r.get("level") == "outpost" or r.get("res_hq") == "1"]
         dist = {rid: 0 for rid in outposts}

@@ -1,7 +1,7 @@
 """Smoke test for tools/xse_mcp.py through the MCP SDK's in-memory client.
 
 Skipped when the mcp package is not installed. To run it:
-    uv run --python 3.12 --with "mcp>=2,<3" python -m unittest discover -s tools/tests -p "test_*.py"
+    uv run --with "mcp>=2,<3" python -m unittest discover -s tools/tests -p "test_*.py"
 """
 import asyncio
 import importlib.util

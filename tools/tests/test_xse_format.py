@@ -210,6 +210,30 @@ class CommandLineTests(TempDirTest):
         self.assertEqual(code, 1)
         self.assertIn("Cannot read", err.getvalue())
 
+    def test_long_numbers(self):
+        # More digits than int() accepts by default (4300). Leading zeros are fine, and a huge
+        # count is an ordinary mismatch; the blocks after it are still checked.
+        valid = (HERE / "check-valid.txt").read_bytes()
+        zeros = b"0" * 4301
+        cases = {
+            "padded": (b"count=" + zeros + b"2", b"lines=" + zeros + b"104", 0, []),
+            "padded mismatch": (b"count=" + zeros + b"5", b"lines=104", 1,
+                                ["  ERROR line 31: SECTION staff: count=5 but 2 counted record(s)"]),
+            "huge": (b"count=2", b"lines=" + b"9" * 4301, 1,
+                     ["  ERROR line 109: END lines=" + "9" * 4301 + " but the block has 104 XSE lines"]),
+        }
+        for name, (count, lines, expected_exit, errors) in cases.items():
+            with self.subTest(name):
+                data = valid.replace(b"name=staff|count=2", b"name=staff|" + count)
+                data = data.replace(b"seq=1|lines=104", b"seq=1|" + lines)
+                code, output = run_checker(self.write("Launch.log", data))
+                self.assertEqual(code, expected_exit, output)
+                self.assertIn("Block at line 112 (v11, seq=4, trigger=console): OK", output)
+                self.assertIn(f"Summary: 2 export(s) checked, 0 of another format version (not checked), "
+                              f"{len(errors)} error(s)", output)
+                for error in errors:
+                    self.assertTrue(any(line.startswith(error) for line in output.splitlines()), output)
+
     def test_script_entry_point(self):
         for sample, expected in (("check-valid.txt", 0), ("check-records.txt", 1)):
             with self.subTest(sample=sample):

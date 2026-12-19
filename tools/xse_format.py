@@ -235,7 +235,7 @@ class Checker:
         for entry in block.records:
             name = entry.rec.record
             if name in ("SECTION", "END"):
-                if current is not None and current["tally"] != current["count"]:
+                if current is not None and str(current["tally"]) != current["count"]:
                     block.errors.append((current["line"], "SECTION {}: count={} but {} counted record(s) ({})".format(
                         current["name"], current["count"], current["tally"], ", ".join(current["counted"]))))
                 current = None
@@ -258,7 +258,7 @@ class Checker:
         if not NUMBER.fullmatch(count):
             block.errors.append((entry.line, f"SECTION {section}: count '{count}' is not a number"))
             return None
-        return {"name": section, "line": entry.line, "count": int(count), "tally": 0,
+        return {"name": section, "line": entry.line, "count": strip_zeros(count), "tally": 0,
                 "counted": self.spec.sections[section]}
 
     def check_references(self, block):
@@ -300,7 +300,7 @@ class Checker:
         if lines is not None:
             if not NUMBER.fullmatch(lines):
                 block.errors.append((end_line, f"END lines '{lines}' is not a number"))
-            elif int(lines) != block.xse_lines:
+            elif strip_zeros(lines) != str(block.xse_lines):
                 block.errors.append((end_line, f"END lines={lines} but the block has {block.xse_lines} XSE lines"))
 
         self.check_section_counts(block)
@@ -395,6 +395,11 @@ class Checker:
         out.append(f"Summary: {checked} export(s) checked, {other} of another format version (not checked), "
                    f"{total} error(s)")
         return out, total
+
+
+def strip_zeros(digits):
+    """A count without its leading zeros, compared as text: int() refuses more than 4300 digits."""
+    return digits.lstrip("0") or "0"
 
 
 def error_lines(errors):

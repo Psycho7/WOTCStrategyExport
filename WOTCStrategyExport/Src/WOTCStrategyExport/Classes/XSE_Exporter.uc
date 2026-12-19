@@ -8,8 +8,11 @@
 //
 //  Line format (after the "XSE: " log tag):
 //     <RECORD>|key=value|key=value...
-//  Display strings are escaped: non-ASCII -> \uXXXX, '\' -> \\, '|' -> |,
-//  '=' -> =, newline -> \n, HTML tags stripped.
+//  Display strings are escaped by Esc. HTML tags are stripped first.
+//   - '\' -> \\ and newline -> \n.
+//   - Carriage returns are dropped.
+//   - '|', '=', control characters and anything above '~' -> \uXXXX.
+//     Example: '|' -> \u007C.
 //---------------------------------------------------------------------------------------
 class XSE_Exporter extends Object;
 

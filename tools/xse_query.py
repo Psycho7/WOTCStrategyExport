@@ -63,8 +63,8 @@ def resolve_log_path(log_path: str | None) -> Path:
             found = False
         if found:
             return Path(buf.value) / LOG_SUBDIR / "Launch.log"
-    raise XseError("No log path: pass --log-path, or set XSE_LOG_DIR to the game's Logs folder "
-                   "(Documents/my games/XCOM2 War of the Chosen/XComGame/Logs).")
+    raise XseError("No log path: pass --log-path, or set XSE_LOG_DIR to the game's Logs folder: "
+                   "Documents/my games/XCOM2 War of the Chosen/XComGame/Logs.")
 
 
 @dataclass
@@ -536,10 +536,10 @@ def get_text(sections, full=False, log_path=None, full_hint="--full", visibility
     if any_ids and (no_match or not found):
         where = f"section {', '.join(no_match)}" if no_match else "any section asked for"
         asked = sorted(every | {f"{s}:{i}" for s, v in scoped.items() for i in v})
-        out.append(f"# no record in {where} has the id or template name {', '.join(asked)} "
-                   "(a main record matches by an id field, id or *_id, e.g. MISSION id, ROOM room_id, "
-                   "or by a template name, *_t; a sub-record only by a template name, e.g. M_CHOSEN "
-                   "chosen_t; the whole group is returned)")
+        out.append(f"# no record in {where} has the id or template name {', '.join(asked)}. "
+                   "A main record matches by id or *_id, such as MISSION id or ROOM room_id, "
+                   "or by a template name (*_t). A sub-record matches only by a template name, "
+                   "such as M_CHOSEN chosen_t. Matching groups are returned whole.")
     if omitted:
         out.append(f"# omitted: {', '.join(f'{k}×{v}' for k, v in omitted.items())} ({full_hint} to include)")
     return "\n".join(out + _footer(marks)) + "\n"
@@ -698,8 +698,8 @@ def soldier_text(who, log_path=None, visibility="player") -> str:
     if key.lower() == "squad":
         chosen = [(m, k) for m, k in groups if m.get("in_squad") == "1"]
         if ex.begin.value("screen") != "UISquadSelect":
-            out.append("# not on the squad select screen: in_squad=1 means the soldiers of the last squad "
-                       "who can still go on missions (FORMAT.md, SOLDIER in_squad)")
+            out.append("# not on the squad select screen: here in_squad=1 means soldiers from the last squad "
+                       "who can still go on missions. See FORMAT.md, SOLDIER in_squad.")
         if not chosen:
             out.append("# no soldier has in_squad=1")
     else:
@@ -1675,34 +1675,43 @@ def briefing_text(top=20, log_path=None, visibility="player") -> str:
 
 def main(argv=None) -> int:
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--log-path", help="a Launch.log, a Launch-backup-*.log, or the Logs folder")
+    common.add_argument("--log-path", help="Path to Launch.log, a Launch-backup-*.log file, or the Logs folder.")
     vis = argparse.ArgumentParser(add_help=False, parents=[common])
     vis.add_argument("--visibility", choices=VISIBILITY, default="player",
-                     help="player (default): what the player can know; all; spoiler: only what the player cannot know")
+                     help="player (default): only what the player can know; "
+                          "all: include what the player cannot know; "
+                          "spoiler: only what the player cannot know.")
     p = argparse.ArgumentParser(description="Read WOTCStrategyExport exports from Launch.log.")
     sub = p.add_subparsers(dest="cmd", required=True)
-    r = sub.add_parser("read", parents=[vis], help="latest complete export, decoded")
-    r.add_argument("--all", action="store_true", help="every export in the log")
-    r.add_argument("--raw", action="store_true", help="do not decode \\uXXXX escapes")
-    sub.add_parser("status", parents=[common], help="which export is latest and what came after it")
-    g = sub.add_parser("get", parents=[vis], help="sections of the latest export")
-    g.add_argument("sections", nargs="+", help="section names, or 'all'")
-    g.add_argument("--full", action="store_true", help="do not omit long text, base items, completed research")
+    r = sub.add_parser("read", parents=[vis], help="Print the latest complete export, decoded.")
+    r.add_argument("--all", action="store_true", help="Print every complete export in the log.")
+    r.add_argument("--raw", action="store_true", help="Keep \\uXXXX escapes undecoded.")
+    sub.add_parser("status", parents=[common], help="Show which export is latest and what was logged after it.")
+    g = sub.add_parser("get", parents=[vis], help="Print selected sections from the latest export.")
+    g.add_argument("sections", nargs="+", help="Section names to print, or 'all'.")
+    g.add_argument("--full", action="store_true",
+                   help="Include what is omitted by default: long text, base items, and completed research.")
     g.add_argument("--id", action="append", dest="ids", metavar="ID",
-                   help="only the main records with this id (id, *_id) or template name (*_t), or with a "
-                        "sub-record that has it as a template name (sub-record id fields do not count), "
-                        "each with all its sub-records; repeat for more. SECTION:ID picks only in that "
-                        "section; a section no id applies to is returned whole")
-    ro = sub.add_parser("roster", parents=[common], help="soldiers by rank, one line each: main force and the rest")
-    ro.add_argument("--top", type=int, default=20, help="how many soldiers are the main force (default 20)")
+                   help="Filter to main records matching this id (id or *_id) or template name (*_t), "
+                        "or having a sub-record with this template name. Sub-record id fields do not count. "
+                        "Matching groups are returned whole. Repeat --id for more values. "
+                        "Use SECTION:ID to filter only that section; sections with no id applied are returned whole.")
+    ro = sub.add_parser("roster", parents=[common],
+                        help="List soldiers one per line by rank: main force and the rest.")
+    ro.add_argument("--top", type=int, default=20,
+                    help="Number of soldiers in the main force. Default: 20.")
     ro.add_argument("--visibility", choices=("player", "all"), default="player")
-    br = sub.add_parser("briefing", parents=[common], help="strategic briefing: facts and rule-computed values")
-    br.add_argument("--top", type=int, default=20, help="how many soldiers are the main force (default 20)")
+    br = sub.add_parser("briefing", parents=[common],
+                        help="Show a strategic briefing of facts and rule-computed values.")
+    br.add_argument("--top", type=int, default=20,
+                    help="Number of soldiers in the main force. Default: 20.")
     br.add_argument("--visibility", choices=("player", "all"), default="player")
-    s = sub.add_parser("soldier", parents=[vis], help="one soldier, or 'squad'")
-    s.add_argument("who", help="soldier id, name or nickname (or part of one), or 'squad'")
-    e = sub.add_parser("explain", help="what FORMAT.md says about records, fields or sections")
-    e.add_argument("names", nargs="+", help="SOLDIER, M_ENEMIES.cached_fl, a field name, or a section heading")
+    s = sub.add_parser("soldier", parents=[vis], help="Show one soldier or 'squad'.")
+    s.add_argument("who", help="Soldier id, name, nickname, part of a name or nickname, or 'squad'.")
+    e = sub.add_parser("explain", help="Show FORMAT.md notes for records, fields, or sections.")
+    e.add_argument("names", nargs="+",
+                   help="Names to explain: a record (SOLDIER), a field (M_ENEMIES.cached_fl or bare name), "
+                        "or a section heading.")
     a = p.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")

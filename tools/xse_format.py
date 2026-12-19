@@ -443,7 +443,7 @@ def read_log(path: Path) -> str:
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="Check the WOTCStrategyExport lines of a Launch.log "
                                             "against XseExportSpec.json.")
-    p.add_argument("--log-path", help="a Launch.log or a Launch-backup-*.log (default: the game's Launch.log)")
+    p.add_argument("--log-path", help="Path to Launch.log or Launch-backup-*.log. Defaults to the game's Launch.log.")
     a = p.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")

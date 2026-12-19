@@ -1327,9 +1327,14 @@ class _Briefing:
                     units.append(int(m[1]) / dist[rid])
         unit = Counter(units).most_common(1)[0][0] if units else None
 
+        def contacted(rid):
+            """Contacted already, or being scanned for contact: not a step of the path."""
+            r = regions[rid]
+            return r.get("level") in ("contact", "outpost") or r.get("scan") == "contact"
+
         def cost(rid):
             r = regions[rid]
-            if r.get("level") in ("contact", "outpost") or r.get("scan") == "contact":
+            if contacted(rid):
                 return 0, True
             m = re.search(r"Intel:(\d+)", r.get("cost_t", "")) if r.get("next") == "contact" else None
             if m:
@@ -1355,7 +1360,7 @@ class _Briefing:
                         continue
                     total = best[cur][0] + c
                     if n not in best or total < best[n][0]:
-                        best[n] = (total, best[cur][1] + ([(n, c, exact)] if c else []))
+                        best[n] = (total, best[cur][1] + ([] if contacted(n) else [(n, c, exact)]))
                         frontier.append(n)
             return best.get(target, (None, None))[1]
         return unit, path

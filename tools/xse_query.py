@@ -341,14 +341,18 @@ _AFTER_HINTS = {
 }
 
 
+def _ago(t, now):
+    """How long before now t was: "14 min ago", from two hours on "2 h 5 min ago"; never negative."""
+    mins = max(0, int((now - t).total_seconds() // 60))
+    return f"{mins} min ago" if mins < 120 else f"{mins // 60} h {mins % 60} min ago"
+
+
 def _real_time_line(log):
     """When the export was written and the log last written, in local time, and how long ago."""
     now = datetime.now()
 
     def at(t):
-        mins = max(0, int((now - t).total_seconds() // 60))
-        ago = f"{mins} min" if mins < 120 else f"{mins // 60} h {mins % 60} min"
-        return f"{t:%Y-%m-%d %H:%M:%S} ({ago} ago)"
+        return f"{t:%Y-%m-%d %H:%M:%S} ({_ago(t, now)})"
     parts = []
     if log.opened and log.begin_secs and log.begin_secs[-1] is not None:
         parts.append("exported=" + at(log.opened + timedelta(seconds=log.begin_secs[-1])))
@@ -1000,9 +1004,7 @@ class _Briefing:
             parts[0] += f" selected_mission={ex.begin.value('selected_mission')}"
         if log.opened and log.begin_secs and log.begin_secs[-1] is not None:
             t = log.opened + timedelta(seconds=log.begin_secs[-1])
-            mins = max(0, int((datetime.now() - t).total_seconds() // 60))
-            parts.append(f"exported {t:%Y-%m-%d %H:%M} ({mins} min ago)" if mins < 120
-                         else f"exported {t:%Y-%m-%d %H:%M} ({mins // 60} h {mins % 60} min ago)")
+            parts.append(f"exported {t:%Y-%m-%d %H:%M} ({_ago(t, datetime.now())})")
         if log.after:
             last = parse_record(log.after[-1])
             parts.append("after: " + (f"PHASE (tactical) seq={last.value('seq')}" if last.type == "PHASE"

@@ -12,8 +12,7 @@ build.cmd debug
 
 - 构建工具使用 X2ModBuildCommon，位于 `.scripts\X2ModBuildCommon`，对应上游 commit 14e97e1。
 - 把输出重定向到 `build_last.log` 时，编译日志会写到这个文件里。
-- 编译成功后，mod 自动复制到
-  `D:\SteamLibrary\steamapps\common\XCOM 2\XCom2-WarOfTheChosen\XComGame\Mods\WOTCStrategyExport`。
+- 编译成功后，mod 自动复制到游戏的 `XComGame\Mods\WOTCStrategyExport` 目录。游戏路径在 `build.cmd` 里配置。
 - `build.cmd` 会清空 `PSModulePath`。如果不清空，从 PowerShell 7 启动 Windows PowerShell 5.1 时会找不到 `Get-FileHash`。
 
 ## 触发

@@ -719,10 +719,11 @@ def soldier_groups(ex):
     return [g for g in group_section(ex.sections["soldiers"][1], ex.spec) if g[0].type == "SOLDIER"]
 
 
-def roster_order(groups):
+def roster_order(groups, vis):
     """Soldiers in the barracks (captured soldiers left out) by rank (highest first), then id: the
-    order of the roster, whose first N are the main force. FORMAT.md, 主力名单."""
-    here = [g for g in groups if g[0].get("captured") != "1"]
+    order of the roster, whose first N are the main force. FORMAT.md, 主力名单. Leaving the captured
+    out agrees with the barracks screen, so it does not mark SOLDIER.captured."""
+    here = [g for g in groups if vis.fields(g[0]).get("captured") != "1"]
     return sorted(here, key=lambda g: (-_int(g[0].value("rank_n")), _int(g[0].value("id"))))
 
 
@@ -739,7 +740,7 @@ def _pv(v):
 def roster_lines(ex, vis, top):
     """ROSTER_MAIN for the first top soldiers in roster order, ROSTER_REST for the others."""
     lines = []
-    for n, (main, kids) in enumerate(roster_order(soldier_groups(ex))):
+    for n, (main, kids) in enumerate(roster_order(soldier_groups(ex), vis)):
         s = vis.fields(main)
         if s is None:
             continue
@@ -796,13 +797,18 @@ def roster_text(top=20, log_path=None, visibility="player") -> str:
     if "soldiers" not in ex.sections:
         return "\n".join(out + ["# section 'soldiers' is not in this export"]) + "\n"
     top = max(0, int(top))
-    here = roster_order(groups)
-    captured = [g[0].value("id") for g in groups if g[0].get("captured") == "1"]
+    vis = Visible(ex, visibility)
+    here = roster_order(groups, vis)
+    captured = []
+    for main, _ in groups:
+        s = vis.fields(main)
+        if s.get("captured") == "1":
+            s.use("captured")   # the ids are in the output
+            captured.append(s.use("id"))
     out.append(f"# roster: {len(here)} soldiers by rank (highest first), then id; the first "
                f"{min(top, len(here))} are ROSTER_MAIN (top={top}), the rest ROSTER_REST")
     if captured:
         out.append(f"# captured soldiers are not in the roster: {', '.join(captured)} (soldier <id> shows one)")
-    vis = Visible(ex, visibility)
     out += roster_lines(ex, vis, top)
     return "\n".join(out + _footer(vis.marks)) + "\n"
 
@@ -905,7 +911,7 @@ class _Briefing:
     def soldiers(self):
         """(fields, sub-record fields by type) of the soldiers in the barracks, in roster order."""
         out = []
-        for main, kids in roster_order(soldier_groups(self.ex)):
+        for main, kids in roster_order(soldier_groups(self.ex), self.vis):
             s = self.vis.fields(main)
             if s is None:
                 continue
@@ -918,7 +924,11 @@ class _Briefing:
         return out
 
     def captured(self):
-        return [f for f in self.recs("SOLDIER") if f.get("captured") == "1"]
+        """The captured soldiers. Their ids are in B_CHOSEN, so SOLDIER.captured is marked."""
+        out = [f for f in self.recs("SOLDIER") if f.get("captured") == "1"]
+        for f in out:
+            f.use("captured")
+        return out
 
     # --- header --------------------------------------------------------------------------------
     def header(self):
@@ -970,7 +980,7 @@ class _Briefing:
             return _int(net.use("month_end_h")), False
         for e in self.recs("EVENT"):
             if "空投补给" in e.get("text", "") and _int(e.get("hours"), -1) >= 0:
-                return _int(e.get("hours")), True
+                return _int(e.use("hours")), True
         return None, False
 
     def clock(self):
@@ -1409,7 +1419,7 @@ class _Briefing:
             return f"{rg.get('region')} {rg.get('cost', '')}{afford}{cap} {rg.get('next_days', '')}d"
         b.add("contact", [opt(rg) for rg in regions.values() if rg.get("next") == "contact"])
         b.add("outpost", [opt(rg) for rg in regions.values() if rg.get("next") == "outpost"])
-        b.add("scanning", [f"{rg.get('region')} {rg.get('scan')} {rg.get('scan_hours')}h"
+        b.add("scanning", [f"{rg.get('region')} {rg.get('scan')} {rg.use('scan_hours', None)}h"
                            for rg in regions.values() if rg.get("scan")])
         cap = []
         rooms = self.recs("ROOM")
@@ -1507,7 +1517,7 @@ class _Briefing:
                 if a.get("action_t") in HUNT_STEPS and a.get("faction_t") == rival:
                     ranks = [_int(s.get("min_rank")) for s in staff.get(a.get("action_id"), []) if s.get("min_rank")]
                     hunt.append(f"{a.get('action_id')}:{HUNT_STEPS[a.get('action_t')]}:{a.get('status')}"
-                                + (f":rank>={max(ranks)}" if ranks else "") + f":{a.get('hours', '')}h")
+                                + (f":rank>={max(ranks)}" if ranks else "") + f":{a.use('hours')}h")
             b.add("hunt_actions", hunt)
             for main, kids in missions:
                 if main.type == "MISSION" and main.value("source_t") == "MissionSource_ChosenStronghold" and any(
@@ -1535,7 +1545,7 @@ class _Briefing:
         me_h, me_est = self.month_end()
         b = self.line("B_COVERT").add("kind", "slot")
         if busy:
-            h = _int(busy[0].get("hours"), -1)
+            h = _int(busy[0].use("hours"), -1)
             b.add("busy_action_id", busy[0].use("action_id")).add("busy", busy[0].use("action")).add("h", h)
             if me_h is not None and h >= 0:
                 b.add("month_end_h", me_h).add("free_before_month_end_h", max(0, me_h - h)).add("est", "1")

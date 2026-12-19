@@ -688,6 +688,13 @@ class IssuesTest(TempLogs):
         self.assertIn("# not shown in the game UI (may differ from the screen; see FORMAT.md): SOLDIER.ap_hidden",
                       player)
 
+    def test_roster_marks_captured_ids(self):
+        out = xq.roster_text(log_path=str(self.write("captured.log", *briefing_export())))
+        self.assertIn("# captured soldiers are not in the roster: 9 (soldier <id> shows one)", out)
+        self.assertEqual(out.splitlines()[-1],
+                         "# not shown in the game UI (may differ from the screen; see FORMAT.md): SOLDIER.captured")
+        self.assertNotIn("SOLDIER.captured", xq.roster_text(log_path=self.path))   # nobody captured
+
 
 def briefing_export(seq=1, extra_threats=(), extra_soldiers=(), events=None):
     """An export for briefing: contacts A (outpost) - B (can contact, 30 intel) - C (locked, with a
@@ -998,6 +1005,29 @@ class BriefingTest(TempLogs):
         self.assertIn("top=1 visibility=player", r.stdout)
         with self.assertRaises(xq.XseError):
             xq.briefing_text(log_path=path, visibility="spoiler")
+
+    @staticmethod
+    def ui_hidden(out):
+        """The fields of the "# not shown in the game UI" footer."""
+        line = next((l for l in out.splitlines() if l.startswith("# not shown in the game UI")), "")
+        return line.partition(": ")[2].split(", ") if line else []
+
+    def test_ui_hidden_values_are_marked(self):
+        # The ids of captured soldiers are in B_CHOSEN captured_ids
+        out = xq.briefing_text(log_path=self.launch(*briefing_export()))
+        self.assertIn("B_CHOSEN|kind=rescue|captured_ids=9:Chosen_Assassin", out)
+        self.assertIn("SOLDIER.captured", self.ui_hidden(out))
+        # The month end from the event list's supply drop: its hours are in B_CLOCK and B_COVERT
+        drop = "EVENT|pos=1|text=\\u7A7A\\u6295\\u8865\\u7ED9|kind=resistance|hours=100|days=5"
+        out = xq.briefing_text(log_path=self.launch(*briefing_export(events=[drop])))
+        self.assertIn("|kind=month_end|", out)
+        self.assertIn("EVENT.hours", self.ui_hidden(out))
+        # A region scanning while the Avenger is elsewhere: its hours are in B_NET scanning
+        scanning = [x + "|scan=contact|scan_hours=50|scan_days=3" if x.startswith("REGION|region_id=2|") else x
+                    for x in scan_export()]
+        out = xq.briefing_text(log_path=self.launch(*scanning))
+        self.assertIn("|scanning=Beta contact 50h|", out)
+        self.assertIn("REGION.scan_hours", self.ui_hidden(out))
 
     def test_every_record_is_explained(self):
         out = xq.briefing_text(log_path=self.launch(*briefing_export()), visibility="all")

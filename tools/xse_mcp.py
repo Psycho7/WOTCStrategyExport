@@ -145,7 +145,7 @@ def roster(
 ) -> str:
     """Return barracks soldiers, one line each, sorted by rank (highest first), then id.
 
-    Every line has id, name, nickname, rank, and class.
+    Every line has id, name, rank, and class, plus nick when the soldier has a nickname.
     - The first `top` soldiers add main-force planning fields: status and recovery days,
       mental state, will, combat intelligence, AP, chips, primary weapon and its upgrade slots,
       armor, and bond.

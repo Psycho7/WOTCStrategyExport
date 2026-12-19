@@ -484,6 +484,32 @@ class VisibilityTest(TempLogs):
         self.assertIn("# no spoilers for this soldier", xq.soldier_text("1", log_path=self.launch(*export())
                                                                          , visibility="spoiler"))
 
+    def test_get_by_id_sees_only_what_visibility_shows(self):
+        # player: a spoiler record (S_TRAIT_PENDING) or field (M_ENEMIES.types_t) neither matches nor counts
+        for section, spoiler in (("soldiers", "Trait_Cautious"), ("missions", "AdvTrooperM1")):
+            with self.subTest(spoiler=spoiler):
+                out = xq.get_text([section], log_path=self.path, ids=[spoiler])
+                self.assertIn(f"# no record in section {section} has the id or template name {spoiler}", out)
+                self.assertNotIn("SECTION|", out)
+                self.assertIn("# picked by id: 1 of the 1 record",
+                              xq.get_text([section], log_path=self.path, ids=[spoiler], visibility="all"))
+        # spoiler: a soldier with only spoiler sub-records is still found by its id
+        out = xq.get_text(["soldiers"], log_path=self.path, ids=["1"], visibility="spoiler")
+        self.assertIn("# picked by id: 1 of the 1 record in this section\n"
+                      "S_TRAIT_PENDING|id=1|trait=Cautious|trait_t=Trait_Cautious|desc=d\n", out)
+
+    def test_get_by_id_counts_only_visible_groups(self):
+        # BLACK_MARKET, BM_BUY_HIDDEN and BM_SELL_HIDDEN: the last two are spoiler records
+        valid = str(TOOLS / "tests" / "check-valid.txt")
+        self.assertIn("# picked by id: 1 of the 1 record in this section\nBLACK_MARKET|site_id=1003|state=hidden\n",
+                      xq.get_text(["black_market"], log_path=valid, ids=["1003"]))
+        self.assertIn("# no record in section black_market has the id or template name AimUpgrade_Adv",
+                      xq.get_text(["black_market"], log_path=valid, ids=["AimUpgrade_Adv"]))
+        for visibility in ("all", "spoiler"):
+            with self.subTest(visibility=visibility):
+                self.assertIn("# picked by id: 1 of the 3 records in this section\n",
+                              xq.get_text(["black_market"], log_path=valid, ids=["1003"], visibility=visibility))
+
 
 class UsabilityTest(TempLogs):
     """Real time, the format version, get --id and explain."""
@@ -1062,6 +1088,9 @@ class SpoilerDiffTest(TempLogs):
     @staticmethod
     def outputs(path, visibility):
         calls = {"get all": lambda: xq.get_text(["all"], log_path=path, visibility=visibility),
+                 # ids of spoiler records and fields (S_TRAIT_PENDING, M_ENEMIES), and of plain ones
+                 "get all --id": lambda: xq.get_text(["all"], log_path=path, visibility=visibility,
+                                                     ids=["Trait_Cautious", "AdvTrooperM1", "1", "71", "610"]),
                  "soldier squad": lambda: xq.soldier_text("squad", log_path=path, visibility=visibility),
                  "roster": lambda: xq.roster_text(top=2, log_path=path, visibility=visibility),
                  "briefing": lambda: xq.briefing_text(log_path=path, visibility=visibility)}

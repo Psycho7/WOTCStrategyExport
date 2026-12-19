@@ -409,13 +409,22 @@ def merge_abilities(main, kids):
     return [Record("S_ABILS", [("id", main.get("id")), ("abil", None), ("abil_t", None)], line)] + rest
 
 
-def _matches(group, ids):
+def _shown(spec, group, visibility):
+    """Whether visibility shows any record of the group (main record or sub-record)."""
+    main, kids = group
+    return any(visible_drop(spec, r, visibility) is not None for r in [main] + kids)
+
+
+def _matches(group, ids, spec, visibility):
     """The main record has one of ids as an id field (id, *_id) or template name (*_t), or a
     sub-record has one as a template name. A sub-record's id fields name its parent or another
-    record (S_BOND.mate_id), so they do not count."""
+    record (S_BOND.mate_id), so they do not count. With visibility player, spoiler records and
+    spoiler fields do not match: what player hides cannot be found by id either."""
     main, kids = group
     def has(r, is_key):
-        return any(v is not None and is_key(k) and decode(v) in ids for k, v in r.fields)
+        drop = visible_drop(spec, r, "player") if visibility == "player" else ()
+        return drop is not None and any(v is not None and k not in drop and is_key(k) and decode(v) in ids
+                                        for k, v in r.fields)
     return (has(main, lambda k: k == "id" or k.endswith(("_id", "_t")))
             or any(has(r, lambda k: k.endswith("_t")) for r in kids))
 
@@ -452,10 +461,10 @@ def get_text(sections, full=False, log_path=None, full_hint="--full", visibility
             out.append(f"# section '{name}' is not in this export")
             continue
         header, recs = ex.sections[name]
-        groups = group_section(recs, ex.spec)
+        groups = [g for g in group_section(recs, ex.spec) if _shown(ex.spec, g, visibility)]
         total = len(groups)
         if ids:
-            groups = [g for g in groups if _matches(g, ids)]
+            groups = [g for g in groups if _matches(g, ids, ex.spec, visibility)]
             if not groups:   # a section named only through "all" is left out silently
                 no_match += [name] if name in sections else []
                 continue

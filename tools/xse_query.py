@@ -538,8 +538,11 @@ def get_text(sections, full=False, log_path=None, full_hint="--full", visibility
         asked = sorted(every | {f"{s}:{i}" for s, v in scoped.items() for i in v})
         out.append(f"# no record in {where} has the id or template name {', '.join(asked)}. "
                    "A main record matches by id or *_id, such as MISSION id or ROOM room_id, "
-                   "or by a template name (*_t). A sub-record matches only by a template name, "
-                   "such as M_CHOSEN chosen_t. Matching groups are returned whole.")
+                   "or by a template name (*_t). A sub-record matches by a template name, "
+                   "such as M_CHOSEN chosen_t. A sub-record also matches by the field that names its "
+                   "main record, such as M_ENEMIES id. Other sub-record id fields do not count, "
+                   "such as S_BOND mate_id. Only fields that this visibility shows can match. "
+                   "Matching groups are returned whole.")
     if omitted:
         out.append(f"# omitted: {', '.join(f'{k}×{v}' for k, v in omitted.items())} ({full_hint} to include)")
     return "\n".join(out + _footer(marks)) + "\n"
@@ -1690,11 +1693,15 @@ def main(argv=None) -> int:
     g = sub.add_parser("get", parents=[vis], help="Print selected sections from the latest export.")
     g.add_argument("sections", nargs="+", help="Section names to print, or 'all'.")
     g.add_argument("--full", action="store_true",
-                   help="Include what is omitted by default: long text, base items, and completed research.")
+                   help="Include what is omitted by default: summary and desc fields, infinite inventory "
+                        "items, and completed research.")
     g.add_argument("--id", action="append", dest="ids", metavar="ID",
                    help="Filter to main records matching this id (id or *_id) or template name (*_t), "
-                        "or having a sub-record with this template name. Sub-record id fields do not count. "
-                        "Matching groups are returned whole. Repeat --id for more values. "
+                        "or having a sub-record with this template name. A sub-record's field that names "
+                        "its main record also counts, such as M_ENEMIES id. Other sub-record id fields do "
+                        "not count, such as S_BOND mate_id. Only fields that --visibility shows can match. "
+                        "A matching main record comes back with all of its sub-records, as with --full; "
+                        "--visibility still applies. Repeat --id for more values. "
                         "Use SECTION:ID to filter only that section; sections with no id applied are returned whole.")
     ro = sub.add_parser("roster", parents=[common],
                         help="List soldiers one per line by rank: main force and the rest.")

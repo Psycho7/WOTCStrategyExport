@@ -606,7 +606,13 @@ class UsabilityTest(TempLogs):
         self.assertEqual([l.split("|", 2)[:2] for l in body(xq.get_text(["soldiers"], log_path=path, ids=["1"]))
                           if l.startswith("SOLDIER")], [["SOLDIER", "id=1"]])
         none = xq.get_text(["soldiers", "research"], log_path=path, ids=["9"])
-        self.assertIn("# no record in section soldiers, research has the id or template name 9", none)
+        self.assertIn("# no record in section soldiers, research has the id or template name 9. "
+                      "A main record matches by id or *_id, such as MISSION id or ROOM room_id, "
+                      "or by a template name (*_t). A sub-record matches by a template name, "
+                      "such as M_CHOSEN chosen_t. A sub-record also matches by the field that names its "
+                      "main record, such as M_ENEMIES id. Other sub-record id fields do not count, "
+                      "such as S_BOND mate_id. Only fields that this visibility shows can match. "
+                      "Matching groups are returned whole.\n", none)
         self.assertNotIn("SECTION|", none)
         one = xq.get_text(["threats"], log_path=self.launch(*cohesion_export()), ids=["ViperKing"])
         self.assertIn("SECTION|name=threats|count=1\n# picked by id: 1 of the 1 record in this section\n", one)

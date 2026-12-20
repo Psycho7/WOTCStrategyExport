@@ -1,5 +1,5 @@
 # SECTION count: only the record types the spec lists for the section count, up to the next SECTION or END.
-[0001.00] XSE: XSE|BEGIN|v=12|seq=1|trigger=console|date=2035-03-01T08:00|history=1|realtime=1|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
+[0001.00] XSE: XSE|BEGIN|v=13|seq=1|trigger=console|date=2035-03-01T08:00|history=1|realtime=1|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
 [0001.00] XSE: XSE|SECTION|name=soldiers|count=1
 [0001.00] XSE: XSE|SOLDIER|id=101|name=Test Soldier|nick=|rank=Rookie|rank_n=0|class=Rookie|class_t=Rookie|char_t=Soldier|status=Available|status_n=|status_unit=|hq_status=eStatus_Active|mental=Ready|mental_t=eMentalState_Ready|will=40/40|hp=4/4|aim=65|mob=12|def=0|dodge=0|hack=0|psi=0|in_squad=0|util_slots=1|util_used=0|pcs_slots=0|armor=0
 [0001.00] XSE: XSE|S_ABIL|id=101|abil=Test Ability|abil_t=TestAbility
@@ -18,4 +18,4 @@
 # expect-error 6 SECTION research: count=3 but 2 counted record(s) (R_AVAIL, R_DONE)
 # expect-error 11 SECTION: unknown section 'weather'
 # expect-error 12 SECTION threats: count 'many' is not a number
-# expect-error 13 SECTION threats: count=1 but 2 counted record(s) (DARK_EVENT, CHOSEN, RULER)
+# expect-error 13 SECTION threats: count=1 but 2 counted record(s) (DARK_EVENT, CHOSEN, RULER, RULES)

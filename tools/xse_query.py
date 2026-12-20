@@ -1684,6 +1684,16 @@ def briefing_text(top=20, log_path=None, visibility="player") -> str:
     return "\n".join(_Briefing(log, ex, visibility, max(0, int(top))).build()) + "\n"
 
 
+REPORTS = ("sortie", "timeline", "covert", "guerrilla", "planning")
+
+
+def _report(name, log_path=None, visibility="player", **params) -> str:
+    """Run report tool `name` from tools/xse_<name>.py; each module imports this one, so import it late."""
+    import importlib
+    mod = importlib.import_module(f"xse_{name}")
+    return getattr(mod, f"{name}_text")(log_path=log_path, visibility=visibility, **params)
+
+
 def main(argv=None) -> int:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--log-path", help="Path to Launch.log, a Launch-backup-*.log file, or the Logs folder.")
@@ -1723,6 +1733,21 @@ def main(argv=None) -> int:
     br.add_argument("--visibility", choices=("player", "all"), default="player")
     s = sub.add_parser("soldier", parents=[vis], help="Show one soldier or 'squad'.")
     s.add_argument("who", help="Soldier id, name, nickname, part of a name or nickname, or 'squad'.")
+    rep = argparse.ArgumentParser(add_help=False, parents=[common])
+    rep.add_argument("--visibility", choices=("player", "all"), default="player")
+    so = sub.add_parser("sortie", parents=[rep], help="Report for the selected mission: whom to bring and with what.")
+    so.add_argument("--mission", help="Mission id. Default: the export's selected_mission.")
+    so.add_argument("--who", action="append", help="Soldier id or name for the full tier; repeat. "
+                                                   "Default: soldiers in the squad.")
+    tl = sub.add_parser("timeline", parents=[rep], help="Report: idle capacity and events until month end, "
+                                                        "Avatar Project, and the Chosen.")
+    tl.add_argument("--facility", help="Mission id of an alien facility: add what destroying it changes.")
+    sub.add_parser("covert", parents=[rep], help="Report: covert actions until the month-end refresh.")
+    gu = sub.add_parser("guerrilla", parents=[rep], help="Report: the guerrilla ops to pick from.")
+    gu.add_argument("--top", type=int, default=20, help="Main force size, as in roster. Default: 20.")
+    pl = sub.add_parser("planning", parents=[rep], help="Report: remaining one-time project needs vs stock.")
+    pl.add_argument("--kind", choices=("lab", "shadow", "pg", "schematic", "facility", "upgrade", "gts", "repeat"),
+                    help="List every remaining project of this kind.")
     e = sub.add_parser("explain", help="Show FORMAT.md notes for records, fields, or sections.")
     e.add_argument("names", nargs="+",
                    help="Names to explain: a record (SOLDIER), a field (M_ENEMIES.cached_fl or bare name), "
@@ -1737,6 +1762,11 @@ def main(argv=None) -> int:
                 "soldier": lambda: soldier_text(a.who, a.log_path, a.visibility),
                 "roster": lambda: roster_text(a.top, a.log_path, a.visibility),
                 "briefing": lambda: briefing_text(a.top, a.log_path, a.visibility),
+                "sortie": lambda: _report("sortie", a.log_path, a.visibility, mission=a.mission, who=a.who),
+                "timeline": lambda: _report("timeline", a.log_path, a.visibility, facility=a.facility),
+                "covert": lambda: _report("covert", a.log_path, a.visibility),
+                "guerrilla": lambda: _report("guerrilla", a.log_path, a.visibility, top=a.top),
+                "planning": lambda: _report("planning", a.log_path, a.visibility, kind=a.kind),
                 "explain": lambda: explain_text(a.names)}[a.cmd]()
     except XseError as e:
         print(e)
@@ -1746,4 +1776,6 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    # Report modules import xse_query; make that the running module so XseError is one class.
+    sys.modules.setdefault("xse_query", sys.modules[__name__])
     sys.exit(main())

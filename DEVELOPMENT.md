@@ -259,5 +259,18 @@ War of the Chosen SDK 装好后，还不能直接用命令行编译。先备份�
   - `tle_lock`：没打过天梯的档案里 6 件 TLE 武器都标 1，和装备界面的灰色一致。打过天梯 1 铜牌后应消失；TLE 护甲还没遇到过。
   - 天选者要塞的 `M_CHOSEN`：导出和 briefing 的 `stronghold` 里已出现所属天选者，还没和要塞任务界面对照。
   - 失败倒计时期间的 `AVATAR`：应没有 `facility_doom_h` 和 `fortress_doom_h`，只有 `lose_timer`。需要化身计划满格的存档。
+- **v13**：全部只编译通过，还没进游戏对照。
+  - `projects`：条目和研究、试验场、制造、建造设施四个列表是否一致；`visible`、`unmet` 是否对；解剖项目没有尸体时应为 `visible=0`、`unmet=item`。
+  - `RULES`：`fac_build_d` 的月份取法；`kn_scalar` 的小数写法要启用"诱饵与欺诈"后看。
+  - `RULES` 的 `fac_start_doom`、`doom_grace_h`、`month_h`、`sabotage_doom`、`hunt_steps`：只对过本机配置。`doom_grace_h` 要等失败倒计时解除后看计时器恢复的时刻；`month_h` 要和下一次空投补给的天数对照。
+  - `CHOSEN` 的 `kn_score`、`kn_delta`：月中有俘虏或天选者行动后，kn_delta 应为本月增长；看过月末报告的天选者活动页后应为 0（`ClearMonthActivities` 把它并进分数）。
+  - `CHOSEN` 的 `appear_pct`、`kn_level` 和 `M_CHOSEN` 的 `spawns`：需要天选者出场前后各导出一次。突袭复仇者号任务的 `M_CHOSEN` 应为进攻的天选者。
+  - `COVERT` 的 `risk_up` 和 `level_stale`：后者要有天选者升到哨兵之前就生成的行动。`req_influence` 在另一个行动进行中时也应出现。
+  - `CA_STAFF` 的 `candidates`：和选人界面里没置灰的人对照。
+  - `RES_NETWORK` 的 `ambush_safe_h`：需要打过天选者伏击任务的存档。
+  - `M_REWARD` 的 `rank` / `class`：和任务界面的奖励文字对照。
+  - `INV` 的 `classes`：和装备界面里某兵种能不能选这把武器对照。
+  - `SOLDIER` 的 `will_rec_h`：和兵营里疲惫、动摇士兵的恢复天数对照（没受伤的）。
+  - `FACTION` 的 `hero_class`、`M_DARKEVENT` 的 `de_id`、`S_PERK` 的 `NOT_` 前置（只有 mod 技能会用到）。
 - **其他**：
   - 不在编队里的士兵，包括疲惫、隐秘行动、羁绊和技能。

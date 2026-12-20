@@ -34,7 +34,7 @@
     "INV": {
       "scope": "block",
       "required": ["item", "item_t", "qty", "cat", "tier"],
-      "optional": ["weapon_cat", "infinite", "modified", "upgrades", "upgrades_t", "upg_slots", "upg_used"],
+      "optional": ["weapon_cat", "infinite", "modified", "tle_lock", "upgrades", "upgrades_t", "upg_slots", "upg_used"],
       "uiHidden": ["infinite", "upg_slots", "upg_used"]
     },
     "SOLDIER": {

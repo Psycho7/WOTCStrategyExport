@@ -1,5 +1,5 @@
 {
-  "version": 12,
+  "version": 13,
   "pairField": "seq",
   "records": {
     "BEGIN": {
@@ -34,14 +34,14 @@
     "INV": {
       "scope": "block",
       "required": ["item", "item_t", "qty", "cat", "tier"],
-      "optional": ["weapon_cat", "infinite", "modified", "tle_lock", "upgrades", "upgrades_t", "upg_slots", "upg_used"],
-      "uiHidden": ["infinite", "upg_slots", "upg_used"]
+      "optional": ["weapon_cat", "infinite", "modified", "tle_lock", "upgrades", "upgrades_t", "upg_slots", "upg_used", "classes", "classes_t"],
+      "uiHidden": ["infinite", "upg_slots", "upg_used", "classes", "classes_t"]
     },
     "SOLDIER": {
       "scope": "block",
       "required": ["id", "name", "nick", "rank", "rank_n", "class", "class_t", "char_t", "status", "status_n", "status_unit", "hq_status", "mental", "mental_t", "will", "hp", "aim", "mob", "def", "dodge", "hack", "psi", "in_squad", "util_slots", "util_used", "pcs_slots", "armor"],
-      "optional": ["can_deploy", "grenade_slot", "ammo_slot", "heavy_slot", "comint", "comint_t", "ap", "ap_hidden", "can_rank_up", "perk_available", "will_abil", "will_gear", "aim_abil", "aim_gear", "hp_abil", "hp_gear", "mob_abil", "mob_gear", "hack_abil", "hack_gear", "armor_abil", "armor_gear", "dodge_abil", "dodge_gear", "psi_abil", "psi_gear", "captured", "captor", "captor_t", "captor_id", "rescue_action_id", "rescue_mission_id"],
-      "uiHidden": ["def", "ap_hidden", "can_rank_up", "perk_available", "captured"]
+      "optional": ["can_deploy", "grenade_slot", "ammo_slot", "heavy_slot", "comint", "comint_t", "ap", "ap_hidden", "can_rank_up", "perk_available", "will_abil", "will_gear", "aim_abil", "aim_gear", "hp_abil", "hp_gear", "mob_abil", "mob_gear", "hack_abil", "hack_gear", "armor_abil", "armor_gear", "dodge_abil", "dodge_gear", "psi_abil", "psi_gear", "captured", "captor", "captor_t", "captor_id", "rescue_action_id", "rescue_mission_id", "will_rec_h"],
+      "uiHidden": ["def", "ap_hidden", "can_rank_up", "perk_available", "captured", "will_rec_h"]
     },
     "S_BOND": { "scope": "block", "required": ["id", "mate_id", "mate", "level"], "optional": [] },
     "S_BOND_AVAIL": { "scope": "block", "required": ["id", "mate_id", "mate", "next_level"], "optional": [] },
@@ -115,10 +115,10 @@
       "required": ["id", "source", "source_t", "mission", "mission_t", "op", "region", "region_t", "difficulty", "reward", "can_launch", "squad_max"],
       "optional": ["expires_h", "expiring", "locked", "launch_block", "rank_limit", "max_soldiers"]
     },
-    "M_REWARD": { "scope": "block", "required": ["id", "reward", "reward_t"], "optional": [] },
+    "M_REWARD": { "scope": "block", "required": ["id", "reward", "reward_t"], "optional": ["unit_id", "rank", "class", "class_t"] },
     "M_SITREP": { "scope": "block", "required": ["id"], "optional": ["hidden", "sitrep", "sitrep_t", "negative", "desc"], "uiHidden": ["hidden"] },
-    "M_DARKEVENT": { "scope": "block", "required": ["id", "hidden", "de", "de_t", "pre"], "optional": ["summary"] },
-    "M_CHOSEN": { "scope": "block", "required": ["id", "chosen", "class", "chosen_t"], "optional": [] },
+    "M_DARKEVENT": { "scope": "block", "required": ["id", "hidden", "de", "de_t", "pre", "de_id"], "optional": ["summary"] },
+    "M_CHOSEN": { "scope": "block", "required": ["id", "chosen", "class", "chosen_t"], "optional": ["appear_pct", "spawns"], "uiHidden": ["appear_pct"], "spoiler": ["spawns"] },
     "M_ENEMIES": {
       "scope": "block",
       "uiHidden": ["count", "types", "types_t", "unknown_types", "cached_fl", "cached_al"],
@@ -185,9 +185,9 @@
     "GTS_UNLOCK": {
       "scope": "block",
       "required": ["unlock", "unlock_t", "summary"],
-      "optional": ["purchased", "cost", "cost_t", "afford", "can_buy", "req", "classes_t"]
+      "optional": ["purchased", "cost", "cost_t", "afford", "can_buy", "req", "classes", "classes_t"]
     },
-    "RES_NETWORK": { "scope": "block", "required": ["contacts", "contact_researched", "outpost_researched"], "optional": ["instant_contacts", "free_contact", "month_end_h"], "uiHidden": ["month_end_h"] },
+    "RES_NETWORK": { "scope": "block", "required": ["contacts", "contact_researched", "outpost_researched"], "optional": ["instant_contacts", "free_contact", "month_end_h", "covert_started_this_month", "ambush_safe_h"], "uiHidden": ["month_end_h", "covert_started_this_month", "ambush_safe_h"] },
     "CONTINENT": {
       "scope": "block",
       "required": ["continent_id", "continent", "continent_t"],
@@ -204,27 +204,27 @@
     "FACTION": {
       "scope": "block",
       "required": ["faction_id", "known"],
-      "optional": ["faction", "faction_t", "faction_name", "influence", "influence_level", "order_slots", "next_slot_locked"]
+      "optional": ["faction", "faction_t", "faction_name", "influence", "influence_level", "order_slots", "next_slot_locked", "hero_class", "hero_class_t"]
     },
     "R_ORDER": { "scope": "block", "required": ["column", "slot"], "optional": ["empty", "card", "card_t", "card_faction_t", "summary"] },
     "R_HAND": { "scope": "block", "required": [], "optional": ["empty", "card", "card_t", "card_faction_t", "summary"] },
     "COVERT": {
       "scope": "block",
       "required": ["action_id", "status", "faction", "faction_t", "objective", "action", "action_t", "hours", "days", "location", "cost", "cost_t", "afford"],
-      "optional": ["new", "req_influence", "availability_unchecked", "bond_bonus", "reward", "reward_details", "can_begin", "risks", "risks_t", "ambush"],
-      "uiHidden": ["hours"]
+      "optional": ["new", "req_influence", "availability_unchecked", "bond_bonus", "reward", "reward_details", "can_begin", "risks", "risks_t", "ambush", "risk_up", "risk_up_t", "level_stale"],
+      "uiHidden": ["hours", "risk_up", "risk_up_t", "level_stale"]
     },
     "CA_STAFF": {
       "scope": "block",
       "required": ["action_id", "slot", "type", "slot_t"],
-      "optional": ["required", "optional", "famous", "unit", "unit_id", "empty", "label", "min_rank", "req_class_t", "reward", "reward_t"]
+      "optional": ["required", "optional", "famous", "unit", "unit_id", "empty", "label", "min_rank", "req_class_t", "reward", "reward_t", "candidates"]
     },
     "CA_COST": { "scope": "block", "required": ["action_id", "slot", "cost", "cost_t", "afford"], "optional": ["purchased", "reward", "reward_t"] },
     "AVATAR": {
       "scope": "block",
       "required": ["doom"],
-      "optional": ["meter_hidden", "lose_timer", "new_facility_weeks", "retaliation_weeks", "accelerating", "facility_doom_h", "fortress_doom_h"],
-      "uiHidden": ["accelerating", "facility_doom_h", "fortress_doom_h"],
+      "optional": ["meter_hidden", "lose_timer", "new_facility_weeks", "retaliation_weeks", "accelerating", "facility_doom_h", "fortress_doom_h", "chosen_missions_since"],
+      "uiHidden": ["accelerating", "facility_doom_h", "fortress_doom_h", "chosen_missions_since"],
       "spoiler": ["facility_doom_h", "fortress_doom_h"]
     },
     "DOOM_SOURCE": { "scope": "block", "required": ["mission_id", "source_t", "region", "doom"], "optional": [] },
@@ -236,7 +236,8 @@
     "CHOSEN": {
       "scope": "block",
       "required": ["chosen_id", "known"],
-      "optional": ["chosen", "nickname", "class", "chosen_t", "defeated", "knowledge_pct", "encounters", "extracts", "captured", "action", "action_t", "hunt_stage", "rival_faction", "rival_faction_t"]
+      "optional": ["chosen", "nickname", "class", "chosen_t", "defeated", "knowledge_pct", "encounters", "extracts", "captured", "action", "action_t", "hunt_stage", "rival_faction", "rival_faction_t", "appear_pct", "missions_since", "kn_level", "kn_score", "kn_delta", "kn_scalar"],
+      "uiHidden": ["appear_pct", "missions_since", "kn_level", "kn_score", "kn_delta", "kn_scalar"]
     },
     "CHOSEN_TRAIT": { "scope": "block", "required": ["chosen_id", "kind", "slot"], "optional": ["hidden", "trait", "trait_t", "desc"] },
     "RULER": { "scope": "block", "required": ["ruler", "ruler_t", "seen"], "optional": ["defeated"], "uiHidden": ["ruler", "ruler_t", "seen", "defeated"] },
@@ -288,6 +289,30 @@
       "required": ["item", "item_t", "qty"],
       "optional": ["interest", "batch", "price", "price_pending"]
     },
+    "RULES": {
+      "scope": "block",
+      "required": [],
+      "optional": ["kn_month", "kn_capture", "kn_extract", "kn_retaliation", "kn_levels", "fac_doom_h", "fortress_doom_h", "fac_doom_add", "doom_accel", "fac_build_first_d", "fac_build_d", "lose_h", "chosen_gap", "fortress_doom_add", "fac_destroy_h", "fac_max", "de_doom", "de_fac_cut_d", "fac_start_doom", "doom_grace_h", "month_h", "sabotage_doom", "hunt_steps", "rank_names"],
+      "uiHidden": ["kn_month", "kn_capture", "kn_extract", "kn_retaliation", "kn_levels", "fac_doom_h", "fortress_doom_h", "fac_doom_add", "doom_accel", "fac_build_first_d", "fac_build_d", "lose_h", "chosen_gap", "fortress_doom_add", "fac_destroy_h", "fac_max", "de_doom", "de_fac_cut_d", "fac_start_doom", "doom_grace_h", "month_h", "sabotage_doom", "hunt_steps", "rank_names"]
+    },
+    "PJ": {
+      "scope": "block",
+      "required": ["kind", "pj", "pj_t", "visible", "cost_t", "meets_req"],
+      "optional": ["cost_n", "unmet", "req_tech", "req_tech_t", "req_item", "req_item_t", "req_item_alt", "req_item_alt_t", "req_qty", "req_qty_t", "req_equip", "req_equip_t", "equip_any", "req_fac", "req_fac_t", "req_upg", "req_upg_t", "req_obj", "req_obj_t", "req_sci", "req_eng", "req_rank", "req_class", "req_class_t", "special", "special_fn", "autopsy", "inspired", "fac", "fac_t", "fac_built"],
+      "uiHidden": ["visible", "unmet", "special", "special_fn"]
+    },
+    "PJ_ALT": {
+      "scope": "block",
+      "required": ["pj_t", "i", "meets"],
+      "optional": ["req_tech", "req_tech_t", "req_item", "req_item_t"],
+      "uiHidden": ["meets"]
+    },
+    "PJ_REPEAT": {
+      "scope": "block",
+      "required": ["kind", "pj", "pj_t", "cost_t", "meets_req", "visible"],
+      "optional": ["cost_n"],
+      "uiHidden": ["visible"]
+    },
     "END": { "scope": "block", "required": ["seq", "lines"], "optional": [] },
     "SKIP": {
       "scope": "outside",
@@ -317,11 +342,12 @@
     "gts": ["GTS_UNLOCK"],
     "resistance": ["CONTINENT", "REGION", "FACTION"],
     "covert_actions": ["COVERT"],
-    "threats": ["DARK_EVENT", "CHOSEN", "RULER"],
+    "threats": ["DARK_EVENT", "CHOSEN", "RULER", "RULES"],
     "events": ["EVENT"],
     "recruits": ["RECRUIT"],
     "scan_sites": ["SCAN_SITE"],
-    "black_market": ["BM_BUY", "BM_SELL"]
+    "black_market": ["BM_BUY", "BM_SELL"],
+    "projects": ["PJ", "PJ_REPEAT"]
   },
   "refs": [
     { "from": "BEGIN.selected_mission", "to": ["MISSION.id"] },
@@ -345,7 +371,8 @@
     { "from": "STAFF.room_id", "to": ["ROOM.room_id"] },
     { "from": "M_REWARD.id", "to": ["MISSION.id"] },
     { "from": "M_SITREP.id", "to": ["MISSION.id"] },
-    { "from": "M_DARKEVENT.id", "to": ["MISSION.id"] },
+    { "from": "M_DARKEVENT.id", "to": ["MISSION.id"], "parent": true },
+    { "from": "M_DARKEVENT.de_id", "to": ["DARK_EVENT.de_id"] },
     { "from": "M_CHOSEN.id", "to": ["MISSION.id"] },
     { "from": "M_ENEMIES.id", "to": ["MISSION.id"] },
     { "from": "R_STAFF.room_id", "to": ["ROOM.room_id"] },
@@ -361,6 +388,7 @@
     { "from": "CHOSEN_TRAIT.chosen_id", "to": ["CHOSEN.chosen_id"] },
     { "from": "EVENT.action_id", "to": ["COVERT.action_id"] },
     { "from": "SCAN_SITE.continent_id", "to": ["CONTINENT.continent_id"] },
-    { "from": "SCAN_SITE.faction_id", "to": ["FACTION.faction_id"] }
+    { "from": "SCAN_SITE.faction_id", "to": ["FACTION.faction_id"] },
+    { "from": "PJ_ALT.pj_t", "to": ["PJ.pj_t"] }
   ]
 }

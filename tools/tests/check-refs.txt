@@ -2,15 +2,15 @@
 # ids must match a record of the given type in the same export, before or after it.
 # S_BOND / S_BOND_AVAIL mate_id is not checked: the mate may be dead or captured.
 [0001.00] XSE: XSE|PHASE|phase=tactical|seq=1|campaign=|date=2035-03-01T09:00|mission=Operation Test|mission_id=999
-[0002.00] XSE: XSE|BEGIN|v=12|seq=2|trigger=console|date=2035-03-01T08:00|history=12|realtime=100|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid|selected_mission=402
+[0002.00] XSE: XSE|BEGIN|v=13|seq=2|trigger=console|date=2035-03-01T08:00|history=12|realtime=100|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid|selected_mission=402
 [0002.00] XSE: XSE|CAMPAIGN|campaign=|status=missing
 [0002.00] XSE: XSE|MISSION|id=401|source=Test|source_t=MissionSource_Test|mission=Test|mission_t=Test|op=Test|region=Test|region_t=WorldRegion_Test|difficulty=Easy|reward=|can_launch=1|squad_max=6
 [0002.00] XSE: XSE|END|seq=2|lines=4
-[0002.00] XSE: XSE|BEGIN|v=12|seq=3|trigger=console|date=2035-03-01T08:00|history=13|realtime=100|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid|selected_mission=401
+[0002.00] XSE: XSE|BEGIN|v=13|seq=3|trigger=console|date=2035-03-01T08:00|history=13|realtime=100|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid|selected_mission=401
 [0002.00] XSE: XSE|CAMPAIGN|campaign=|status=missing
 [0002.00] XSE: XSE|MISSION|id=401|source=Test|source_t=MissionSource_Test|mission=Test|mission_t=Test|op=Test|region=Test|region_t=WorldRegion_Test|difficulty=Easy|reward=|can_launch=1|squad_max=6
 [0002.00] XSE: XSE|END|seq=3|lines=4
-[0001.00] XSE: XSE|BEGIN|v=12|seq=1|trigger=console|date=2035-03-01T08:00|history=1|realtime=1|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
+[0001.00] XSE: XSE|BEGIN|v=13|seq=1|trigger=console|date=2035-03-01T08:00|history=1|realtime=1|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
 [0001.00] XSE: XSE|SOLDIER|id=101|name=Test Soldier|nick=|rank=Rookie|rank_n=0|class=Rookie|class_t=Rookie|char_t=Soldier|status=Available|status_n=|status_unit=|hq_status=eStatus_Active|mental=Ready|mental_t=eMentalState_Ready|will=40/40|hp=4/4|aim=65|mob=12|def=0|dodge=0|hack=0|psi=0|in_squad=0|util_slots=1|util_used=0|pcs_slots=0|armor=0
 [0001.00] XSE: XSE|S_ITEM|id=102|slot=eInvSlot_Armor|item=Test Armor|item_t=TestArmor
 [0001.00] XSE: XSE|S_BOND|id=101|mate_id=103|mate=Dead Soldier|level=1

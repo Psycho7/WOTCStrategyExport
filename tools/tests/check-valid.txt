@@ -3,7 +3,7 @@
 [0001.50] XSE: XSE|SKIP|trigger=avenger_open|reason=unchanged|load=1|history=10
 [0001.60] XSE: XSE|SKIP|trigger=choose_research_open|reason=not_on_trigger_screen|screen=UIAlert
 [0001.70] XSE: XSE|SKIP|trigger=console|reason=not_in_strategy
-[0002.00] XSE: XSE|BEGIN|v=12|seq=1|trigger=mission_screen_open|date=2035-03-01T08:00|history=11|realtime=100|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIMission_GOps|selected_mission=401
+[0002.00] XSE: XSE|BEGIN|v=13|seq=1|trigger=mission_screen_open|date=2035-03-01T08:00|history=11|realtime=100|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIMission_GOps|selected_mission=401
 [0002.00] XSE: XSE|CAMPAIGN|campaign=03/01/2035 08:00:00|difficulty=Veteran|difficulty_n=1|tactical_difficulty_n=1|strategy_difficulty_n=1|game_length_n=3|ironman=0|tutorial=0|xpack_narrative=1|integrated_dlc=1|second_wave=Test Option,|second_wave_t=TestOption,UnknownOption|narrative_dlc_t=DLC_2|required_dlc_t=
 [0002.00] XSE: XSE|ENCTEST|raw=Ranger|esc=Ranger
 [0002.00] XSE: XSE|SECTION|name=resources|count=1
@@ -35,7 +35,7 @@
 [0002.00] XSE: XSE|MISSION|id=401|source=GUERRILLA OP|source_t=MissionSource_GuerillaOp|mission=Recover the item|mission_t=RecoverItem|op=Operation Test|region=Test Region|region_t=WorldRegion_Test|difficulty=Moderate|reward=Supplies|expires_h=20|expiring=1|can_launch=1|max_soldiers=6|squad_max=5
 [0002.00] XSE: XSE|M_REWARD|id=401|reward=50 Supplies|reward_t=Reward_Supplies
 [0002.00] XSE: XSE|M_SITREP|id=401|sitrep=Test Sitrep|sitrep_t=TestSitRep|negative=1|desc=A test sitrep
-[0002.00] XSE: XSE|M_DARKEVENT|id=401|hidden=0|de=Test Event|de_t=DarkEvent_Test|summary=A test dark event|pre=Stop it
+[0002.00] XSE: XSE|M_DARKEVENT|id=401|hidden=0|de=Test Event|de_t=DarkEvent_Test|summary=A test dark event|pre=Stop it|de_id=701
 [0002.00] XSE: XSE|M_CHOSEN|id=401|chosen=Test Chosen|class=Assassin|chosen_t=Chosen_Assassin
 [0002.00] XSE: XSE|M_ENEMIES|id=401|status=ok|count=6|types=Trooper|types_t=AdvTrooperM1|unknown_types=1|cached_fl=2|cached_al=1|shadow_count=6|shadow_crew=Trooper, \u672A\u77E5
 [0002.00] XSE: XSE|MISSION|id=402|source=COUNCIL|source_t=MissionSource_Council|mission=Test|mission_t=Test|op=Operation Other|region=Other Region|region_t=WorldRegion_Other|difficulty=Easy|reward=Intel|can_launch=1|squad_max=6
@@ -109,7 +109,7 @@
 [0002.00] XSE: XSE|END|seq=1|lines=104
 [0003.00] XSE: XSE|PHASE|phase=tactical|seq=2|campaign=03/01/2035 08:00:00|date=2035-03-01T09:00|mission=Operation Test|mission_id=401
 [0004.00] XSE: XSE|PHASE|phase=tactical|seq=3|campaign=|date=2035-03-01T09:00
-[0002.00] XSE: XSE|BEGIN|v=12|seq=4|trigger=console|date=2035-03-01T12:00|history=14|realtime=100|load=2|load_kind=from_tactical|rewind=0|campaign_changed=0|screen=
+[0002.00] XSE: XSE|BEGIN|v=13|seq=4|trigger=console|date=2035-03-01T12:00|history=14|realtime=100|load=2|load_kind=from_tactical|rewind=0|campaign_changed=0|screen=
 [0002.00] XSE: XSE|CAMPAIGN|campaign=|status=missing
 [0002.00] XSE: XSE|SECTION|name=black_market|count=0
 [0002.00] XSE: XSE|BLACK_MARKET|site_id=1003|state=hidden|appear_h=300

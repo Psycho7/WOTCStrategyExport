@@ -1,5 +1,5 @@
 # Record types: unknown types (case-sensitive), and records on the wrong side of a block boundary.
-[0001.00] XSE: XSE|BEGIN|v=12|seq=1|trigger=console|date=2035-03-01T08:00|history=1|realtime=1|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
+[0001.00] XSE: XSE|BEGIN|v=13|seq=1|trigger=console|date=2035-03-01T08:00|history=1|realtime=1|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
 [0001.00] XSE: XSE|NOPE|a=1
 [0001.00] XSE: XSE|soldier|id=1
 [0001.00] XSE: XSE|SKIP|trigger=console|reason=unchanged|load=1|history=1

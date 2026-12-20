@@ -17,7 +17,12 @@
 //---------------------------------------------------------------------------------------
 class XSE_Exporter extends Object;
 
-const XSE_FORMAT_VERSION = 12;
+const XSE_FORMAT_VERSION = 13;
+// Chosen hunt stage once the stronghold is available. UIChosenInfo.RefreshDisplay shows the faction
+// influence (0 to eFactionInfluence_MAX - 1) as fragments, and this literal 3 when
+// IsStrongholdMissionAvailable(). The game has no config for it; CHOSEN.hunt_stage and RULES.hunt_steps
+// both use this one value.
+const XSE_HUNT_STAGE_STRONGHOLD = 3;
 
 var int LineCount;
 var int Seq;
@@ -112,6 +117,7 @@ function bool DoExport(string Trigger)
 	ExportRecruits(XComHQ);
 	ExportScanSites(XComHQ);
 	ExportBlackMarket(XComHQ);
+	class'XSE_ProjectExport'.static.Export(self, XComHQ);
 
 	Emit("END|seq=" $ Seq $ "|lines=" $ (LineCount + 1));
 	return true;
@@ -1246,7 +1252,8 @@ function ExportGTS(XComGameState_HeadquartersXCom XComHQ)
 			S $= "|req=" $ Esc(class'UIUtilities_Strategy'.static.GetStrategyReqString(Unlock.Requirements));
 		}
 		if (!Unlock.bAllClasses && Unlock.AllowedClasses.Length > 0)
-			S $= "|classes_t=" $ JoinNames(Unlock.AllowedClasses);
+			S $= "|classes=" $ class'XSE_ProjectExport'.static.DisplayNames(Unlock.AllowedClasses, "class")
+				$ "|classes_t=" $ JoinNames(Unlock.AllowedClasses);
 		S $= "|summary=" $ Esc(Unlock.GetSummary());
 		Emit(S);
 	}
@@ -1279,6 +1286,21 @@ static function string HoursFields(int Hours, bool bInstant)
 // The cost is after scalars and discount.
 static function string CostFields(XComGameState_HeadquartersXCom XComHQ, StrategyCost Cost, array<StrategyCostScalar> CostScalars, float DiscountPercent)
 {
+	local string T;
+
+	T = CostTemplates(XComHQ, Cost, CostScalars, DiscountPercent);
+	if (T == "")
+		return "|cost=|cost_t=|afford=1";
+
+	return "|cost=" $ Esc(class'UIUtilities_Strategy'.static.GetStrategyCostString(Cost, CostScalars, DiscountPercent))
+		$ "|cost_t=" $ T
+		$ "|afford=" $ (XComHQ.CanAffordAllStrategyCosts(Cost, CostScalars, DiscountPercent) ? "1" : "0");
+}
+
+// Returns the cost_t value, "Supplies:30,AlienAlloy:5", after scalars and discount.
+// GetScaledStrategyCost only returns a modified copy of the cost.
+static function string CostTemplates(XComGameState_HeadquartersXCom XComHQ, StrategyCost Cost, array<StrategyCostScalar> CostScalars, float DiscountPercent)
+{
 	local StrategyCost Scaled;
 	local ArtifactCost C;
 	local string T;
@@ -1288,13 +1310,7 @@ static function string CostFields(XComGameState_HeadquartersXCom XComHQ, Strateg
 		T $= (T == "" ? "" : ",") $ C.ItemTemplateName $ ":" $ C.Quantity;
 	foreach Scaled.ResourceCosts(C)
 		T $= (T == "" ? "" : ",") $ C.ItemTemplateName $ ":" $ C.Quantity;
-
-	if (T == "")
-		return "|cost=|cost_t=|afford=1";
-
-	return "|cost=" $ Esc(class'UIUtilities_Strategy'.static.GetStrategyCostString(Cost, CostScalars, DiscountPercent))
-		$ "|cost_t=" $ T
-		$ "|afford=" $ (XComHQ.CanAffordAllStrategyCosts(Cost, CostScalars, DiscountPercent) ? "1" : "0");
+	return T;
 }
 
 //---------------------------------------------------------------------------------------
@@ -1345,7 +1361,15 @@ function ExportResistance(XComGameState_HeadquartersXCom XComHQ)
 		S $= "|free_contact=1";
 	// End of the month: the supply drop entry of the event list
 	if (ResHQ != none)
+	{
 		S $= "|month_end_h=" $ HoursUntil(ResHQ.MonthIntervalEndTime);
+		// Set when a covert action starts, cleared at the end of the month. A plain field.
+		S $= "|covert_started_this_month=" $ (ResHQ.bCovertActionStartedThisMonth ? "1" : "0");
+		// Set by SaveNextCovertActionAmbushTime after a covert action ambush mission (win or lose):
+		// no ambush until NextCovertActionAmbushTime. Plain fields, cleared in Update when the time passes.
+		if (ResHQ.bCovertActionSafeguardActive)
+			S $= "|ambush_safe_h=" $ HoursUntil(ResHQ.NextCovertActionAmbushTime);
+	}
 	Emit(S);
 
 	foreach Continents(Continent)
@@ -1475,6 +1499,7 @@ static function string ResLevelName(EResistanceLevelType Level)
 
 function ExportFaction(XComGameState_ResistanceFaction Faction)
 {
+	local X2SoldierClassTemplate HeroClass;
 	local string S;
 
 	S = "FACTION|faction_id=" $ Faction.ObjectID;
@@ -1494,6 +1519,10 @@ function ExportFaction(XComGameState_ResistanceFaction Faction)
 	S $= "|order_slots=" $ Faction.GetNumCardSlots();
 	if (Faction.GetInfluence() < eFactionInfluence_Influential)
 		S $= "|next_slot_locked=1";
+	// The faction's hero class. GetChampionClassName only returns a template field.
+	HeroClass = class'X2SoldierClassTemplateManager'.static.GetSoldierClassTemplateManager().FindSoldierClassTemplate(Faction.GetChampionClassName());
+	if (HeroClass != none)
+		S $= "|hero_class=" $ Esc(HeroClass.DisplayName) $ "|hero_class_t=" $ HeroClass.DataName;
 	Emit(S);
 }
 
@@ -1670,7 +1699,8 @@ function ExportCovertAction(XComGameState_HeadquartersXCom XComHQ, XComGameState
 	S $= "|action_t=" $ Action.GetMyTemplateName();
 	if (Action.bNewAction)
 		S $= "|new=1";
-	if (Status == "influence_required")
+	// Also when blocked by another running action, so the missing influence is not hidden behind blocked.
+	if (Action.RequiredFactionInfluence > Faction.GetInfluence())
 		S $= "|req_influence=" $ Esc(Faction.FactionInfluenceStrings[int(Action.RequiredFactionInfluence)]);
 	if (bNotChecked)
 		S $= "|availability_unchecked=1";
@@ -1706,6 +1736,8 @@ function ExportCovertAction(XComGameState_HeadquartersXCom XComHQ, XComGameState
 		S $= "|risks=" $ Esc(Risks) $ "|risks_t=" $ RisksT;
 		if (Action.HasAmbushRisk())
 			S $= "|ambush=1";
+		if (!Action.bStarted)
+			S $= RiskUpFields(Action, Faction);
 	}
 	Emit(S);
 
@@ -1719,6 +1751,60 @@ function ExportCovertAction(XComGameState_HeadquartersXCom XComHQ, XComGameState
 		if (Action.ShouldCostSlotBeDisplayed(i))
 			ExportCovertCostSlot(XComHQ, Action, i);
 	}
+}
+
+// Returns risk_up / risk_up_t / level_stale for an action that has not started.
+// Two things raise risks, see XComGameState_CovertAction.CreateRisks and AddRisk:
+// - chosen: the faction's rival Chosen is at Sentinel knowledge or higher
+//   (ShouldIncreaseCovertActionRisks). Every risk of the action gets +CovertActionRiskIncrease.
+// - dark_event: a dark event put the risk on every action (ResHQ.CovertActionDarkEventRisks)
+//   although the action template does not have it.
+// level_stale: when the rival Chosen reaches Sentinel, HandleKnowledgeLevelChange adds the increase
+// straight into ChanceToOccur of the actions not started, and does not recompute Level. Risks of
+// actions created afterwards carry the increase in ChanceToOccurModifier instead, and their Level
+// includes it. So a risk whose modifier lacks the increase while the Chosen is at Sentinel has a
+// shown level lower than its real chance. The chances themselves are never written.
+// The reason texts are fixed Chinese strings, written already escaped:
+// "Chosen knowledge" (U+5929 9009 8005 77E5 8BC6) and "dark event" (U+9ED1 6697 4E8B 4EF6).
+static function string RiskUpFields(XComGameState_CovertAction Action, XComGameState_ResistanceFaction Faction)
+{
+	local X2StrategyElementTemplateManager StratMgr;
+	local X2CovertActionRiskTemplate RiskTemplate;
+	local XComGameState_HeadquartersResistance ResHQ;
+	local XComGameState_AdventChosen Rival;
+	local array<name> TemplateRisks;
+	local string Names, Templates;
+	local bool bChosen, bStale;
+	local int i;
+
+	StratMgr = class'X2StrategyElementTemplateManager'.static.GetStrategyElementTemplateManager();
+	ResHQ = XComGameState_HeadquartersResistance(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'XComGameState_HeadquartersResistance', true));
+	Rival = (Faction != none) ? Faction.GetRivalChosen() : none;
+	bChosen = Rival != none && Rival.ShouldIncreaseCovertActionRisks();
+	TemplateRisks = Action.GetMyTemplate().Risks;
+
+	for (i = 0; i < Action.Risks.Length; i++)
+	{
+		RiskTemplate = X2CovertActionRiskTemplate(StratMgr.FindStrategyElementTemplate(Action.Risks[i].RiskTemplateName));
+		if (RiskTemplate == none || Action.NegatedRisks.Find(Action.Risks[i].RiskTemplateName) != INDEX_NONE)
+			continue;
+		if (bChosen)
+		{
+			Names $= (Names == "" ? "" : ",") $ Esc(RiskTemplate.RiskName) $ ":\\u5929\\u9009\\u8005\\u77E5\\u8BC6";
+			Templates $= (Templates == "" ? "" : ",") $ RiskTemplate.DataName $ ":chosen";
+			if (Action.Risks[i].ChanceToOccurModifier < class'XComGameState_AdventChosen'.default.CovertActionRiskIncrease)
+				bStale = true;
+		}
+		if (ResHQ != none && ResHQ.CovertActionDarkEventRisks.Find(RiskTemplate.DataName) != INDEX_NONE
+			&& TemplateRisks.Find(RiskTemplate.DataName) == INDEX_NONE)
+		{
+			Names $= (Names == "" ? "" : ",") $ Esc(RiskTemplate.RiskName) $ ":\\u9ED1\\u6697\\u4E8B\\u4EF6";
+			Templates $= (Templates == "" ? "" : ",") $ RiskTemplate.DataName $ ":dark_event";
+		}
+	}
+	if (Templates == "")
+		return "";
+	return "|risk_up=" $ Names $ "|risk_up_t=" $ Templates $ (bStale ? "|level_stale=1" : "");
 }
 
 // One staff slot of a covert action (UICovertActionStaffSlot.UpdateData).
@@ -1758,6 +1844,11 @@ function ExportCovertStaffSlot(XComGameState_CovertAction Action, int Index)
 			S $= "|min_rank=" $ Slot.RequiredMinRank;
 		if (Slot.RequiredClass != '')
 			S $= "|req_class_t=" $ Slot.RequiredClass;
+		// Same list as R_STAFF: every crew member passing the slot's IsUnitValidForSlotFn (the
+		// check UIPersonnel_CovertAction uses to grey out soldiers). The covert validators only
+		// read unit state. Covert slots have no room, so no ghosts.
+		if (!Action.bStarted)
+			S $= SlotCandidateFields(Slot);
 	}
 
 	if (Reward != none && !Action.bCompleted)
@@ -1834,9 +1925,11 @@ function ExportThreats(XComGameState_HeadquartersXCom XComHQ)
 		AllChosen.AddItem(Chosen);
 	GetRulerLines(XComHQ, RulerLines);
 
-	Emit("SECTION|name=threats|count=" $ (PendingDEs.Length + ActiveDEs.Length + AllChosen.Length + RulerLines.Length));
+	// RULES is one counted line.
+	Emit("SECTION|name=threats|count=" $ (PendingDEs.Length + ActiveDEs.Length + AllChosen.Length + RulerLines.Length + 1));
 
 	ExportAvatar(AlienHQ);
+	ExportRules(AlienHQ);
 
 	foreach PendingDEs(DE)
 		ExportDarkEvent(XComHQ, DE, "pending");
@@ -1844,7 +1937,7 @@ function ExportThreats(XComGameState_HeadquartersXCom XComHQ)
 		ExportDarkEvent(XComHQ, DE, "active");
 
 	foreach AllChosen(Chosen)
-		ExportChosen(Chosen);
+		ExportChosen(Chosen, AlienHQ);
 
 	foreach RulerLines(S)
 		Emit(S);
@@ -1941,6 +2034,11 @@ function ExportAvatar(XComGameState_HeadquartersAlien AlienHQ)
 		Weeks = class'X2StrategyGameRulesetDataStructures'.static.DifferenceInDays(RetalDate, `STRATEGYRULES.GameTime) / 7;
 		S $= "|retaliation_weeks=" $ Weeks;    // 0 = "imminent"
 	}
+	// Missions since any Chosen was on a mission, for all of XCOM: XComGameStateContext_StrategyGameRule.UpdateChosen
+	// sets it to 0 after a mission with a Chosen and adds 1 after any other. CanChosenAppear (private) compares it
+	// with RULES.chosen_gap; below it appear_pct is 0 (ChosenAppearPct). Only while the Chosen are active.
+	if (AlienHQ.bChosenActive)
+		S $= "|chosen_missions_since=" $ AlienHQ.MissionsSinceChosen;
 	Emit(S);
 
 	// Doom pips shown on map pins (alien facilities and other available missions).
@@ -1981,7 +2079,7 @@ function ExportDarkEvent(XComGameState_HeadquartersXCom XComHQ, XComGameState_Da
 	Emit(S);
 }
 
-function ExportChosen(XComGameState_AdventChosen Chosen)
+function ExportChosen(XComGameState_AdventChosen Chosen, XComGameState_HeadquartersAlien AlienHQ)
 {
 	local XComGameState_ResistanceFaction Rival;
 	local array<X2AbilityTemplate> Traits;
@@ -1998,7 +2096,7 @@ function ExportChosen(XComGameState_AdventChosen Chosen)
 
 	Rival = Chosen.GetRivalFaction();
 	if (Chosen.IsStrongholdMissionAvailable())
-		HuntStage = 3;
+		HuntStage = XSE_HUNT_STAGE_STRONGHOLD;
 	else if (Rival != none)
 		HuntStage = int(Rival.GetInfluence());
 
@@ -2018,12 +2116,192 @@ function ExportChosen(XComGameState_AdventChosen Chosen)
 	S $= "|hunt_stage=" $ HuntStage;    // stronghold fragments shown on the screen (3 = stronghold available)
 	if (Rival != none)
 		S $= "|rival_faction=" $ Esc(Rival.GetFactionTitle()) $ "|rival_faction_t=" $ Rival.GetMyTemplateName();
+	if (!Chosen.bDefeated)
+	{
+		S $= "|appear_pct=" $ ChosenAppearPct(AlienHQ, Chosen);
+		S $= "|missions_since=" $ Chosen.MissionsSinceLastAppearance;
+		// Knowledge level (EChosenKnowledge 0-4). Set at end of month (EndOfMonthUpdateKnowledgeLevel);
+		// ModifyKnowledgeScore caps the score at the top of the next level until then.
+		S $= "|kn_level=" $ int(Chosen.CurrentKnowledgeLevel);
+		// Raw knowledge score with this month's gain, the value CalculateKnowledgeLevel compares with
+		// MaxScoreAtKnowledgeLevel (RULES.kn_levels). knowledge_pct is it as a percentage of the raider top
+		// (GetKnowledgePercent). kn_delta is this month's gain alone: the month-end guarantee clamps it,
+		// not the score (EndOfMonthUpdateKnowledgeLevel). GetKnowledgeScore only returns the two fields.
+		S $= "|kn_score=" $ Chosen.GetKnowledgeScore(true);
+		S $= "|kn_delta=" $ Chosen.MonthKnowledgeDelta;
+		// Set by the Decoys and Deceptions order; 0 means no scaling (GetScaledKnowledgeDelta).
+		if (Chosen.KnowledgeGainScalar != 0 && Chosen.KnowledgeGainScalar != 1.0)
+			S $= "|kn_scalar=" $ Chosen.KnowledgeGainScalar;
+	}
 	Emit(S);
 
 	Traits = Chosen.GetChosenStrengths();
 	ExportChosenTraits(Chosen, Traits, "strength");
 	Traits = Chosen.GetChosenWeaknesses();
 	ExportChosenTraits(Chosen, Traits, "weakness");
+}
+
+// Chance in percent that this Chosen is put on a new, not guaranteed mission in its territory.
+// Same rule as XComGameState_HeadquartersAlien.AddChosenTacticalTagsToMission, without the roll:
+// Round(GetChosenAppearChance() * ChosenAppearChanceScalar), scalar <= 0 counts as 1, and 0 while
+// fewer than MinMissionsBetweenChosenAppearances missions have passed since any Chosen appeared
+// (CanChosenAppear, which is private, so it is repeated here). GetChosenAppearChance only reads
+// config arrays and MissionsSinceLastAppearance. The roll it is compared with,
+// CurrentAppearanceRoll, is never read.
+static function int ChosenAppearPct(XComGameState_HeadquartersAlien AlienHQ, XComGameState_AdventChosen Chosen)
+{
+	local float Scalar;
+	local int Pct;
+
+	if (AlienHQ == none || !AlienHQ.bChosenActive)
+		return 0;
+	if (AlienHQ.MissionsSinceChosen < ChosenGap(AlienHQ))
+		return 0;
+	Scalar = AlienHQ.ChosenAppearChanceScalar;
+	if (Scalar <= 0)
+		Scalar = 1.0;
+	Pct = Round(float(Chosen.GetChosenAppearChance()) * Scalar);
+	return Clamp(Pct, 0, 100);
+}
+
+// Missions required since the last Chosen appearance (CanChosenAppear). The index is the number of
+// Chosen not defeated, as GetAllChosen(, true) counts them, clamped to the config array.
+static function int ChosenGap(XComGameState_HeadquartersAlien AlienHQ)
+{
+	local XComGameState_AdventChosen Chosen;
+	local array<int> Gaps;
+	local int i, NumActive;
+
+	Gaps = class'XComGameState_HeadquartersAlien'.default.MinMissionsBetweenChosenAppearances;
+	if (Gaps.Length == 0)
+		return 0;
+	for (i = 0; i < AlienHQ.AdventChosen.Length; i++)
+	{
+		Chosen = XComGameState_AdventChosen(`XCOMHISTORY.GetGameStateForObjectID(AlienHQ.AdventChosen[i].ObjectID));
+		if (Chosen != none && !Chosen.bDefeated)
+			NumActive++;
+	}
+	return Gaps[Min(NumActive, Gaps.Length - 1)];
+}
+
+// One RULES line: config constants of the strategy layer, the values the game uses now.
+// Ranges are inclusive, as the game rolls them: Min + SYNC_RAND(Max - Min + 1). Nothing is rolled
+// here. The ScaleStrategyArray macros only index a config array by difficulty.
+function ExportRules(XComGameState_HeadquartersAlien AlienHQ)
+{
+	local X2ChosenActionTemplate Retribution;
+	local AlienFacilityBuildData BuildData;
+	local DoomGenData DoomData;
+	local DoomAddedData DoomAdd;
+	local string S, Levels, Adds;
+	local int i, Duration, Variance, Difficulty;
+
+	S = "RULES";
+	S $= "|kn_month=" $ class'XComGameState_AdventChosen'.default.GuaranteedKnowledgeGainPerMonth;
+	S $= "|kn_capture=" $ class'XComGameState_AdventChosen'.default.KnowledgePerCapture;
+	S $= "|kn_extract=" $ class'XComGameState_AdventChosen'.default.KnowledgePerExtract;
+	Retribution = X2ChosenActionTemplate(class'X2StrategyElementTemplateManager'.static.GetStrategyElementTemplateManager().FindStrategyElementTemplate('ChosenAction_Retribution'));
+	if (Retribution != none)
+		S $= "|kn_retaliation=" $ Retribution.MinKnowledgeGain
+			$ (Retribution.MaxKnowledgeGain != Retribution.MinKnowledgeGain ? "-" $ Retribution.MaxKnowledgeGain : "");
+	// Levels Start .. Raider of EChosenKnowledge (0-4). The enum is not visible from this package.
+	for (i = 0; i <= 4; i++)
+		Levels $= (i == 0 ? "" : ",") $ class'XComGameState_AdventChosen'.default.MaxScoreAtKnowledgeLevel[i];
+	S $= "|kn_levels=" $ Levels;
+
+	// Facility doom interval. XComGameState_HeadquartersAlien.GetFacilityDoomData (private) means to
+	// pick the entry for the number of facilities, but its loop runs to default.FacilityDoomData.Length.
+	// FacilityDoomData is not config and has no default, so the loop never runs and the game always
+	// uses entry 0 (one facility). The Highlander has the same code. This mirrors what the game does.
+	if (AlienHQ.FacilityDoomData.Length > 0)
+	{
+		DoomData = AlienHQ.FacilityDoomData[0];
+		S $= "|fac_doom_h=" $ DoomData.MinInterval $ "-" $ DoomData.MaxInterval;
+	}
+	S $= "|fortress_doom_h=" $ AlienHQ.GetMinFortressDoomInterval() $ "-" $ AlienHQ.GetMaxFortressDoomInterval();
+
+	// Doom added per facility tick: DoomToAdd:PercentChance of the strategy difficulty.
+	Difficulty = `StrategyDifficultySetting;
+	if (Difficulty >= 0 && Difficulty < class'XComGameState_HeadquartersAlien'.default.FacilityDoomAdd.Length)
+	{
+		DoomAdd = class'XComGameState_HeadquartersAlien'.default.FacilityDoomAdd[Difficulty];
+		for (i = 0; i < DoomAdd.DoomChances.Length; i++)
+			Adds $= (i == 0 ? "" : ",") $ DoomAdd.DoomChances[i].DoomToAdd $ ":" $ DoomAdd.DoomChances[i].PercentChance;
+		S $= "|fac_doom_add=" $ Adds;
+	}
+	// Same for the fortress tick (StartNextFortressDoomTimer rolls FortressDoomAdd[difficulty]).
+	if (Difficulty >= 0 && Difficulty < class'XComGameState_HeadquartersAlien'.default.FortressDoomAdd.Length)
+	{
+		DoomAdd = class'XComGameState_HeadquartersAlien'.default.FortressDoomAdd[Difficulty];
+		Adds = "";
+		for (i = 0; i < DoomAdd.DoomChances.Length; i++)
+			Adds $= (i == 0 ? "" : ",") $ DoomAdd.DoomChances[i].DoomToAdd $ ":" $ DoomAdd.DoomChances[i].PercentChance;
+		S $= "|fortress_doom_add=" $ Adds;
+	}
+	// Doom a new facility starts with: XComGameState_MissionSite rolls its source's CalculateStartingDoomFn,
+	// for MissionSource_AlienNetwork CalculateAlienNetworkStartingDoom, which rolls
+	// GetFacilityStartingDoom(), i.e. this config array of the strategy difficulty. Read directly with the
+	// same bounds check as above; nothing is rolled.
+	if (Difficulty >= 0 && Difficulty < class'X2StrategyElement_DefaultMissionSources'.default.FacilityStartingDoom.Length)
+	{
+		DoomAdd = class'X2StrategyElement_DefaultMissionSources'.default.FacilityStartingDoom[Difficulty];
+		Adds = "";
+		for (i = 0; i < DoomAdd.DoomChances.Length; i++)
+			Adds $= (i == 0 ? "" : ",") $ DoomAdd.DoomChances[i].DoomToAdd $ ":" $ DoomAdd.DoomChances[i].PercentChance;
+		S $= "|fac_start_doom=" $ Adds;
+	}
+
+	// AlienNetworkOnSuccess passes GetFacilityDestructionDoomDelay to DelayDoomTimers (facility and
+	// fortress doom timers) and DelayFacilityTimer (next facility build). Both getters and
+	// GetMaxFacilities only index config arrays by difficulty.
+	S $= "|fac_destroy_h=" $ AlienHQ.GetFacilityDestructionDoomDelay();
+	S $= "|fac_max=" $ AlienHQ.GetMaxFacilities();
+
+	// Dark event amounts, read through the same static getters the templates use
+	// (config arrays of X2StrategyElement_DefaultDarkEvents indexed by difficulty).
+	S $= "|de_doom=DarkEvent_MinorBreakthrough:" $ class'X2StrategyElement_DefaultDarkEvents'.static.GetMinorBreakthroughDoom()
+		$ ",DarkEvent_MajorBreakthrough:" $ class'X2StrategyElement_DefaultDarkEvents'.static.GetMajorBreakthroughDoom();
+	S $= "|de_fac_cut_d=" $ class'X2StrategyElement_DefaultDarkEvents'.static.GetNewConstructionReductionDays();
+
+	// While accelerating, the stored scalar (it multiplies up when another mission expires);
+	// otherwise the scalar the next acceleration would start with (GetDoomAccelerateScalar).
+	S $= "|doom_accel=" $ (AlienHQ.bAcceleratingDoom ? AlienHQ.DoomAccelerateTimeScalar : AlienHQ.GetDoomAccelerateScalar());
+
+	BuildData = AlienHQ.GetStartingFacilityBuildData();
+	S $= "|fac_build_first_d=" $ BuildData.MinBuildDays $ "-" $ BuildData.MaxBuildDays;
+	BuildData = AlienHQ.GetMonthlyFacilityBuildData();
+	S $= "|fac_build_d=" $ BuildData.MinBuildDays $ "-" $ BuildData.MaxBuildDays;
+
+	// StartLoseTimer: Duration plus or minus SYNC_RAND(Variance), i.e. at most Variance - 1 either way.
+	Duration = AlienHQ.GetLoseModeDuration();
+	Variance = Max(AlienHQ.GetLoseModeVariance() - 1, 0);
+	S $= "|lose_h=" $ (Duration - Variance) $ "-" $ (Duration + Variance);
+	// RevertToStartPhase (AlienAI) ends the lose countdown with ResumeDoomTimers(true) and
+	// ResumeFacilityTimer(true), which add GetDoomGracePeriod() hours to every running timer. The getter
+	// only indexes the DoomProjectGracePeriod config array by difficulty.
+	S $= "|doom_grace_h=" $ AlienHQ.GetDoomGracePeriod();
+
+	// ResHQ.OnEndOfMonth calls SetProjectedMonthInterval(GameTime): the next month end is
+	// MinSuppliesInterval + SYNC_RAND(Max - Min + 1) hours after the month end really ran. Config only.
+	S $= "|month_h=" $ class'XComGameState_HeadquartersResistance'.default.MinSuppliesInterval
+		$ "-" $ class'XComGameState_HeadquartersResistance'.default.MaxSuppliesInterval;
+	// Sabotage order: while AlienHQ.bSabotaged, AlienHQ.EndOfMonth runs EndOfMonthSabotage first, which
+	// removes 1 doom from the fortress if it has any, else from a random available mission with doom.
+	// The 1 is a literal in that function (no config); it is repeated here so that tools read it from RULES.
+	S $= "|sabotage_doom=1";
+	S $= "|hunt_steps=" $ XSE_HUNT_STAGE_STRONGHOLD;
+
+	// Rank names 0 .. GetMaxRank() - 1 (the ranks CheckRank allows), as the covert action slot label
+	// names a required rank: X2StrategyElement_XpackStaffSlots.GetCovertActionSoldierNameDisplayString
+	// calls GetRankName(RequiredMinRank, ''), i.e. the default rank names of a regular soldier class.
+	// GetRankName only reads the localized RankNames (no class template is found for '').
+	Levels = "";
+	for (i = 0; i < class'X2ExperienceConfig'.static.GetMaxRank(); i++)
+		Levels $= (i == 0 ? "" : ",") $ Esc(class'X2ExperienceConfig'.static.GetRankName(i, ''));
+	S $= "|rank_names=" $ Levels;
+
+	S $= "|chosen_gap=" $ ChosenGap(AlienHQ);
+	Emit(S);
 }
 
 function ExportChosenTraits(XComGameState_AdventChosen Chosen, array<X2AbilityTemplate> Traits, string Kind)
@@ -2556,9 +2834,12 @@ function ExportInventory(XComGameState_HeadquartersXCom XComHQ)
 	local XComGameState_Item Item;
 	local X2ItemTemplate ItemTemplate;
 	local array<XComGameState_Item> Visible;
+	local array<X2SoldierClassTemplate> Classes;
 	local bool bInfinite;
 	local string S;
 	local int Ladder;
+
+	GetBarracksClasses(XComHQ, Classes);
 
 	foreach XComHQ.Inventory(ItemRef)
 	{
@@ -2598,8 +2879,47 @@ function ExportInventory(XComGameState_HeadquartersXCom XComHQ)
 		// as a primary weapon, so only weapons whose default slot is the primary slot get it.
 		S $= GetUpgradeFields(XComHQ, Item, X2WeaponTemplate(ItemTemplate) != none
 			&& X2WeaponTemplate(ItemTemplate).InventorySlot == eInvSlot_PrimaryWeapon);
+		S $= WeaponClassFields(X2WeaponTemplate(ItemTemplate), Classes);
 		Emit(S);
 	}
+}
+
+// Returns the distinct soldier classes of the barracks (captured soldiers are not crew).
+static function GetBarracksClasses(XComGameState_HeadquartersXCom XComHQ, out array<X2SoldierClassTemplate> Classes)
+{
+	local array<XComGameState_Unit> Soldiers;
+	local XComGameState_Unit Unit;
+	local X2SoldierClassTemplate ClassTemplate;
+
+	Classes.Length = 0;
+	Soldiers = XComHQ.GetSoldiers();
+	foreach Soldiers(Unit)
+	{
+		ClassTemplate = Unit.GetSoldierClassTemplate();
+		if (ClassTemplate != none && Classes.Find(ClassTemplate) == INDEX_NONE)
+			Classes.AddItem(ClassTemplate);
+	}
+}
+
+// Returns "|classes=..|classes_t=.." for a primary or secondary weapon: the barracks classes the
+// game lets equip it, by the class template's own IsWeaponAllowedByClass (only compares the
+// template's slot and weapon category with AllowedWeapons). Both lists may be empty. Other items
+// and weapons of other slots get "", because the check lets every class use them.
+static function string WeaponClassFields(X2WeaponTemplate Weapon, array<X2SoldierClassTemplate> Classes)
+{
+	local X2SoldierClassTemplate ClassTemplate;
+	local string Names, Templates;
+
+	if (Weapon == none || (Weapon.InventorySlot != eInvSlot_PrimaryWeapon && Weapon.InventorySlot != eInvSlot_SecondaryWeapon))
+		return "";
+	foreach Classes(ClassTemplate)
+	{
+		if (!ClassTemplate.IsWeaponAllowedByClass(Weapon))
+			continue;
+		Names $= (Templates == "" ? "" : ",") $ Esc(ClassTemplate.DisplayName);
+		Templates $= (Templates == "" ? "" : ",") $ ClassTemplate.DataName;
+	}
+	return "|classes=" $ Names $ "|classes_t=" $ Templates;
 }
 
 //---------------------------------------------------------------------------------------
@@ -2831,6 +3151,7 @@ function ExportSoldier(XComGameState_HeadquartersXCom XComHQ, XComGameState_Unit
 		S $= "|can_rank_up=1";
 	if (HasPerksToAssign(Unit, Earned))
 		S $= "|perk_available=1";
+	S $= WillRecoveryFields(XComHQ, Unit);
 	S $= CaptiveFields;
 	Emit(S);
 
@@ -2841,6 +3162,23 @@ function ExportSoldier(XComGameState_HeadquartersXCom XComHQ, XComGameState_Unit
 	ExportPsiTraining(XComHQ, Unit, Earned);
 	ExportSoldierTraits(Unit);
 	ExportSoldierItems(XComHQ, Unit);
+}
+
+// Returns "|will_rec_h=N" while a will recovery project for the unit makes progress: hours until
+// it completes and sets will to the maximum. GetCurrentNumHoursRemaining only reads the stored
+// completion date and work rate. Not GetProjectedNumHoursRemaining: it recalculates the rate.
+static function string WillRecoveryFields(XComGameState_HeadquartersXCom XComHQ, XComGameState_Unit Unit)
+{
+	local XComGameState_HeadquartersProjectRecoverWill Proj;
+	local StateObjectReference Ref;
+
+	foreach XComHQ.Projects(Ref)
+	{
+		Proj = XComGameState_HeadquartersProjectRecoverWill(`XCOMHISTORY.GetGameStateForObjectID(Ref.ObjectID));
+		if (Proj != none && Proj.ProjectFocus.ObjectID == Unit.ObjectID && Proj.MakingProgress())
+			return "|will_rec_h=" $ Max(Proj.GetCurrentNumHoursRemaining(), 0);
+	}
+	return "";
 }
 
 // Returns the <stat>_abil and <stat>_gear fields, each only when not 0.
@@ -2927,7 +3265,7 @@ function ExportSoldierPerks(XComGameState_HeadquartersXCom XComHQ, XComGameState
 	local X2AbilityTemplate Template, PrereqTemplate;
 	local array<SoldierClassAbilityType> RankAbilities;
 	local array<SoldierClassAbilitySlot> Slots;
-	local name AbilityName, Prereq;
+	local name AbilityName, Prereq, Excluded;
 	local string S, Prereqs, PrereqsT;
 	local int Rank, NumRanks, Branch, Cost, AP;
 	local bool bHero, bCanUseAP, bFreePick, bPowerful, bReached, bVisible, bCanBuy, bRolled;
@@ -2981,6 +3319,19 @@ function ExportSoldierPerks(XComGameState_HeadquartersXCom XComHQ, XComGameState
 			PrereqsT = "";
 			foreach Template.PrerequisiteAbilities(Prereq)
 			{
+				// The Highlander (issue #128) reads a "NOT_X" prerequisite as "must not have X"
+				// (UIArmory_PromotionHero.MutuallyExclusivePrefix, case-insensitive). Such an entry
+				// is missing while X is learned; prereq then names X and prereq_t keeps "NOT_X".
+				if (Caps(Left(string(Prereq), 4)) == "NOT_")
+				{
+					Excluded = name(Mid(string(Prereq), 4));
+					if (Earned.Find('AbilityName', Excluded) == INDEX_NONE)
+						continue;
+					PrereqTemplate = AbilityMgr.FindAbilityTemplate(Excluded);
+					Prereqs $= (PrereqsT == "" ? "" : ",") $ Esc(PrereqTemplate != none ? PrereqTemplate.LocFriendlyName : "");
+					PrereqsT $= (PrereqsT == "" ? "" : ",") $ Prereq;
+					continue;
+				}
 				if (Earned.Find('AbilityName', Prereq) != INDEX_NONE)
 					continue;
 				PrereqTemplate = AbilityMgr.FindAbilityTemplate(Prereq);
@@ -3578,15 +3929,33 @@ function ExportMissionRewards(XComGameState_MissionSite Mission)
 {
 	local StateObjectReference RewardRef;
 	local XComGameState_Reward Reward;
+	local XComGameState_Unit Unit;
+	local X2SoldierClassTemplate ClassTemplate;
+	local string S;
 
 	foreach Mission.Rewards(RewardRef)
 	{
 		Reward = XComGameState_Reward(`XCOMHISTORY.GetGameStateForObjectID(RewardRef.ObjectID));
 		if (Reward == none)
 			continue;
-		Emit("M_REWARD|id=" $ Mission.ObjectID
+		S = "M_REWARD|id=" $ Mission.ObjectID
 			$ "|reward=" $ Esc(Reward.GetRewardString())
-			$ "|reward_t=" $ Reward.GetMyTemplateName());
+			$ "|reward_t=" $ Reward.GetMyTemplateName();
+		// Unit rewards (soldier, rookie, captured soldier, scientist, engineer): the unit the reward
+		// already holds. Soldiers also get rank and class. Stats are never written: they were rolled.
+		Unit = XComGameState_Unit(`XCOMHISTORY.GetGameStateForObjectID(Reward.RewardObjectReference.ObjectID));
+		if (Unit != none)
+		{
+			S $= "|unit_id=" $ Unit.ObjectID;
+			if (Unit.IsSoldier())
+			{
+				ClassTemplate = Unit.GetSoldierClassTemplate();
+				S $= "|rank=" $ Esc(class'X2ExperienceConfig'.static.GetRankName(Unit.GetRank(), Unit.GetSoldierClassTemplateName()));
+				S $= "|class=" $ Esc(ClassTemplate != none ? ClassTemplate.DisplayName : "");
+				S $= "|class_t=" $ Unit.GetSoldierClassTemplateName();
+			}
+		}
+		Emit(S);
 	}
 }
 
@@ -3634,6 +4003,7 @@ function ExportMissionDarkEvent(XComGameState_MissionSite Mission)
 		// Hidden dark event: only what the UI shows, never the template.
 		// What the UI shows is the secret title.
 		Emit("M_DARKEVENT|id=" $ Mission.ObjectID $ "|hidden=1"
+			$ "|de_id=" $ DarkEvent.ObjectID
 			$ "|de=" $ Esc(DarkEvent.GetDisplayName())
 			$ "|de_t=HIDDEN"
 			$ "|pre=" $ Esc(DarkEvent.GetPreMissionText()));
@@ -3641,6 +4011,7 @@ function ExportMissionDarkEvent(XComGameState_MissionSite Mission)
 	else
 	{
 		Emit("M_DARKEVENT|id=" $ Mission.ObjectID $ "|hidden=0"
+			$ "|de_id=" $ DarkEvent.ObjectID
 			$ "|de=" $ Esc(DarkEvent.GetDisplayName())
 			$ "|de_t=" $ DarkEvent.GetMyTemplateName()
 			$ "|summary=" $ Esc(DarkEvent.GetSummary())
@@ -3653,8 +4024,23 @@ function ExportMissionChosen(XComGameState_MissionSite Mission, XComGameState_Wo
 	local XComGameState_HeadquartersAlien AlienHQ;
 	local XComGameState_AdventChosen Chosen;
 	local XComGameState_ResistanceFaction Faction;
+	local XComGameState_MissionSiteChosenAssault Assault;
+	local X2MissionSourceTemplate Source;
+	local array<name> Tags;
+	local name Tag;
+	local int AppearPct, Spawns;
 
-	if (Mission.Source == 'MissionSource_ChosenStronghold')
+	AlienHQ = XComGameState_HeadquartersAlien(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'XComGameState_HeadquartersAlien', true));
+	Assault = XComGameState_MissionSiteChosenAssault(Mission);
+	if (Assault != none)
+	{
+		// The Chosen attacking the Avenger. AddChosenTacticalTagsToMission only puts the attacker
+		// on this mission, whoever controls the region.
+		Chosen = XComGameState_AdventChosen(`XCOMHISTORY.GetGameStateForObjectID(Assault.AttackingChosen.ObjectID));
+		if (Chosen != none && Chosen.bDefeated)
+			Chosen = none;
+	}
+	else if (Mission.Source == 'MissionSource_ChosenStronghold')
 	{
 		// A stronghold has no region. Its owner is the rival of the mission's faction,
 		// as in UIMission_ChosenStronghold.GetChosen, which has no other check. The mission
@@ -3668,7 +4054,6 @@ function ExportMissionChosen(XComGameState_MissionSite Mission, XComGameState_Wo
 		if (Region == none)
 			return;
 
-		AlienHQ = XComGameState_HeadquartersAlien(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'XComGameState_HeadquartersAlien'));
 		Chosen = Region.GetControllingChosen();
 
 		// Same visibility rule as UIMission.UpdateChosen
@@ -3676,13 +4061,36 @@ function ExportMissionChosen(XComGameState_MissionSite Mission, XComGameState_Wo
 			Chosen = none;
 	}
 
-	if (Chosen != none)
+	if (Chosen == none)
+		return;
+
+	// appear_pct follows AddChosenTacticalTagsToMission in its order. The game decides when the
+	// mission is created; this is the rule with today's counters.
+	Source = Mission.GetMissionSource();
+	if (Assault != none || Mission.Source == 'MissionSource_Final' || Chosen.StrongholdMission.ObjectID == Mission.ObjectID)
+		AppearPct = 100;
+	else if (class'XComGameState_HeadquartersAlien'.default.ExcludeChosenMissionSources.Find(Mission.Source) != INDEX_NONE)
+		AppearPct = 0;
+	else if (Chosen.NumEncounters == 0 || (Source != none && Source.bGoldenPath))
+		AppearPct = 100;
+	else
+		AppearPct = ChosenAppearPct(AlienHQ, Chosen);
+
+	// Spoiler: whether the game already put this Chosen's spawning tag on the mission. Any level's
+	// tag counts. GetSpawningTag only reads the template's progression data.
+	Tags = Chosen.GetMyTemplate().ChosenProgressionData.SpawningTags;
+	foreach Tags(Tag)
 	{
-		Emit("M_CHOSEN|id=" $ Mission.ObjectID
-			$ "|chosen=" $ Esc(Chosen.GetChosenName())
-			$ "|class=" $ Esc(Chosen.GetChosenClassName())
-			$ "|chosen_t=" $ Chosen.GetMyTemplateName());
+		if (Tag != '' && Mission.TacticalGameplayTags.Find(Tag) != INDEX_NONE)
+			Spawns = 1;
 	}
+
+	Emit("M_CHOSEN|id=" $ Mission.ObjectID
+		$ "|chosen=" $ Esc(Chosen.GetChosenName())
+		$ "|class=" $ Esc(Chosen.GetChosenClassName())
+		$ "|chosen_t=" $ Chosen.GetMyTemplateName()
+		$ "|appear_pct=" $ AppearPct
+		$ "|spawns=" $ Spawns);
 }
 
 function ExportMissionEnemies(XComGameState_HeadquartersXCom XComHQ, XComGameState_MissionSite Mission)

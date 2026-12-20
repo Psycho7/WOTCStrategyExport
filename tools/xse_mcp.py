@@ -4,7 +4,8 @@
 # ///
 """Local stdio MCP server for WOTCStrategyExport.
 
-Exposes the status, get, soldier, roster, briefing, and explain commands from xse_query.py.
+Exposes the status, get, soldier, roster, briefing, and explain commands from xse_query.py,
+and the report tools sortie, timeline, covert, guerrilla, and planning.
 Run with uv, which installs the dependency on first use:
     uv run tools/xse_mcp.py
 
@@ -46,7 +47,12 @@ mcp = MCPServer(
         "in_squad, to read the matching part of the format documentation. "
         "Call briefing to gather the facts for most strategic questions in one call; its header "
         "also shows how old the export is. "
-        "Call roster to list soldiers one line each."
+        "Call roster to list soldiers one line each. "
+        "For one decision, call the report tool made for it: sortie (whom to bring and with what), "
+        "timeline (what is idle and what happens until the month end, the Avatar Project, the Chosen), "
+        "covert (covert actions before the month-end refresh), guerrilla (which guerrilla op to take), "
+        "planning (remaining project needs against stock, what to sell). Each gives only the facts "
+        "that decision needs."
     ),
 )
 
@@ -187,6 +193,134 @@ def briefing(
     Records start with B_*; call explain with names such as B_DOOM_SRC for details.
     """
     return _run(xq.briefing_text, top=top, visibility=visibility)
+
+
+ReportVisibility = Annotated[
+    Literal["player", "all"],
+    Field(description="player (default): only what the player can know. all: also use spoilers; lines "
+                      "using them carry spoiler=1, and the last lines name the spoiler fields used."),
+]
+
+
+def _report(name, **kwargs) -> str:
+    return _run(xq._report, name=name, **kwargs)
+
+
+@mcp.tool(structured_output=False, annotations=READ_ONLY)
+def sortie(
+    mission: Annotated[str | None, Field(description="Mission id (MISSION.id). Default: the mission the "
+                                                    "export has selected (BEGIN.selected_mission), which only "
+                                                    "squad select and mission screen exports have.")] = None,
+    who: Annotated[list[str] | None, Field(description="Soldiers to show in full: ids, full names, nicknames, "
+                                                     "or parts of names. Default: the squad "
+                                                     "(SOLDIER.in_squad=1).")] = None,
+    visibility: ReportVisibility = "player",
+) -> str:
+    """Return what the squad select needs for one mission: whom to bring and with what.
+
+    Covers:
+    - the mission: name, region, difficulty, squad size, reward, negative sitreps;
+    - the enemies as the shadow chamber shows them, and the Chosen with knowledge, level, strengths,
+      weaknesses, and its chance to appear;
+    - two lines per soldier for the squad (or the soldiers in who): rank, class, combat intelligence,
+      HP and will when not full, tired or shaken, aim, abilities, negative traits, personal AP and how
+      many perks it alone buys, bonds, and gear with upgrade, utility, and chip slot counts;
+    - one short line for every other soldier who can deploy;
+    - storage for the loadout: ammo, grenades, utility items, heavy weapons, idle upgrades and chips,
+      better or modified weapons with the classes that can use them, armor.
+    Call again after changing the squad or loadout. Facts and values computed by game rules (est=1)
+    only, no advice. Records start with SF_; call explain with names such as SF_INV.
+    """
+    return _report("sortie", mission=mission, who=who, visibility=visibility)
+
+
+@mcp.tool(structured_output=False, annotations=READ_ONLY)
+def timeline(
+    facility: Annotated[str | None, Field(description="Mission id of an alien facility: add what "
+                                                     "destroying it changes (TL_HIT).")] = None,
+    visibility: ReportVisibility = "player",
+) -> str:
+    """Return what is idle now and what happens until the month end, the Avatar Project, and the Chosen.
+
+    Covers resources; idle labs, proving ground, covert slot, engineers, and empty staff slots; events
+    until the month end in order (research done, soldiers back from covert actions, injury and will
+    recovery, the month end), with how many soldiers can deploy after each return; the Avatar Project
+    with doom per source, how to reach locked sources, and the earliest days the meter can fill by the
+    game's rules, with what fills it (≤ marks worst-case assumptions); each Chosen with knowledge now,
+    at month end, and after one more capture, what it does this month, the hunt, the stronghold, and
+    whether the rival faction's hero can deploy.
+    Facts and values computed by game rules (est=1) only, no advice. Records start with TL_.
+    """
+    return _report("timeline", facility=facility, visibility=visibility)
+
+
+@mcp.tool(structured_output=False, annotations=READ_ONLY)
+def covert(visibility: ReportVisibility = "player") -> str:
+    """Return which covert actions can run before the month-end refresh, and who can go.
+
+    Only one covert action runs at a time; at the month-end refresh every faction drops its covert
+    actions that have not started (golden-path ones, stays=1, remain). Without the Resistance Ring only
+    one covert action can start per month.
+    Covers the window (hours to the refresh, the running action, whether a new one can start, at most
+    how many can still start, est=1; ambush_safe_h while the ambush safeguard runs, when no action
+    can be ambushed); who fits each kind of staff slot, as the game lists them (CV_POOL); each action that can
+    start (CV) with days, reward, risks and what raised them, cost slots (CV_COST) and staff slots
+    (CV_SLOT); actions that cannot start and why (CV_BLOCK); the cost total against stock (CV_RES);
+    levers only when usable now (CV_LEVER: an empty Ring engineer slot, Guardian Angels in hand).
+    Facts only; it does not pick actions. Records start with CV_; call explain with names such as CV_SLOT.
+    """
+    return _report("covert", visibility=visibility)
+
+
+@mcp.tool(structured_output=False, annotations=READ_ONLY)
+def guerrilla(
+    top: Annotated[int, Field(description="Number of soldiers in roster order treated as the main force, "
+                                          "as in roster. Only GU_CTX out and tired use it.", ge=0)] = 20,
+    visibility: ReportVisibility = "player",
+) -> str:
+    """Return the facts for choosing among the guerrilla ops on the map.
+
+    The guerrilla ops shown together exclude each other: taking one removes the others, and the dark
+    events of the ops not taken go ahead (a fixed game rule, not repeated on each line).
+    - GU_CTX: supplies, intel, the Avatar Project, soldiers able to deploy, main-force soldiers who
+      cannot deploy with reason and time left (out), and those who can deploy but are tired (tired).
+    - GU: one line per op: reward (unit rewards add how many soldiers of that class you have),
+      difficulty, the dark event it blocks and its effect (hidden events with their reveal cost),
+      negative sitreps, and the Chosen of the region with its chance to appear.
+    GU|cnt=0 means there is no guerrilla op on the map. Facts only, no advice.
+    """
+    return _report("guerrilla", top=top, visibility=visibility)
+
+
+@mcp.tool(structured_output=False, annotations=READ_ONLY)
+def planning(
+    kind: Annotated[Literal["lab", "shadow", "pg", "schematic", "facility", "upgrade", "gts", "repeat", "sell"] | None,
+                    Field(description="List every remaining project of this kind instead of the summary. "
+                                      "repeat lists repeatable builds with unit costs; sell lists every item "
+                                      "the black market buys.")] = None,
+    visibility: ReportVisibility = "player",
+) -> str:
+    """Return what the remaining one-time projects still need, against stock, and what blocks them.
+
+    Use before choosing research, what to build, or selling at the black market.
+    Without kind:
+    - PL_SUM: remaining one-time projects by kind (research, shadow chamber, proving ground,
+      schematics, facilities, facility upgrades, GTS).
+    - PL_FLOW: supplies and intel the projects need, against stock and monthly income; no difference,
+      because both are also spent elsewhere.
+    - PL_NEED: per material: need, have, left (have - need; negative = short), black-market price, and the
+      repeatable builds that also use it. Repeatables are never summed into need.
+    - PL_SELL: what the black market buys: materials left over after the need, the supplies all of
+      them would fetch (est=1), other sellable items, and unpriced items. Only what a listed project
+      costs or requires has its own line; the rest is counted into the sums (kind=sell lists it).
+    - PL_BLOCK: blocked projects grouped by the unmet requirement, with the research that can start
+      next on the prerequisite chain, and projects blocked only by cost.
+    With kind: one PL_PJ line per project of that kind, PL_REPEAT lines for kind=repeat, or every
+    PL_SELL line for kind=sell.
+    Lines with computed values (sums against stock, shortfalls, prerequisite chains) carry est=1.
+    Facts only, no advice on what to keep or sell. Records start with PL_.
+    """
+    return _report("planning", kind=kind, visibility=visibility)
 
 
 @mcp.tool(structured_output=False, annotations=READ_ONLY)

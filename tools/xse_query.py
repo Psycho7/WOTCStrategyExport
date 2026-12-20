@@ -812,6 +812,7 @@ def roster_lines(ex, vis, top):
             _field(f, "status", _pv(s.use("status")))
             _field(f, "status_n", _pv(s.use("status_n")))
             _field(f, "status_unit", _pv(s.use("status_unit")))
+            _field(f, "can_deploy", s.use("can_deploy"))
             _field(f, "mental", _pv(s.use("mental")))
             _field(f, "will", s.use("will"))
             _field(f, "comint", _pv(s.use("comint")))
@@ -845,6 +846,7 @@ def roster_lines(ex, vis, top):
             _field(f, "status", _pv(s.use("status")))
             _field(f, "status_n", _pv(s.use("status_n")))
             _field(f, "status_unit", _pv(s.use("status_unit")))
+            _field(f, "can_deploy", s.use("can_deploy"))
             _field(f, "mental", _pv(s.use("mental")))
             lines.append("|".join(["ROSTER_REST"] + f))
     return lines
@@ -879,7 +881,7 @@ def roster_text(top=20, log_path=None, visibility="player") -> str:
 # rules (marked est=1). No advice, priorities, or thresholds.
 # ---------------------------------------------------------------------------------------------
 
-BRIEFING_VERSION = 3
+BRIEFING_VERSION = 4
 
 # Effect of filling each empty staff slot (FORMAT.md, 战略概览).
 # Source: FillFn in X2StrategyElement_DefaultStaffSlots, _XpackStaffSlots, and _DLC_Day90StaffSlots;
@@ -1236,9 +1238,9 @@ class _Briefing:
             b.add("can_begin", sum(1 for c in covert if c.get("can_begin") == "1"))
             self.out.append(b.text())
         for s in self.recs("STAFF"):
-            if s.get("status") == "available" and s.get("head") != "1" and s.get("type") == "engineer":
+            if s.get("status") == "available" and s.get("assignable") == "1" and s.get("type") == "engineer":
                 self.out.append(self.line("B_IDLE").add("kind", "engineer").add("unit_id", s.use("id"))
-                                .add("unit", s.use("name")).add("injured", s.use("injured", None)).text())
+                                .add("unit", s.use("name")).text())
         rooms = {r.get("room_id"): r for r in self.recs("ROOM")}
         slots = {}
         for s in self.recs("R_STAFF"):
@@ -1252,6 +1254,8 @@ class _Briefing:
             b.add("state", room.get("state") if kind == "build" else None)
             b.add("slot_t", slot_t).add("type", stype).add("empty", len(ss))
             b.add("effect", SLOT_EFFECTS.get(slot_t))
+            # Slots of one type in one room offer the same drop-down list.
+            b.add("candidates", ss[0].use("candidates") or "none").add("ghosts", ss[0].use("ghosts", None))
             self.out.append(b.text())
 
     def missions(self):
@@ -1321,15 +1325,17 @@ class _Briefing:
         cats = Counter()
         unavail = []
         for s, sub in soldiers:
+            # can_deploy is the game's own check (CanGoOnMission). The status only explains why not.
+            if s.get("can_deploy") == "1":
+                cats["ready"] += 1
+                continue
             hq, mental = s.get("hq_status"), s.get("mental_t")
             why = ("injured" if hq == "eStatus_Healing" else "covert" if hq == "eStatus_CovertAction"
                    else "training" if hq in ("eStatus_Training", "eStatus_PsiTraining", "eStatus_PsiTesting")
-                   else "on_mission" if hq == "eStatus_OnMission" else "other" if hq != "eStatus_Active"
-                   else "shaken" if mental == "eMentalState_Shaken" else "tired" if mental == "eMentalState_Tired"
-                   else "ready")
+                   else "on_mission" if hq == "eStatus_OnMission"
+                   else "shaken" if mental == "eMentalState_Shaken" else "other")
             cats[why] += 1
-            if why != "ready":
-                unavail.append((s, why))
+            unavail.append((s, why))
         b = self.line("B_SQUAD")
         gts = {u.get("unlock_t"): u for u in self.recs("GTS_UNLOCK")}
         if "SquadSizeIUnlock" in gts:
@@ -1339,7 +1345,7 @@ class _Briefing:
             sq = [_int(m.use("squad_max")) for m in self.recs("MISSION") if m.get("squad_max")]
             b.add("max", max(sq) if sq else None).add("max_from", "missions" if sq else None)
         b.add("soldiers", len(soldiers))
-        for k in ("ready", "tired", "shaken", "injured", "covert", "training", "on_mission", "other"):
+        for k in ("ready", "shaken", "injured", "covert", "training", "on_mission", "other"):
             b.add(k, cats[k] or None)
         self.out.append(b.text())
         for s, why in unavail:
@@ -1411,12 +1417,6 @@ class _Briefing:
                                     .add("item_t", it.use("item_t"))
                                     .add("upg", f"{it.use('upg_used', '0')}/{it.use('upg_slots')}")
                                     .add("owner_id", s.use("id")).add("owner", s.use("name")).text())
-        for i in self.recs("INV"):
-            if i.get("infinite") != "1" and i.get("upg_slots") and _int(i.get("upg_used")) < _int(i.get("upg_slots")):
-                self.out.append(self.line("B_UPGRADE").add("kind", "open_slot").add("item", i.use("item"))
-                                .add("item_t", i.use("item_t"))
-                                .add("upg", f"{i.use('upg_used', '0')}/{i.use('upg_slots')}")
-                                .add("owner", "仓库").add("qty", i.use("qty")).text())
 
     def pcs(self, soldiers):
         r = self.one("RESOURCES") or {}

@@ -17,7 +17,7 @@
 //---------------------------------------------------------------------------------------
 class XSE_Exporter extends Object;
 
-const XSE_FORMAT_VERSION = 11;
+const XSE_FORMAT_VERSION = 12;
 
 var int LineCount;
 var int Seq;
@@ -1001,9 +1001,39 @@ function ExportStaffSlots(XComGameState_HeadquartersRoom Room, array<StateObject
 		else
 		{
 			S $= "|empty=1";
+			S $= SlotCandidateFields(Slot);
 		}
 		Emit(S);
 	}
+}
+
+// Returns "|candidates=..|ghosts=N": who the slot's drop-down list offers (UIPersonnel_DropDown
+// uses GetValidUnitsForSlot). The default list checks ValidUnitForSlot for every crew member:
+// can be staffed, right type, and can leave the current slot. The vanilla checks only read state.
+// A pair (bond slot) is written as id+id. Ghosts are the Workshop's gremlin drones.
+static function string SlotCandidateFields(XComGameState_StaffSlot Slot)
+{
+	local array<StaffUnitInfo> Units;
+	local StaffUnitInfo Info;
+	local string S;
+	local int Ghosts;
+
+	Units = Slot.GetValidUnitsForSlot();
+	foreach Units(Info)
+	{
+		if (Info.bGhostUnit)
+		{
+			Ghosts++;
+			continue;
+		}
+		S $= (S == "" ? "" : ",") $ Info.UnitRef.ObjectID;
+		if (Info.PairUnitRef.ObjectID != 0)
+			S $= "+" $ Info.PairUnitRef.ObjectID;
+	}
+	S = "|candidates=" $ S;
+	if (Ghosts > 0)
+		S $= "|ghosts=" $ Ghosts;
+	return S;
 }
 
 // Writes installed upgrades, the upgrade being built, and the list of UIChooseUpgrade.
@@ -2558,7 +2588,10 @@ function ExportInventory(XComGameState_HeadquartersXCom XComHQ)
 			S $= "|infinite=1";
 		if (Item.HasBeenModified())
 			S $= "|modified=1";
-		S $= GetUpgradeFields(XComHQ, Item);
+		// A stored weapon cannot be upgraded. Its slot count is what it would have once equipped
+		// as a primary weapon, so only weapons whose default slot is the primary slot get it.
+		S $= GetUpgradeFields(XComHQ, Item, X2WeaponTemplate(ItemTemplate) != none
+			&& X2WeaponTemplate(ItemTemplate).InventorySlot == eInvSlot_PrimaryWeapon);
 		Emit(S);
 	}
 }
@@ -2745,6 +2778,11 @@ function ExportSoldier(XComGameState_HeadquartersXCom XComHQ, XComGameState_Unit
 	S $= "|status_n=" $ Esc(TimeValue);
 	S $= "|status_unit=" $ Esc(TimeLabel);
 	S $= "|hq_status=" $ GetEnum(Enum'ESoldierStatus', Unit.GetStatus());
+	// The game's own check, as UIPersonnel_SquadSelect uses it with default arguments.
+	// It already allows psi training, injured SPARKs (bIgnoreInjuries), boosted recovery and the
+	// lightly-wounded order. Captured soldiers get no value: the game checks bCaptured separately.
+	if (CaptiveFields == "")
+		S $= "|can_deploy=" $ (Unit.CanGoOnMission() ? "1" : "0");
 	S $= "|mental=" $ Esc(Unit.GetMentalStateLabel());
 	S $= "|mental_t=" $ GetEnum(Enum'EMentalState', Unit.GetMentalState());
 	S $= "|will=" $ int(Unit.GetCurrentStat(eStat_Will)) $ "/" $ int(Unit.GetMaxStat(eStat_Will));
@@ -3288,7 +3326,7 @@ function ExportSoldierItems(XComGameState_HeadquartersXCom XComHQ, XComGameState
 		S $= "|slot=" $ GetEnum(Enum'EInventorySlot', Item.InventorySlot);
 		S $= "|item=" $ Esc(CleanItemName(ItemTemplate.GetItemFriendlyName(Item.ObjectID)));
 		S $= "|item_t=" $ ItemTemplate.DataName;
-		S $= GetUpgradeFields(XComHQ, Item);
+		S $= GetUpgradeFields(XComHQ, Item, Item.InventorySlot == eInvSlot_PrimaryWeapon);
 		Emit(S);
 	}
 }
@@ -3332,6 +3370,13 @@ function ExportStaff(XComGameState_HeadquartersXCom XComHQ)
 		S $= "|skill=" $ Unit.GetSkillLevel();
 		S $= "|status=" $ (StaffStatus == eStaffStatus_Busy ? "busy" : "available");
 		S $= "|status_text=" $ Esc(class'UIUtilities_Strategy'.default.m_strStaffStatus[StaffStatus]);
+		// CanBeStaffed: alive, not injured, and the character template allows staffing.
+		// Shen and Tygan have bStaffingAllowed=false.
+		S $= "|assignable=" $ (Unit.CanBeStaffed() ? "1" : "0");
+		// The current slot can refuse to let its staffer go, for example when taking the
+		// engineer out of a power relay would leave too little power. The checks only read state.
+		if (Slot != none && !Slot.CanStaffBeMoved())
+			S $= "|movable=0";
 		if (Slot != none)
 		{
 			S $= "|location=" $ Esc(Unit.GetLocation());
@@ -3349,9 +3394,12 @@ function ExportStaff(XComGameState_HeadquartersXCom XComHQ)
 	}
 }
 
-// Returns "|upg_slots=..|upg_used=.." for a weapon that can take attachments,
-// then "|upgrades=..|upgrades_t=.." if it has any. Returns "" for other items.
-static function string GetUpgradeFields(XComGameState_HeadquartersXCom XComHQ, XComGameState_Item Item)
+// Returns "|upg_slots=..|upg_used=.." for a weapon that can take attachments and counts as a
+// primary weapon (bPrimary), then "|upgrades=..|upgrades_t=.." if it has any. Returns "" for other
+// items. Only the primary weapon can be upgraded: UIArmory_WeaponUpgrade opens the unit's
+// eInvSlot_PrimaryWeapon, and GetWeaponUpgradeAvailability looks only at GetPrimaryWeapon.
+// Pistols, swords and gremlins have NumUpgradeSlots too, but the game never offers them.
+static function string GetUpgradeFields(XComGameState_HeadquartersXCom XComHQ, XComGameState_Item Item, bool bPrimary)
 {
 	local array<name> UpgradeNames;
 	local name UpgradeName;
@@ -3368,7 +3416,7 @@ static function string GetUpgradeFields(XComGameState_HeadquartersXCom XComHQ, X
 	// The two bonus slots only count for a weapon with base slots.
 	// See UIUtilities_Strategy.GetWeaponUpgradeAvailability.
 	WeaponTemplate = X2WeaponTemplate(Item.GetMyTemplate());
-	if (WeaponTemplate != none && WeaponTemplate.NumUpgradeSlots > 0)
+	if (bPrimary && WeaponTemplate != none && WeaponTemplate.NumUpgradeSlots > 0)
 	{
 		Slots = WeaponTemplate.NumUpgradeSlots;
 		if (XComHQ.bExtraWeaponUpgrade)

@@ -1,5 +1,5 @@
 # M_ENEMIES and M_CHOSEN: unknown and renamed fields, fields that depend on status.
-[0002.00] XSE: XSE|BEGIN|v=11|seq=1|trigger=console|date=2035-03-01T08:00|history=11|realtime=100|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
+[0002.00] XSE: XSE|BEGIN|v=12|seq=1|trigger=console|date=2035-03-01T08:00|history=11|realtime=100|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
 [0002.00] XSE: XSE|CAMPAIGN|campaign=|status=missing
 [0002.00] XSE: XSE|MISSION|id=401|source=Test|source_t=MissionSource_Test|mission=Test|mission_t=Test|op=Test|region=Test|region_t=WorldRegion_Test|difficulty=Easy|reward=|can_launch=1|squad_max=6
 [0002.00] XSE: XSE|M_CHOSEN|id=401|chosen=Test Chosen|chosen_class=Assassin|chosen_t=Chosen_Assassin

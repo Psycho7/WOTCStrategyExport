@@ -240,7 +240,7 @@ class CommandLineTests(TempDirTest):
                 data = data.replace(b"seq=1|lines=104", b"seq=1|" + lines)
                 code, output = run_checker(self.write("Launch.log", data))
                 self.assertEqual(code, expected_exit, output)
-                self.assertIn("Block at line 112 (v11, seq=4, trigger=console): OK", output)
+                self.assertIn(f"Block at line 112 (v{xf.load_spec(xf.SPEC_PATH).version}, seq=4, trigger=console): OK", output)
                 self.assertIn(f"Summary: 2 export(s) checked, 0 of another format version (not checked), "
                               f"{len(errors)} error(s)", output)
                 for error in errors:

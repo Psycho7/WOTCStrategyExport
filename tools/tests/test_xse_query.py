@@ -772,22 +772,22 @@ def briefing_export(seq=1, extra_threats=(), extra_soldiers=(), events=None):
         "INV|item=Scope|item_t=AimUpgrade_Bsc|qty=2|cat=Upgrade|tier=0",
         "INV|item=Rifle|item_t=AssaultRifle_CV|qty=1|cat=Weapon|upg_slots=1|upg_used=0",
         "SECTION|name=soldiers|count=9",
-        "SOLDIER|id=1|name=Ann|rank=R3|rank_n=3|class=C|class_t=Ranger|status=OK|hq_status=eStatus_Active"
+        "SOLDIER|id=1|name=Ann|rank=R3|rank_n=3|class=C|class_t=Ranger|status=OK|hq_status=eStatus_Active|can_deploy=1"
         "|mental=Ready|mental_t=eMentalState_Ready|will=40/40|pcs_slots=1|can_rank_up=1",
         "S_ITEM|id=1|slot=eInvSlot_PrimaryWeapon|item=Gun|item_t=AssaultRifle_MG|upg_slots=2|upg_used=2",
         "S_COHESION|id=1|mate_id=2|mate=Bob|level=0|cohesion=30|threshold=30|ready=1",
         "SOLDIER|id=2|name=Bob|rank=R1|rank_n=1|class=G|class_t=Grenadier|status=Hurt|status_n=3|status_unit=d"
-        "|hq_status=eStatus_Healing|mental=Tired|mental_t=eMentalState_Tired|will=20/40|pcs_slots=1",
+        "|hq_status=eStatus_Healing|can_deploy=0|mental=Tired|mental_t=eMentalState_Tired|will=20/40|pcs_slots=1",
         "S_ITEM|id=2|slot=eInvSlot_PrimaryWeapon|item=Gun|item_t=AssaultRifle_MG|upg_slots=2|upg_used=1",
         "S_ITEM|id=2|slot=eInvSlot_CombatSim|item=Chip|item_t=CommonPCSSpeed",
-        "SOLDIER|id=3|name=Cid|rank=R0|rank_n=0|class=Rk|class_t=Rookie|status=OK|hq_status=eStatus_Active"
+        "SOLDIER|id=3|name=Cid|rank=R0|rank_n=0|class=Rk|class_t=Rookie|status=OK|hq_status=eStatus_Active|can_deploy=0"
         "|mental=Shaken|mental_t=eMentalState_Shaken|will=5/30|pcs_slots=1",
         "SOLDIER|id=9|name=Zed|rank=R5|rank_n=5|class=C|class_t=Ranger|status=Gone|hq_status=eStatus_Active"
         "|mental_t=eMentalState_Ready|pcs_slots=2|captured=1|captor_t=Chosen_Assassin|captor_id=360",
         *extra_soldiers,
         "SECTION|name=staff|count=2",
-        "STAFF|id=50|name=Eng|type=engineer|status=available|head=0",
-        "STAFF|id=51|name=Shen|type=engineer|status=available|head=1",
+        "STAFF|id=50|name=Eng|type=engineer|status=available|assignable=1|head=0",
+        "STAFF|id=51|name=Shen|type=engineer|status=available|assignable=0|head=1",
         "SECTION|name=missions|count=3",
         "MISSION|id=70|source=S|source_t=MissionSource_AlienNetwork|mission=Fac|region=Gamma|region_t=R_C"
         "|difficulty=Hard|can_launch=0|locked=1|squad_max=5",
@@ -802,7 +802,7 @@ def briefing_export(seq=1, extra_threats=(), extra_soldiers=(), events=None):
         "BUILD|tab=weapon|item=Gauss|item_t=SniperRifle_MG_Schematic|one_time=1|cost=100|afford=1|can_build=1",
         "SECTION|name=facilities|count=3",
         "ROOM|room_id=5|state=built|facility=OTS|facility_t=OfficerTrainingSchool",
-        "R_STAFF|room_id=5|kind=facility|slot=0|type=soldier|slot_t=OTSStaffSlot|empty=1",
+        "R_STAFF|room_id=5|kind=facility|slot=0|type=soldier|slot_t=OTSStaffSlot|empty=1|candidates=1",
         "R_STAFF|room_id=5|kind=facility|slot=1|type=soldier|slot_t=OTSStaffSlot|empty=1|locked=1",
         "SECTION|name=gts|count=2",
         "GTS_UNLOCK|unlock=Squad I|unlock_t=SquadSizeIUnlock|purchased=1",
@@ -882,7 +882,7 @@ class BriefingTest(TempLogs):
 
     def test_facts(self):
         out = xq.briefing_text(log_path=self.launch(*briefing_export()))
-        self.assertTrue(out.startswith(f"# briefing v=3 | export seq=1 v={V} date=2035-03-01T07:00 screen=UIFacilityGrid"))
+        self.assertTrue(out.startswith(f"# briefing v={xq.BRIEFING_VERSION} | export seq=1 v={V} date=2035-03-01T07:00 screen=UIFacilityGrid"))
         self.assertIn("| after: none | top=20 visibility=player", out.splitlines()[0])
         self.assertEqual(self.lines(out, "B_CLOCK"), [
             "B_CLOCK|h=20|days=1|kind=covert|action_id=80|what=Edu",   # Ops has no expiring=1 and its expires_h is a spoiler.
@@ -893,7 +893,7 @@ class BriefingTest(TempLogs):
         self.assertIn("B_IDLE|kind=research|can_start=1", idle)
         self.assertIn("B_IDLE|kind=engineer|unit_id=50|unit=Eng", idle)   # Excludes head engineer Shen.
         self.assertIn("B_IDLE|kind=slot|room_id=5|place=OTS|slot_t=OTSStaffSlot|type=soldier|empty=1"
-                      "|effect=" + xq.SLOT_EFFECTS["OTSStaffSlot"], idle)   # Locked slot is excluded.
+                      "|effect=" + xq.SLOT_EFFECTS["OTSStaffSlot"] + "|candidates=1", idle)   # Locked slot is excluded.
         self.assertNotIn("kind=covert", " ".join(idle))
         self.assertIn("B_MISSION|mission_id=70|mission=Fac|source_t=MissionSource_AlienNetwork|region=Gamma"
                       "|difficulty=Hard|can_launch=0|locked=1|squad_max=5|doom=2", out)
@@ -923,7 +923,7 @@ class BriefingTest(TempLogs):
         self.assertIn("B_PSI|kind=lab|status=no_facility", out)
         self.assertIn("B_UPGRADE|kind=summary|idle=2", out)
         self.assertIn("B_UPGRADE|kind=open_slot|item=Gun|item_t=AssaultRifle_MG|upg=1/2|owner_id=2|owner=Bob", out)
-        self.assertIn("B_UPGRADE|kind=open_slot|item=Rifle|item_t=AssaultRifle_CV|upg=0/1|owner=仓库|qty=1", out)
+        self.assertNotIn("owner=仓库", out)   # Stored weapons cannot be upgraded.
         self.assertEqual(self.lines(out, "B_PCS"), [
             "B_PCS|kind=summary|idle=0|reuse_pcs=0",
             "B_PCS|kind=open_slot|id=1|name=Ann|rank=R3|pcs=0/1",
@@ -939,6 +939,20 @@ class BriefingTest(TempLogs):
         out = xq.briefing_text(log_path=self.launch(*ex))
         self.assertIn("B_DOOM_SRC|mission_id=70|source_t=MissionSource_AlienNetwork|region=Gamma|doom=2|can_launch=0"
                       "|locked=1|path=unknown\n", out)
+
+    def test_squad_follows_can_deploy(self):
+        # A soldier in psi training can go on missions (the game's CanGoOnMission); the status does not decide.
+        psi = ("SOLDIER|id=8|name=Ken|rank=R2|rank_n=2|class=C|class_t=Ranger|status=Psi|hq_status=eStatus_PsiTraining"
+               "|can_deploy=1|mental_t=eMentalState_Ready|pcs_slots=0",)
+        out = xq.briefing_text(log_path=self.launch(*briefing_export(extra_soldiers=psi)))
+        self.assertIn("B_SQUAD|max=5|max_from=gts|soldiers=4|ready=2|shaken=1|injured=1", out)
+        self.assertEqual([l.split("|")[1] for l in self.lines(out, "B_UNAVAIL")], ["id=2", "id=3"])
+
+    def test_slot_without_candidates(self):
+        ex = [l.replace("|empty=1|candidates=1", "|empty=1|candidates=") for l in briefing_export()]
+        out = xq.briefing_text(log_path=self.launch(*ex))
+        self.assertIn("|slot_t=OTSStaffSlot|type=soldier|empty=1|effect=" + xq.SLOT_EFFECTS["OTSStaffSlot"]
+                      + "|candidates=none", out)
 
     def test_main_force_only_for_chips(self):
         out = xq.briefing_text(top=1, log_path=self.launch(*briefing_export()))

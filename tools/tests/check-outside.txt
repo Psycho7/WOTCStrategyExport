@@ -5,7 +5,7 @@
 [0001.00] XSE: XSE|SKIP|trigger=choose_research_open|reason=not_on_trigger_screen
 [0001.00] XSE: XSE|SKIP|trigger=console|reason=not_in_strategy|history=10
 [0001.00] XSE: XSE|SKIP|trigger=console|reason=bored
-[0002.00] XSE: XSE|BEGIN|v=11|seq=2|trigger=console|date=2035-03-01T08:00|history=12|realtime=100|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
+[0002.00] XSE: XSE|BEGIN|v=12|seq=2|trigger=console|date=2035-03-01T08:00|history=12|realtime=100|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
 [0002.00] XSE: XSE|CAMPAIGN|campaign=|status=missing
 [0002.00] XSE: XSE|PHASE|phase=tactical|seq=3|campaign=|date=2035-03-01T09:00
 [0002.00] XSE: XSE|END|seq=2|lines=4
@@ -15,7 +15,7 @@
 [0001.00] XSE: XSE|NOPE|name=test
 [0001.00] XSE: XSE|SKIP|trigger=avenger_open|reason=unchanged|load=1|history=3|extra=1
 [0001.00] OtherMod: XSE|NOT_AN_XSE_LINE|x
-[0002.00] XSE: XSE|BEGIN|v=11|seq=1|trigger=console|date=2035-03-01T08:00|history=4|realtime=4|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
+[0002.00] XSE: XSE|BEGIN|v=12|seq=1|trigger=console|date=2035-03-01T08:00|history=4|realtime=4|load=1|load_kind=save|rewind=0|campaign_changed=0|screen=UIFacilityGrid
 [0002.00] XSE: XSE|END|seq=1|lines=2
 [0003.00] XSE: XSE|END|seq=9|lines=2
 [0003.00] XSE: XSE|SKIP|trigger=console|reason=not_in_strategy

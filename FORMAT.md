@@ -120,7 +120,7 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 | `M_REWARD` | id（任务）、reward、reward_t |
 | `M_SITREP` | id（任务）、sitrep、sitrep_t、negative、desc。任务来源隐藏情境且任务有情境时，只输出一行 id 和 `hidden=1`，hidden 界面不显示，任务界面不显示情境也看不出有没有 |
 | `M_DARKEVENT` | 可反制的黑暗事件：id（任务）、hidden（0/1）、de、de_t；pre 为游击任务界面上的黑暗事件文字；不隐藏的另有 summary；隐藏事件为 `hidden=1`、`de_t=HIDDEN`，de 为界面上的秘密标题 |
-| `M_CHOSEN` | 控制该地区的天选者：id、chosen（名字）、class（兵种称号）、chosen_t。只在天选者已活动、遇过 XCOM 且未被击败时输出，与任务界面规则一致 |
+| `M_CHOSEN` | 任务相关的天选者：id、chosen（名字）、class（兵种称号）、chosen_t。普通任务是控制该地区的天选者，只在天选者已活动、遇过 XCOM 且未被击败时输出，与任务界面规则一致。天选者要塞（`source_t=MissionSource_ChosenStronghold`）没有地区，输出要塞的主人，即任务所属阵营的宿敌，与要塞任务界面相同 |
 | `M_ENEMIES` | 影子室信息：id；status 取 `no_shadow_chamber`、`not_cached`（游戏还没生成影子室数据，先打开该任务界面）或 `ok`。status 为 `ok` 时另有：shadow_count 和 shadow_crew 为影子室面板显示的两段文字，分别是敌人数量和敌人类型列表，没见过的类型显示为"未知"；count 为敌人数量，通常与 shadow_count 相同，可能和面板不同；types / types_t 为导出时 XCOM 已见过的类型，界面不显示，可能比面板显示名字的多；unknown_types 为导出时还没见过的类型数；cached_fl（界面不显示：写缓存时的原力等级，即外星人整体强度）；cached_al 界面不显示，是生成敌人阵容用的内部难度，不等于 `MISSION` 的 `difficulty`，多了战役难度修正且有上限，"武力展示"生效时再加 1。cached_fl 和 cached_al 都是写缓存那一刻的值，与同行类型、数量出自同一缓存，按固定规则算出，不算剧透。剧透字段为 count、types、types_t、unknown_types，详见下文"影子室数据" |
 | `RESEARCH` | science 为含实验室加成的科研值，界面不显示，界面只有据此算出的研究天数；shadow_chamber 取 0/1；如果下次打开研究列表时游戏会随机抽突破科研，标 `tree_exhausted=1`，界面不显示，由导出器按游戏筛选逻辑推算：没有可研究的科研、没有存着的突破科研，且有可抽的突破科研 |
 | `R_PROJECT` | 进行中或暂停的研究：list 取 `labs`/`shadow`；tech、tech_t、paused、hours/days/time、pct、flags |

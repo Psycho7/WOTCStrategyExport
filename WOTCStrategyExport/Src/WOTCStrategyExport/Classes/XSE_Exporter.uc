@@ -2556,6 +2556,7 @@ function ExportInventory(XComGameState_HeadquartersXCom XComHQ)
 	local array<XComGameState_Item> Visible;
 	local bool bInfinite;
 	local string S;
+	local int Ladder;
 
 	foreach XComHQ.Inventory(ItemRef)
 	{
@@ -2588,6 +2589,9 @@ function ExportInventory(XComGameState_HeadquartersXCom XComHQ)
 			S $= "|infinite=1";
 		if (Item.HasBeenModified())
 			S $= "|modified=1";
+		Ladder = GetTLELadderLock(ItemTemplate);
+		if (Ladder > 0)
+			S $= "|tle_lock=" $ Ladder;
 		// A stored weapon cannot be upgraded. Its slot count is what it would have once equipped
 		// as a primary weapon, so only weapons whose default slot is the primary slot get it.
 		S $= GetUpgradeFields(XComHQ, Item, X2WeaponTemplate(ItemTemplate) != none
@@ -3392,6 +3396,32 @@ function ExportStaff(XComGameState_HeadquartersXCom XComHQ)
 			S $= "|injured=1";
 		Emit(S);
 	}
+}
+
+// Returns the ladder (1 or 2) whose bronze medal the armory requires before this Tactical Legacy
+// item can be equipped, or 0. Same check as UIArmory_Loadout.GetDisabledReason: weapons made by
+// X2Item_TLE_Weapons need ladder 1, armor made by X2Item_TLE_Armor needs ladder 2. The high score
+// comes from the player profile, not the save. Both calls only read.
+static function int GetTLELadderLock(X2ItemTemplate ItemTemplate)
+{
+	local XComOnlineProfileSettings Profile;
+	local int Ladder;
+
+	if (ItemTemplate == none || ItemTemplate.ClassThatCreatedUs == none)
+		return 0;
+	if (X2WeaponTemplate(ItemTemplate) != none && ItemTemplate.ClassThatCreatedUs.Name == 'X2Item_TLE_Weapons')
+		Ladder = 1;
+	else if (X2ArmorTemplate(ItemTemplate) != none && ItemTemplate.ClassThatCreatedUs.Name == 'X2Item_TLE_Armor')
+		Ladder = 2;
+	else
+		return 0;
+
+	Profile = `XPROFILESETTINGS;
+	if (Profile == none || Profile.Data == none)
+		return 0;
+	if (class'XComGameState_LadderProgress'.static.GetLadderMedalThreshold(Ladder, 0) > Profile.Data.GetLadderHighScore(Ladder))
+		return Ladder;
+	return 0;
 }
 
 // Returns "|upg_slots=..|upg_used=.." for a weapon that can take attachments and counts as a

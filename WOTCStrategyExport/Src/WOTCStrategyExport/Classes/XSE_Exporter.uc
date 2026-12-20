@@ -3620,15 +3620,31 @@ function ExportMissionChosen(XComGameState_MissionSite Mission, XComGameState_Wo
 {
 	local XComGameState_HeadquartersAlien AlienHQ;
 	local XComGameState_AdventChosen Chosen;
+	local XComGameState_ResistanceFaction Faction;
 
-	if (Region == none)
-		return;
+	if (Mission.Source == 'MissionSource_ChosenStronghold')
+	{
+		// A stronghold has no region. Its owner is the rival of the mission's faction,
+		// as in UIMission_ChosenStronghold.GetChosen, which has no other check. The mission
+		// only exists after the Chosen has met XCOM and goes away when the Chosen is defeated.
+		Faction = Mission.GetResistanceFaction();
+		if (Faction != none)
+			Chosen = Faction.GetRivalChosen();
+	}
+	else
+	{
+		if (Region == none)
+			return;
 
-	AlienHQ = XComGameState_HeadquartersAlien(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'XComGameState_HeadquartersAlien'));
-	Chosen = Region.GetControllingChosen();
+		AlienHQ = XComGameState_HeadquartersAlien(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'XComGameState_HeadquartersAlien'));
+		Chosen = Region.GetControllingChosen();
 
-	// Same visibility rule as UIMission.UpdateChosen
-	if (AlienHQ != none && AlienHQ.bChosenActive && Chosen != none && Chosen.bMetXCom && !Chosen.bDefeated)
+		// Same visibility rule as UIMission.UpdateChosen
+		if (AlienHQ == none || !AlienHQ.bChosenActive || Chosen == none || !Chosen.bMetXCom || Chosen.bDefeated)
+			Chosen = none;
+	}
+
+	if (Chosen != none)
 	{
 		Emit("M_CHOSEN|id=" $ Mission.ObjectID
 			$ "|chosen=" $ Esc(Chosen.GetChosenName())

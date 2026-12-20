@@ -1922,9 +1922,11 @@ function ExportAvatar(XComGameState_HeadquartersAlien AlienHQ)
 	// There is one timer for all alien facilities and one for the fortress.
 	// The facility is chosen when the facility timer fires.
 	// The values are the stored end times, read only.
-	if (AlienHQ.bGeneratingFacilityDoom)
+	// While the lose countdown runs, PauseDoomTimers moves the end times to the year 9999 and keeps
+	// the flags set. The timers are not running then, so nothing is written.
+	if (AlienHQ.bGeneratingFacilityDoom && AlienHQ.FacilityDoomIntervalEndTime.m_iYear != 9999)
 		S $= "|facility_doom_h=" $ HoursUntil(AlienHQ.FacilityDoomIntervalEndTime);
-	if (AlienHQ.bGeneratingFortressDoom)
+	if (AlienHQ.bGeneratingFortressDoom && AlienHQ.FortressDoomIntervalEndTime.m_iYear != 9999)
 		S $= "|fortress_doom_h=" $ HoursUntil(AlienHQ.FortressDoomIntervalEndTime);
 
 	// Countdowns in the header of the Dark Events screen (UIAdventOperations.BuildTitlePanel)

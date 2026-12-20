@@ -264,7 +264,7 @@ War of the Chosen SDK 装好后，还不能直接用命令行编译。先备份�
     - `projects`：`visible=1` 的条目和 `R_AVAIL`、`PG_AVAIL`、`BUILD`、`FAC_BUILD` 一一对应（研究 4、暗影舱 1、试验场 11、制造 25、设施 4）。`special_fn` 输出为函数名，如 `IsMechanizedWarfareAvailable`。
     - `RULES`：各项和本机配置一致，`rank_names` 为国服军衔名。
     - `CA_STAFF` 的 `candidates`：少校+ 槽正好是 11 名军衔 ≥6、不在隐秘行动中的人，不含 SPARK；散兵槽因唯一的散兵在隐秘行动中而为空；科学家槽是全部 8 名科学家。
-    - `appear_pct`：这个存档里术士 missions_since=7 但 appear_pct=0。按源码是全 XCOM 共用的"距上次天选者出场"计数小于 `RULES.chosen_gap`，因此补了 `AVATAR.chosen_missions_since`，还要再导出一次确认它小于 3。
+    - `appear_pct`：这个存档里术士 missions_since=7 但 appear_pct=0。按源码是全 XCOM 共用的"距上次天选者出场"计数小于 `RULES.chosen_gap`，因此补了 `AVATAR.chosen_missions_since`。重新导出后它等于 1，小于 3，报告里显示为 `appear=0(间隔1/3)`。
   - 还没对照：
   - `projects`：`unmet` 是否对；解剖项目没有尸体时应为 `visible=0`、`unmet=item`。
   - `RULES`：`fac_build_d` 的月份取法；`kn_scalar` 的小数写法要启用"诱饵与欺诈"后看。

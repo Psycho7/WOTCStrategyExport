@@ -107,7 +107,7 @@ class Guerrilla(xr.Report):
         b.add("sitrep", sitreps)
         for c in sub.get("M_CHOSEN", []):
             b.add("chosen", c.use("class", None) or c.use("chosen", None))
-            b.add("appear", c.use("appear_pct", None)).add("spawns", c.use("spawns", None))
+            b.add("appear", xr.appear(self, c.use("appear_pct", None))).add("spawns", c.use("spawns", None))
         if m.get("can_launch") == "0":
             b.add("can_launch", m.use("can_launch")).add("launch_block", m.use("launch_block", None))
         b.add("rank_limit", m.use("rank_limit", None))

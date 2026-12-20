@@ -2034,6 +2034,11 @@ function ExportAvatar(XComGameState_HeadquartersAlien AlienHQ)
 		Weeks = class'X2StrategyGameRulesetDataStructures'.static.DifferenceInDays(RetalDate, `STRATEGYRULES.GameTime) / 7;
 		S $= "|retaliation_weeks=" $ Weeks;    // 0 = "imminent"
 	}
+	// Missions since any Chosen was on a mission, for all of XCOM: XComGameStateContext_StrategyGameRule.UpdateChosen
+	// sets it to 0 after a mission with a Chosen and adds 1 after any other. CanChosenAppear (private) compares it
+	// with RULES.chosen_gap; below it appear_pct is 0 (ChosenAppearPct). Only while the Chosen are active.
+	if (AlienHQ.bChosenActive)
+		S $= "|chosen_missions_since=" $ AlienHQ.MissionsSinceChosen;
 	Emit(S);
 
 	// Doom pips shown on map pins (alien facilities and other available missions).

@@ -86,7 +86,8 @@ SHORT_KEYS = {
     "de": "dark event blocked by the mission",
     "same_class": "soldiers of the reward unit's class in the barracks",
     "chosen": "the Chosen on the mission (display name)",
-    "appear": "chance that the Chosen appears, by the game's rule",
+    "appear": "chance that the Chosen appears, by the game's rule; 0(间隔n/gap) when fewer missions than "
+              "RULES.chosen_gap passed since any Chosen appeared",
     "spawns": "1 when the game already rolled the Chosen to appear (spoiler)",
     # Chosen
     "know": "Chosen knowledge (with its level)",
@@ -156,6 +157,7 @@ SHORT_KEYS = {
     "personal": "reward to the unit in the slot",
     "opt": "1 for an optional slot",
     "ok": "how many fit (0 = nobody)",
+    "incl": "a CV_POOL req whose people are all in this pool too; ids then lists only the others",
     "req": "requirement: staff slot label, or what a project is blocked on",
     "why": "why something cannot start: what is unmet",
     "afford": "0 when the stock does not cover the cost",
@@ -385,6 +387,25 @@ def soldier_reason(rep, s):
         s.use("mental_t")
         parts.append(m)
     return "/".join(parts)
+
+
+def appear(rep, pct):
+    """Return a Chosen's appear_pct as the reports write it.
+
+    When it is 0 and fewer missions than RULES.chosen_gap have passed since any Chosen appeared
+    (AVATAR.chosen_missions_since), the game's gap check is why: '0(间隔1/3)' (FORMAT.md, CHOSEN).
+    Otherwise pct as it is (None stays None).
+    """
+    if pct != "0":
+        return pct
+    av, rules = rep.one("AVATAR"), rep.one("RULES")
+    if av is None or rules is None or not av.get("chosen_missions_since") or not rules.get("chosen_gap"):
+        return pct
+    since, gap = ints(av.get("chosen_missions_since"), -1), ints(rules.get("chosen_gap"), -1)
+    if not 0 <= since < gap:
+        return pct
+    av.use("chosen_missions_since")   # RULES holds config constants: read with get(), as rank_name does.
+    return f"0(间隔{since}/{gap})"
 
 
 def rank_name(rep, n):

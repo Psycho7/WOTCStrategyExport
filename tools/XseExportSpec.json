@@ -223,8 +223,8 @@
     "AVATAR": {
       "scope": "block",
       "required": ["doom"],
-      "optional": ["meter_hidden", "lose_timer", "new_facility_weeks", "retaliation_weeks", "accelerating", "facility_doom_h", "fortress_doom_h"],
-      "uiHidden": ["accelerating", "facility_doom_h", "fortress_doom_h"],
+      "optional": ["meter_hidden", "lose_timer", "new_facility_weeks", "retaliation_weeks", "accelerating", "facility_doom_h", "fortress_doom_h", "chosen_missions_since"],
+      "uiHidden": ["accelerating", "facility_doom_h", "fortress_doom_h", "chosen_missions_since"],
       "spoiler": ["facility_doom_h", "fortress_doom_h"]
     },
     "DOOM_SOURCE": { "scope": "block", "required": ["mission_id", "source_t", "region", "doom"], "optional": [] },

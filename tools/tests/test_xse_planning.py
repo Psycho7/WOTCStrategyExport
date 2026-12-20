@@ -159,7 +159,24 @@ class PlanningTest(unittest.TestCase):
         ])
 
     def test_sell(self):
-        sell = find(xp.planning_text(log_path=self.log(*export())), "PL_SELL|")
+        path = self.log(*export())
+        text = xp.planning_text(log_path=path)
+        # The summary has lines only for what a listed project costs or requires; the trooper corpse
+        # (needed by no project) and the scope are only counted: cnt and val cover them all.
+        self.assertEqual(find(text, "PL_SELL|"), [
+            "PL_SELL|t=AlienAlloy|n=外星合金|sell=36|basis=已列项目|price=6|rep=幽灵护甲|est=1",
+            "PL_SELL|t=EleriumDust|n=超铀水晶|sell=43|basis=已列项目|price=5|rep=幽灵护甲|est=1",
+            "PL_SELL|t=CorpseGatekeeper|n=看门人外壳|sell=2|basis=已列项目|price=10|req_by=解剖看门人|est=1",
+            "PL_SELL|kind=sum|cnt=4|val=467|basis=已列项目|est=1",
+            "PL_SELL|kind=other|cnt=1|val=33|est=1",
+            "PL_SELL|kind=unpriced|items=灰人尸体x4",
+        ])
+        self.assertIn("\n# PL_SELL lists only what a listed project costs or requires; planning kind=sell", text)
+        # kind=sell lists every item.
+        text = xp.planning_text(log_path=path, kind="sell")
+        self.assertNotIn("# PL_SELL", text)
+        self.assertEqual(find(text, "PL_PJ|") + find(text, "PL_NEED|"), [])
+        sell = find(text, "PL_SELL|")
         self.assertEqual(sell, [
             "PL_SELL|t=AlienAlloy|n=外星合金|sell=36|basis=已列项目|price=6|rep=幽灵护甲|est=1",
             "PL_SELL|t=EleriumDust|n=超铀水晶|sell=43|basis=已列项目|price=5|rep=幽灵护甲|est=1",
@@ -273,6 +290,9 @@ class PlanningTest(unittest.TestCase):
         text = xp.planning_text(log_path=self.log(*export(sell=False, bm_state="hidden")))
         self.assertIn("PL_SELL|bm=hidden", text)
         self.assertNotIn("price=", text)
+        self.assertNotIn("# PL_SELL", text)   # nothing folded
+        self.assertIn("PL_SELL|bm=hidden", xp.planning_text(log_path=self.log(*export(sell=False, bm_state="hidden")),
+                                                            kind="sell"))
 
     def test_visibility_all_same(self):
         path = self.log(*export())
@@ -287,7 +307,8 @@ class PlanningTest(unittest.TestCase):
         for p in paths:
             for kind in (None,) + xp.KINDS:
                 with self.subTest(log=p, kind=kind):
-                    self.assertLessEqual(len(xp.planning_text(log_path=p, kind=kind)), CAP + 500)
+                    # The summary stays under the cap; a kind list may be longer (FORMAT.md, 报告工具).
+                    self.assertLessEqual(len(xp.planning_text(log_path=p, kind=kind)), CAP if kind is None else CAP + 500)
 
 
 if __name__ == "__main__":

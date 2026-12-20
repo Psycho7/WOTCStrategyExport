@@ -704,7 +704,7 @@ class Timeline(xr.Report):
                 continue
             self.knowledge(b, c)
             b.add("scalar", c.use("kn_scalar", None))
-            b.add("appear", c.use("appear_pct", None))
+            b.add("appear", xr.appear(self, c.use("appear_pct", None)))
             b.add("act", c.use("action", None))
             rival = c.get("rival_faction_t")
             if c.get("action_t") in xq.CHOSEN_COUNTERABLE:

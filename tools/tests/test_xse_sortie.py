@@ -265,6 +265,17 @@ class SortieTest(unittest.TestCase):
         c = rec(self.run_tool(export(missions=missions), visibility="all"), "SF_CHOSEN")[0]
         self.assertEqual(c["spawns"], "1")
 
+    def test_chosen_appear_held_by_the_gap(self):
+        # The real retaliation export: appear_pct=0 because 1 mission passed since a Chosen appeared, gap 3.
+        missions = [m.replace("chosen_t=Chosen_Assassin", "chosen_t=Chosen_Assassin|appear_pct=0|spawns=0")
+                    for m in MISSIONS]
+        threats = THREATS + ["AVATAR|doom=5/12|chosen_missions_since=1", "RULES|chosen_gap=3"]
+        t = self.run_tool(export(missions=missions, threats=threats))
+        self.assertEqual(rec(t, "SF_CHOSEN")[0]["appear"], "0(间隔1/3)")
+        self.assertIn("AVATAR.chosen_missions_since", t)
+        threats = THREATS + ["AVATAR|doom=5/12|chosen_missions_since=3", "RULES|chosen_gap=3"]
+        self.assertEqual(rec(self.run_tool(export(missions=missions, threats=threats)), "SF_CHOSEN")[0]["appear"], "0")
+
     # --- soldiers -------------------------------------------------------------------------------
     def test_full_tier_is_the_squad(self):
         t = self.run_tool(export())

@@ -259,6 +259,7 @@ class QueryToolTests(TempDirTest):
         ctx = self.tl_line(xg.guerrilla_text(log_path=p), "GU_CTX")
         self.assertIn("|tired=Tomas#1004(7d)", ctx)
         self.assertNotIn("out=", ctx)
+        self.assertIn("|appear=0(间隔0/3)|", self.tl_line(tl.timeline_text(log_path=p), "TL_CHOSEN", "id=360"))
 
     def test_timeline_cap(self):
         """The player view stays within 1600 characters in every scenario, with a facility too."""

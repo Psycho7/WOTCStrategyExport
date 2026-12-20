@@ -195,6 +195,23 @@ class GuerrillaTest(unittest.TestCase):
             self.assertEqual(a["spoiler"], "1")
             self.assertIn("M_CHOSEN.spawns", every)
 
+    def test_appear_held_by_the_gap(self):
+        # appear_pct=0 while fewer missions than RULES.chosen_gap passed since any Chosen appeared.
+        missions = [m + "|appear_pct=0|spawns=0" if m.startswith("M_CHOSEN|") else m for m in MISSIONS]
+        rules = "RULES|chosen_gap=3"
+
+        def appear(since, rules=rules):
+            threats = [THREATS[0] + (f"|chosen_missions_since={since}" if since is not None else "")] + THREATS[1:]
+            text = self.run_tool(export(missions, SOLDIERS, threats + ([rules] if rules else [])))
+            return self.fields(self.lines(text, "GU")[0])["appear"], text
+
+        a, text = appear(1)
+        self.assertEqual(a, "0(间隔1/3)")
+        self.assertIn("AVATAR.chosen_missions_since", text)   # uiHidden footer
+        self.assertEqual(appear(3)[0], "0")      # the gap is met: 0 for another reason
+        self.assertEqual(appear(None)[0], "0")   # no counter in the export
+        self.assertEqual(appear(1, rules=None)[0], "0")   # no RULES.chosen_gap
+
     def test_secret_costs_differ(self):
         threats = THREATS + [u("DARK_EVENT|de_id=640|list=pending|de=隐藏事件|secret=1|cost=30 情报"
                                "|cost_t=Intel:30|afford=1")]

@@ -1746,8 +1746,9 @@ def main(argv=None) -> int:
     gu = sub.add_parser("guerrilla", parents=[rep], help="Report: the guerrilla ops to pick from.")
     gu.add_argument("--top", type=int, default=20, help="Main force size, as in roster. Default: 20.")
     pl = sub.add_parser("planning", parents=[rep], help="Report: remaining one-time project needs vs stock.")
-    pl.add_argument("--kind", choices=("lab", "shadow", "pg", "schematic", "facility", "upgrade", "gts", "repeat"),
-                    help="List every remaining project of this kind.")
+    pl.add_argument("--kind", choices=("lab", "shadow", "pg", "schematic", "facility", "upgrade", "gts", "repeat",
+                                       "sell"),
+                    help="List every remaining project of this kind (sell: every item the black market buys).")
     e = sub.add_parser("explain", help="Show FORMAT.md notes for records, fields, or sections.")
     e.add_argument("names", nargs="+",
                    help="Names to explain: a record (SOLDIER), a field (M_ENEMIES.cached_fl or bare name), "

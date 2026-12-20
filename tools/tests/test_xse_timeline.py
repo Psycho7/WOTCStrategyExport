@@ -312,6 +312,19 @@ class TimelineTest(unittest.TestCase):
         out = self.run_tl(export(chosen=(CHOSEN_360 + "|defeated=1", CHOSEN_361)))
         self.assertEqual(len(lines(out, "TL_CHOSEN")), 2)
 
+    def test_appear_held_by_the_gap(self):
+        # AVATAR.chosen_missions_since below RULES.chosen_gap (3) is why appear_pct is 0.
+        c = CHOSEN_360.replace("appear_pct=50", "appear_pct=0")
+        out = self.run_tl(export(avatar="AVATAR|doom=5/12|chosen_missions_since=2", chosen=(c, CHOSEN_361)))
+        self.assertIn("|appear=0(间隔2/3)|", lines(out, "TL_CHOSEN")[0])
+        self.assertIn("AVATAR.chosen_missions_since", out)   # uiHidden footer
+        out = self.run_tl(export(avatar="AVATAR|doom=5/12|chosen_missions_since=4", chosen=(c, CHOSEN_361)))
+        self.assertIn("|appear=0|", lines(out, "TL_CHOSEN")[0])
+        self.assertNotIn("chosen_missions_since", out)   # not used: not listed in the footer
+        # Above 0 the counter is not read.
+        out = self.run_tl(export(avatar="AVATAR|doom=5/12|chosen_missions_since=0"))
+        self.assertIn("|appear=50|", lines(out, "TL_CHOSEN")[0])
+
     def test_knowledge_cap_follows_kn_level(self):
         # 59 is above the saboteur top (49), but the level is still saboteur until the month end: this month
         # knowledge stops at the sentinel top 74.

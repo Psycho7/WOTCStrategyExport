@@ -15,9 +15,11 @@ Records:
   month, so the line gives need and stock but no difference.
 - PL_NEED: one line per material a remaining one-time project costs: need, have, left (have - need).
 - PL_SELL: what the black market buys: materials left over after the need, other items, unpriced items.
+  The summary lists only what a listed project costs or requires; the rest only counts into the sums.
 - PL_BLOCK: projects not meeting their requirements, grouped by what is unmet; projects that meet
   them but cost more than the stock.
-- With kind: PL_PJ per project of that kind (PL_ALT for alternative requirement sets), or PL_REPEAT.
+- With kind: PL_PJ per project of that kind (PL_ALT for alternative requirement sets), PL_REPEAT, or
+  every PL_SELL line (kind=sell).
 Amounts are written as the game's cost text: cost=150 补给,10 外星合金.
 Display names and rank names come only from the export (the name lists next to the PJ template lists,
 RULES.rank_names); values never fall back to template names (NO_NAME when the export has no name).
@@ -28,7 +30,7 @@ reader's decision.
 import xse_query as xq
 import xse_report as xr
 
-KINDS = ("lab", "shadow", "pg", "schematic", "facility", "upgrade", "gts", "repeat")
+KINDS = ("lab", "shadow", "pg", "schematic", "facility", "upgrade", "gts", "repeat", "sell")
 FLOW = ("Supplies", "Intel")      # spent on much more than projects; never "left over"
 CATEGORY_ORDER = ("tech", "item", "equip", "facility", "upgrade", "objective", "science", "engineering",
                   "rank", "class", "special")
@@ -255,16 +257,9 @@ class Planning(xr.Report):
         return out
 
     # --- default summary ---------------------------------------------------------------------------
-    def summary(self):
-        out = []
-        projects = self.one_time()
-        if projects or self.repeat:
-            by = {}
-            for kind, _, _ in projects:
-                by[kind] = by.get(kind, 0) + 1
-            out.append(self.line("PL_SUM").add("cnt", len(projects))
-                       .add("by", [f"{k}:{v}" for k, v in by.items()])
-                       .add("repeat_cnt", len(self.repeat)).text())
+    def needs(self, projects):
+        """Return (need, need_by, rep): {template: amount} all projects cost, the same by kind, and
+        {template: [repeatable project names]} for repeatables that also cost it."""
         need, need_by = {}, {}
         for kind, _, cost in projects:
             for t, q in cost.items():
@@ -275,6 +270,19 @@ class Planning(xr.Report):
         for r in self.repeat:
             for t, q in self.costs(r).items():
                 rep.setdefault(t, []).append(r.get("pj"))
+        return need, need_by, rep
+
+    def summary(self):
+        out = []
+        projects = self.one_time()
+        if projects or self.repeat:
+            by = {}
+            for kind, _, _ in projects:
+                by[kind] = by.get(kind, 0) + 1
+            out.append(self.line("PL_SUM").add("cnt", len(projects))
+                       .add("by", [f"{k}:{v}" for k, v in by.items()])
+                       .add("repeat_cnt", len(self.repeat)).text())
+        need, need_by, rep = self.needs(projects)
         prices = {b.get("item_t"): b for b in self.recs("BM_SELL")}
         res = self.one("RESOURCES") or {}
         for t in FLOW:
@@ -293,7 +301,11 @@ class Planning(xr.Report):
             if t in prices and prices[t].get("price"):
                 b.add("price", prices[t].use("price"))
             out.append(b.add("rep", rep.get(t)).est().text())
-        out += self.sell(need, rep)
+        sell, folded = self.sell(need, rep, full=False)
+        if folded:
+            out.insert(0, "# PL_SELL lists only what a listed project costs or requires; planning kind=sell lists "
+                          "every item the black market buys")
+        out += sell
         out += self.block()
         return out
 
@@ -301,14 +313,19 @@ class Planning(xr.Report):
         return (t in xr.RESOURCE_KEYS or inv_cat.get(t) == "Resource"
                 or any(t in self.costs(p) for p in self.pj) or any(t in self.costs(r) for r in self.repeat))
 
-    def sell(self, need, rep):
+    def sell(self, need, rep, full=True):
+        """Return the PL_SELL lines and whether lines were folded.
+
+        full=False (the default summary) lists only what a listed one-time project costs or requires to hold:
+        other materials and items only count into the kind=sum and kind=other lines; kind=sell lists them all.
+        """
         sells = self.recs("BM_SELL")
         if not sells:
             bm = self.one("BLACK_MARKET")
-            return [self.line("PL_SELL").add("bm", bm.use("state") if bm else "missing").text()]
+            return [self.line("PL_SELL").add("bm", bm.use("state") if bm else "missing").text()], False
         inv_cat = {r.get("item_t"): r.get("cat") for r in self.recs("INV")}
         held = self.item_reqs()
-        out, other, pending, total = [], [], [], 0
+        out, other, pending, total, n_mat, n_other, other_val = [], [], [], 0, 0, 0, 0
         for s in sells:
             t, qty = s.get("item_t"), xr.ints(s.use("qty"))
             if s.get("price_pending") == "1" or not s.get("price"):
@@ -317,23 +334,34 @@ class Planning(xr.Report):
                 continue
             price, batch = xr.ints(s.use("price")), max(1, xr.ints(s.use("batch", "1"), 1))
             if not self.is_material(t, inv_cat):
-                b = f"{s.use('item')}x{qty}({price} 补给" + (f"/{batch}" if batch > 1 else "") + ")"
-                other.append(b + ("(要求)" if t in held else ""))
+                n_other += 1
+                other_val += price * qty // batch
+                if full or t in held:
+                    b = f"{s.use('item')}x{qty}({price} 补给" + (f"/{batch}" if batch > 1 else "") + ")"
+                    other.append(b + ("(要求)" if t in held else ""))
                 continue
             left = qty - need.get(t, 0)
             if left <= 0:
                 continue
+            n_mat += 1
+            total += price * left // batch     # TradingPostTransaction: price x quantity / batch, rounded down
+            if not (full or need.get(t, 0) > 0 or t in held):
+                continue
             b = self.line("PL_SELL").add("t", t).add("n", s.use("item"))
             b.add("sell", left).add("basis", BASIS).add("price", price).add("batch", batch if batch > 1 else None)
-            total += price * left // batch     # TradingPostTransaction: price x quantity / batch, rounded down
             out.append(b.add("rep", rep.get(t)).add("req_by", held.get(t)).est().text())
-        if out:
-            out.append(self.line("PL_SELL").add("kind", "sum").add("val", total).add("basis", BASIS).est().text())
-        if other:
+        folded = len(out) < n_mat or len(other) < n_other
+        if n_mat:   # cnt: how many materials the sum covers, when some of them have no line.
+            b = self.line("PL_SELL").add("kind", "sum").add("cnt", n_mat if len(out) < n_mat else None)
+            out.append(b.add("val", total).add("basis", BASIS).est().text())
+        if other and len(other) == n_other:
             out.append(self.line("PL_SELL").add("kind", "other").add("items", other).text())
+        elif n_other:   # Folded: the count and their total value; kind=sell lists them.
+            out.append(self.line("PL_SELL").add("kind", "other").add("cnt", n_other).add("val", other_val)
+                       .add("items", other).est().text())
         if pending:
             out.append(self.line("PL_SELL").add("kind", "unpriced").add("items", pending).text())
-        return out
+        return out, folded
 
     def block(self):
         out = []
@@ -399,6 +427,10 @@ class Planning(xr.Report):
                 b.add("visible", 0 if r.use("visible") == "0" else None)
                 out.append(_done(b))
             return out or [self.line("PL_REPEAT").add("cnt", 0).text()]
+        if self.kind == "sell":   # Every PL_SELL line; the default summary lists only what a project needs.
+            need, _, rep = self.needs(self.one_time())
+            out, _ = self.sell(need, rep)
+            return out or [self.line("PL_SELL").add("cnt", 0).text()]
         ps = [p for p in self.pj if p.get("kind") == self.kind]
         ps.sort(key=lambda p: p.get("meets_req") != "1")
         out = []

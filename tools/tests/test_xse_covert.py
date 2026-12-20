@@ -51,7 +51,6 @@ def covert(aid, name, t, status="available", fac="死神", fac_t="Faction_Reaper
 # Who the game lists for a plain soldier slot in the C-a scene (CA_STAFF.candidates, GetValidUnitsForSlot):
 # not the tired, injured or robotic soldiers; the psi trainee is in.
 FIT = "433,543,451,445"
-FIT_NAMES = "Tom#433,Valentina#543,Karin#451,Jamie#445"
 
 
 def slot(aid, i, label="士兵", req=True, kind="soldier", slot_t="CovertActionSoldierStaffSlot", reward=None,
@@ -186,7 +185,8 @@ class CovertTest(unittest.TestCase):
         self.assertFalse([x for x in slots if "id=6120|" in x])   # Blocked actions get one CV_BLOCK line only.
         pools = {fields(x)["req"]: fields(x) for x in rec(out, "CV_POOL")}
         # The game's lists (CA_STAFF.candidates), without est; always first name#id, however many.
-        self.assertEqual(pools["士兵"], {"req": "士兵", "ok": "4", "ids": FIT_NAMES})
+        # 中士+ is part of 士兵: the larger pool names it in incl and lists only the others.
+        self.assertEqual(pools["士兵"], {"req": "士兵", "ok": "4", "incl": "中士+", "ids": "Karin#451,Jamie#445"})
         self.assertEqual(pools["中士+"]["ids"], "Tom#433,Valentina#543")   # first name#id
         self.assertEqual(pools["科学家"]["ids"], "Ludmila#3170")
         block = {fields(x)["id"]: fields(x) for x in rec(out, "CV_BLOCK")}
@@ -326,8 +326,9 @@ class CovertTest(unittest.TestCase):
                  SABOTAGE, slot(86265, 0, "士兵 [少校+]", extra="|min_rank=6", cands="433"), slot(86265, 1, cands="433")]
         out = self.scene(covert_lines=lines)
         pools = [fields(x) for x in rec(out, "CV_POOL")]
-        self.assertEqual(pools, [{"req": "中士+,士兵", "ok": "2", "ids": "Tom#433,Valentina#543"},
-                                 {"req": "少校+,士兵#2", "ok": "1", "ids": "Tom#433"}])
+        # Smallest pool first; the larger one names it in incl and lists only the others.
+        self.assertEqual(pools, [{"req": "少校+,士兵#2", "ok": "1", "ids": "Tom#433"},
+                                 {"req": "中士+,士兵", "ok": "2", "incl": "少校+", "ids": "Valentina#543"}])
         labels = [r for p in pools for r in p["req"].split(",")]
         self.assertEqual(len(labels), len(set(labels)))
         for s in rec(out, "CV_SLOT"):
@@ -358,7 +359,7 @@ class CovertTest(unittest.TestCase):
         self.assertEqual(rec(out, "CV_SLOT"), ["CV_SLOT|id=6120|req=士兵",
                                                "CV_SLOT|id=6120|req=散兵|removes=受伤|opt=1|ok=0",
                                                "CV_SLOT|id=6120|req=科学家|removes=受伤|opt=1"])
-        self.assertEqual([fields(x)["req"] for x in rec(out, "CV_POOL")], ["士兵", "科学家"])
+        self.assertEqual([fields(x)["req"] for x in rec(out, "CV_POOL")], ["科学家", "士兵"])   # smallest first
 
     def test_no_covert_and_visibility(self):
         out = body(self.run_tool(export([], soldiers=SOLDIERS)))

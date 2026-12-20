@@ -294,9 +294,10 @@ def guerrilla(
 
 @mcp.tool(structured_output=False, annotations=READ_ONLY)
 def planning(
-    kind: Annotated[Literal["lab", "shadow", "pg", "schematic", "facility", "upgrade", "gts", "repeat"] | None,
+    kind: Annotated[Literal["lab", "shadow", "pg", "schematic", "facility", "upgrade", "gts", "repeat", "sell"] | None,
                     Field(description="List every remaining project of this kind instead of the summary. "
-                                      "repeat lists repeatable builds with unit costs.")] = None,
+                                      "repeat lists repeatable builds with unit costs; sell lists every item "
+                                      "the black market buys.")] = None,
     visibility: ReportVisibility = "player",
 ) -> str:
     """Return what the remaining one-time projects still need, against stock, and what blocks them.
@@ -310,10 +311,12 @@ def planning(
     - PL_NEED: per material: need, have, left (have - need; negative = short), black-market price, and the
       repeatable builds that also use it. Repeatables are never summed into need.
     - PL_SELL: what the black market buys: materials left over after the need, the supplies all of
-      them would fetch (est=1), other sellable items, and unpriced items.
+      them would fetch (est=1), other sellable items, and unpriced items. Only what a listed project
+      costs or requires has its own line; the rest is counted into the sums (kind=sell lists it).
     - PL_BLOCK: blocked projects grouped by the unmet requirement, with the research that can start
       next on the prerequisite chain, and projects blocked only by cost.
-    With kind: one PL_PJ line per project of that kind, or PL_REPEAT lines for kind=repeat.
+    With kind: one PL_PJ line per project of that kind, PL_REPEAT lines for kind=repeat, or every
+    PL_SELL line for kind=sell.
     Lines with computed values (sums against stock, shortfalls, prerequisite chains) carry est=1.
     Facts only, no advice on what to keep or sell. Records start with PL_.
     """

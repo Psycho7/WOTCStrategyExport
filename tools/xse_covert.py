@@ -13,6 +13,7 @@ Records:
   ambush safeguard runs (no ambush risk on any action until then).
 - CV_POOL: who qualifies for staff slots, the game's own list (CA_STAFF.candidates); kinds of slot (req)
   with the same people share one line, req lists them all. Each req label is on one CV_POOL line only.
+  Smallest pool first; a pool holding all of a smaller one names it in incl and lists only the others.
 - CV: one line per action that can start once the slot is free.
 - CV_COST: one optional cost slot of the CV above it.
 - CV_SLOT: one staff slot of the CV above it; who fits is on the CV_POOL line whose req holds its req.
@@ -126,13 +127,24 @@ class Covert(xr.Report):
         return rank if base in ("", "士兵") or not slot.get("req_class_t") else f"{base} {rank}"
 
     def pool_lines(self, pools):
-        """Return one CV_POOL line per set of people, in first-use order; req lists every slot kind (req) with
-        exactly that set. A req label maps to one set (body() numbers same-label pools #2, #3 …)."""
+        """Return one CV_POOL line per set of people, smallest set first (first use breaks ties); req lists
+        every slot kind (req) with exactly that set. A req label maps to one set (body() numbers same-label
+        pools #2, #3 …). When the largest other set is a proper part of this one, incl names it by its
+        first req and ids lists only the people not in it (higher rank requirements nest)."""
         merged = {}
         for req, ids in pools.items():
-            merged.setdefault(tuple(sorted(ids)), (ids, []))[1].append(req.replace(",", "，"))
-        return [self.line("CV_POOL").add("req", reqs).add("ok", len(ids)).add("ids", self.with_names(ids)).text()
-                for ids, reqs in merged.values()]
+            merged.setdefault(frozenset(ids), (ids, []))[1].append(req.replace(",", "，"))
+        sets = sorted(merged, key=len)
+        out = []
+        for s in sets:
+            ids, reqs = merged[s]
+            inner = max((t for t in sets if t < s), key=len, default=None)
+            b = self.line("CV_POOL").add("req", reqs).add("ok", len(ids))
+            if inner is not None:
+                b.add("incl", merged[inner][1][0])
+                ids = [i for i in ids if i not in inner]
+            out.append(b.add("ids", self.with_names(ids)).text())
+        return out
 
     # --- lines -------------------------------------------------------------------------------------------
     def build(self):

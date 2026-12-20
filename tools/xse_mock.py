@@ -1302,13 +1302,17 @@ def _projects(ex):
 
 
 def _threats(ex, *, doom="5/12", fortress=1, facilities=(("WorldRegion_EastEU", 2),), avatar=None,
-             dark_events=True, chosen=(), rules=True):
+             dark_events=True, chosen=(), rules=True, chosen_since=3):
     """Add AVATAR, facility and fortress missions with DOOM_SOURCE, dark events, chosen and RULES.
 
     chosen: dicts of ex.chosen arguments, or chosen_t strings for chosen not yet met.
+    chosen_since: AVATAR.chosen_missions_since, written when some Chosen has met XCOM (the Chosen are active);
+    the default 3 is RULES.chosen_gap, so the gap does not hold appear_pct at 0.
     Return the facility MISSION records.
     """
     a = dict(doom=doom, facility_doom_h=294, fortress_doom_h=122, new_facility_weeks=3, retaliation_weeks=5)
+    if any(isinstance(c, dict) for c in chosen):
+        a["chosen_missions_since"] = chosen_since
     a.update(avatar or {})
     ex.add("AVATAR", **{k: v for k, v in a.items() if v is not None})
     fac = []
@@ -1492,7 +1496,7 @@ def _covert_world():
         dict(chosen_t="Chosen_Assassin", knowledge_pct=52, encounters=2, action="报复行动",
              action_t="ChosenAction_Retribution", appear_pct=0, missions_since=1,
              traits=(("strength", None), ("weakness", None))),
-        "Chosen_Warlock", "Chosen_Hunter"])
+        "Chosen_Warlock", "Chosen_Hunter"], chosen_since=0)   # The Assassin was on the last mission.
     # Both risk-removal costs are unaffordable: 15 intel and 20 supplies in stock.
     risk_cost = [dict(cost="25 情报", cost_t="Intel:25", afford=0, reward="规避风险： 士兵受伤",
                       reward_t="Reward_DecreaseRisk"),
@@ -1730,6 +1734,7 @@ def covert_month():
     covert 工具：CV_WIN starts_left=1；补给突袭的 CV 行带 risk_ui=偏低；CV_POOL 的 ids 都是“名#id”；
     狩猎行动的 CV_BLOCK why=军衔:少校+（军衔名取 RULES.rank_names，没有时为 军衔:6+）。
     guerrilla 的 GU_CTX：疲惫的专家能出击，在 tired 里（tired=Tomas#1004(7d)），不在 out 里。
+    刺客上一个任务刚出场（AVATAR.chosen_missions_since=0）：timeline 的 TL_CHOSEN 刺客 appear=0(间隔0/3)。
     """
     log = MockLog()
     log.export(_covert_world())

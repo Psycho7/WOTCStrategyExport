@@ -161,7 +161,7 @@ class Sortie(xr.Report):
                         continue
                     traits[t.get("kind")].append("未揭示" if t.get("hidden") == "1" else _nm(t.use("trait")))
                 b.add("str", traits["strength"]).add("weak", traits["weakness"])
-            b.add("appear", mc.use("appear_pct", None))
+            b.add("appear", xr.appear(self, mc.use("appear_pct", None)))
             if self.all:
                 b.add("spawns", mc.use("spawns", None))
             out.append(b.text())

@@ -107,6 +107,9 @@ def export(seq, date=D1, world=None, *, load=1, kind="new_campaign", rewind=0, c
     return [u(x) for x in body] + [f"END|seq={seq}|lines={len(body) + 1}"]
 
 
+REGION = "REGION|region_id=9|region=西亚|region_t=T|continent_id=9|linked=|level="
+
+
 def phase(seq):
     return [f"PHASE|phase=tactical|seq={seq}|campaign=c1|date={D2}|mission=m|mission_id=60"]
 
@@ -221,6 +224,28 @@ class ChangesTest(unittest.TestCase):
         self.assertEqual(rec(t, "CH_DOOM"), [{"doom": "4/12→7/12(+3)", "rest": "+1"}])   # +4 -2 by source
         self.assertEqual([(r["id"], r["doom"], r["chg"]) for r in rec(t, "CH_DOOM_SRC")],
                          [("50", "2→0(-2)", "消失"), ("51", "0→4(+4)", "出现")])
+
+    def test_doom_acceleration(self):
+        slow, fast = "AVATAR|doom=4/12", "AVATAR|doom=4/12|accelerating=1"
+        for old, new, want in ((slow, fast, [{"accel": "开始"}]), (fast, slow, [{"accel": "结束"}]), (fast, fast, [])):
+            with self.subTest(old=old, new=new):
+                a, b = base_world(), base_world()
+                a["threats"][0], b["threats"][0] = old, new
+                t = self.run_tool(export(1, world=a), phase(2), export(3, D3, b, load=2, kind="from_tactical"))
+                self.assertEqual(rec(t, "CH_DOOM"), want)
+
+    def test_regions(self):
+        def world(*levels):
+            w = base_world()
+            w["resistance"] = [f"REGION|region_id={i}|region=R{i}|region_t=T{i}|continent_id=9|level={level}|linked="
+                               for i, level in enumerate(levels)]
+            return w
+        t = self.run_tool(export(1, world=world("outpost", "unlocked", "contact", "locked", "contact")), phase(2),
+                          export(3, D3, world("unlocked", "contact", "outpost", "unlocked", "contact"),
+                                 load=2, kind="from_tactical"))
+        self.assertEqual(rec(t, "CH_REG"), [{"id": "0", "reg": "R0", "level": "有中继站→未联络"},
+                                            {"id": "1", "reg": "R1", "level": "未联络→已联络"},
+                                            {"id": "2", "reg": "R2", "level": "已联络→有中继站"}])
 
     def test_hidden_doom_meter(self):
         def change(w):
@@ -356,9 +381,12 @@ class ChangesTest(unittest.TestCase):
         def change(w):
             w["soldiers"] = [soldier(1, "Ann One", 4, **HURT)]
             w["missions"] = []
-            w["threats"] = ["AVATAR|doom=5/12|lose_timer=1d2h3m"]
+            w["threats"] = ["AVATAR|doom=5/12|lose_timer=1d2h3m|accelerating=1"]
             w["inventory"] = w["inventory"][:2]
-        t = self.diff(change)
+            w["resistance"] = [REGION + "contact"]
+        old, new = (base_world() | {"resistance": [REGION + "outpost"]} for _ in range(2))
+        change(new)
+        t = self.run_tool(export(1, world=old), phase(2), export(3, D3, new, load=2, kind="from_tactical"))
         keys = {k for line in self.body(t) for k in (p.split("=", 1)[0] for p in line.split("|")[1:])}
         self.assertLessEqual(keys, set(xr.SHORT_KEYS))
 

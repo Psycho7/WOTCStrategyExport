@@ -11,7 +11,8 @@ Both exports come from the same log; there is no comparison across a game restar
 Records:
 - CH_REFUSED: no comparison, with why (and base_ok, the earliest base that works now). Never means "no change".
 - CH_NONE: both exports were compared and nothing listed here differs.
-- CH_RES, CH_DOOM, CH_DOOM_SRC: resources; Avatar Project progress, in total and by source.
+- CH_RES, CH_REG: resources; regions that gained or lost contact or a radio relay.
+- CH_DOOM, CH_DOOM_SRC: Avatar Project progress, in total and by source, and its acceleration.
 - CH_SOLDIER, CH_BOND: soldiers and bonds that became available.
 - CH_MIS, CH_DONE, CH_DARK, CH_CHOSEN: missions, finished work, dark events, the Chosen.
 - CH_ITEM: item counts, storage plus everything soldiers carry, so moving gear changes nothing.
@@ -26,6 +27,7 @@ RES = (("supplies", "supplies"), ("intel", "intel"), ("alloys", "alloys"), ("ele
        ("elerium_cores", "elerium_cores"), ("ability_points", "team_ap"), ("scientists", "scientists"),
        ("engineers", "engineers"), ("monthly_supplies", "monthly"))
 DARK_AT = {"pending": "准备中", "active": "进行中"}
+REGION_LEVEL = {"locked": "未解锁", "unlocked": "未联络", "contact": "已联络", "outpost": "有中继站"}
 MENTAL_RANK = {"eMentalState_Ready": 0, "eMentalState_Tired": 1, "eMentalState_Shaken": 2}
 # Item kinds in output order. Corpses share one line; other resource items go with the items.
 ITEM_KINDS = ("weapon", "armor", "upg", "pcs", "item", "corpse")
@@ -104,7 +106,7 @@ class Changes(xr.Report):
     """The base class reads the latest export; self.old reads the base export the same way."""
 
     NAME = "changes"
-    VERSION = 1
+    VERSION = 2
 
     def __init__(self, log, ex, visibility="player", *, history, base=None):
         super().__init__(log, ex, visibility)
@@ -136,6 +138,20 @@ class Changes(xr.Report):
                 n += 1
         return [line.text()] if n else []
 
+    def regions(self):
+        """CH_REG: regions whose level changed to or from contact or outpost.
+
+        A region that only became contactable, or no longer is, is left out: timeline lists those (TL_NET).
+        """
+        a, b = self.both("REGION", "region_id")
+        out = []
+        for i, r in b.items():
+            was, now = a[i].get("level") if i in a else None, r.get("level")
+            if was in REGION_LEVEL and now in REGION_LEVEL and was != now and {was, now} & {"contact", "outpost"}:
+                out.append(self.line("CH_REG").add("id", i).add("reg", r.get("region"))
+                           .add("level", f"{REGION_LEVEL[was]}→{REGION_LEVEL[now]}").text())
+        return out
+
     def doom(self):
         a, b = self.old.one("AVATAR"), self.one("AVATAR")
         if a is None or b is None or a.get("meter_hidden") == "1" or b.get("meter_hidden") == "1":
@@ -162,13 +178,19 @@ class Changes(xr.Report):
             rows.append(row.text())
         total = y[0] - x[0]
         lost = bool(b.get("lose_timer")), bool(a.get("lose_timer"))
-        if not rows and x == y and lost[0] == lost[1]:
+        fast = b.get("accelerating") == "1", a.get("accelerating") == "1"
+        if not rows and x == y and lost[0] == lost[1] and fast[0] == fast[1]:
             return []
-        head = self.line("CH_DOOM").add("doom", f"{a.get('doom')}→{b.use('doom')}({total:+d})")
+        head = self.line("CH_DOOM")
+        if rows or x != y:
+            head.add("doom", f"{a.get('doom')}→{b.use('doom')}({total:+d})")
         if total != moved:
             head.add("rest", f"{total - moved:+d}")
         if lost[0] != lost[1]:
             head.add("lose_timer", f"出现 {b.use('lose_timer')}" if lost[0] else "消失")
+        if fast[0] != fast[1]:
+            (b if fast[0] else a).use("accelerating")
+            head.add("accel", "开始" if fast[0] else "结束")
         return [head.text()] + rows
 
     # --- soldiers ----------------------------------------------------------------------------------
@@ -396,7 +418,7 @@ class Changes(xr.Report):
                 "# the latest export is the first after that load: no base exists yet; ask again after the next export"])
         if warning:
             out.insert(0, f"# warning: {warning}")
-        rows = (self.resources() + self.doom() + self.soldiers_changed() + self.bonds() + self.missions()
+        rows = (self.resources() + self.regions() + self.doom() + self.soldiers_changed() + self.bonds() + self.missions()
                 + self.done() + self.dark() + self.chosen() + self.items())
         return out + (rows or ["CH_NONE"])
 

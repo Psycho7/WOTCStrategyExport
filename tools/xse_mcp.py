@@ -311,7 +311,8 @@ def changes(
 
     Call it once the player is back on the Avenger: exports made on the screens right after a mission can
     miss loot. The # base line names both exports and their screens.
-    Covers only what differs: resources; Avatar Project progress in total and by source; soldiers newly wounded,
+    Covers only what differs: resources; regions that gained or lost contact or a radio relay; Avatar Project
+    progress in total and by source, and its acceleration; soldiers newly wounded,
     tired or shaken, promoted, captured, new, or no longer on the list, and new negative traits; bonds that can
     now be formed or raised; missions that appeared or are gone; finished research, one-time proving ground
     projects, facilities, and covert actions; dark events; the Chosen; items gained and lost, counting storage

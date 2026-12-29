@@ -236,7 +236,7 @@ War of the Chosen SDK 装好后，还不能直接用命令行编译。先备份�
   - 已对照：`S_PSI_NEXT` 的技能、顺序和天数，包括训练中按 `after_training=1` 推算的和训练完成后的；`S_PSI_TRAIN`；天选者俘虏的 `captor*` 和 `rescue_action_id`；`RECRUIT` 的名单、顺序、费用和招募后的属性；`CHOSEN action_t`；`month_end_h`。
   - `S_PSI_NEXT`：暂停训练 `resume=1` 没遇到过。灵能兵军衔到顶后，训练会不会仍按升一级算也未测。同层技能的顺序还没验证：排序函数照抄界面，没遇到过同层的情况。
   - 被俘士兵：不是天选者抓走的 ADVENT 俘虏和 `rescue_mission_id` 没遇到过。
-  - `facility_doom_h`、`fortress_doom_h`：没和实际 +1 的时刻对照过；加速开始和结束时，游戏会重算到点时间。`accelerating=1` 没遇到过，只在任务过期后才有。
+  - `facility_doom_h`、`fortress_doom_h`：没和实际 +1 的时刻对照过；加速结束时，游戏会重算到点时间。`accelerating=1` 遇到过：理事会任务过期后出现，两个字段都减半，任务所在地区同时失去联络和中继站，新设施倒计时缩短。
 - **v11**：
   - 已对照：
     - 扫描点：数量、种类、名字、传闻的奖励类型和天数、派系总部的模式；`AVENGER` 的 `at_id` 在地区和黑市两种情况。
@@ -244,7 +244,7 @@ War of the Chosen SDK 装好后，还不能直接用命令行编译。先备份�
     - 黑市出售界面：33 样物品的顺序、数量和单价，包括打开界面时才定价的 11 样。出售界面打开时的导出里已有价格，打开前的导出是 `price_pending=1`。
     - 晋升格子：散兵下士和训练中心里的榴弹兵上尉。`S_PERK`、`S_PERK rolled=1`、`S_PERK_HIDDEN`、`S_PERK_ROLLED` 与界面上的格子和"???"一一对应。
   - 派系总部的扫描是循环的，逻辑在 `XComGameState_Haven.Update`。界面不显示时间，scan_h 是离这一轮扫完的小时数。只有"获得情报"模式每轮给情报，timeline 也只在这个模式下列出。还没在游戏里等到一轮扫完对照过。
-  - 补给空投点：验证存档里没有。剩余补给和 scan_days 还没和悬停提示对过，scan_days 是游戏另算的整批补给天数。
+  - 补给空投点：剩余补给和 scan_days 和地球仪上的标签一致（一次都没扫时）。scan_days 是游戏另算的整批补给天数，扫到一半时还没对过。
   - `expiring=1`：验证存档里没有即将过期的任务。
   - 传闻的 `despawn_h` 没和实际消失的时刻对照过。
   - 找到要塞以后，打开购买界面时游戏会用 `UpdateHuntChosenItems` 下架天选者情报。导出不标这种情况，因为判断要调奖励模板的 `IsRewardAvailableFn`，所以不调。

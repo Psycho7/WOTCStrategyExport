@@ -547,7 +547,8 @@ after_export: none
 | `CH_REFUSED` | 没有比较，不表示没有变化：why 为原因；base_ok 为最早能用的基准 |
 | `CH_NONE` | 比较过，下面各项都没有变化 |
 | `CH_RES` | 有变化的资源：supplies、intel、alloys、elerium、elerium_cores；team_ap 为共享技能点；scientists、engineers 为人数；monthly 为每月补给；contacts、power 写成 `已用/上限` |
-| `CH_DOOM` | 化身计划：doom 为总进度；rest 为各来源解释不了的变化；lose_timer 为失败倒计时 `出现` 或 `消失`。进度条还没出现时不输出 |
+| `CH_REG` | 联络或中继站有变化的地区：id；reg；level 写成 `有中继站→未联络` 等，取值为 `未解锁`、`未联络`、`已联络`、`有中继站`。只是变得能联络或不能联络的地区不列 |
+| `CH_DOOM` | 化身计划：doom 为总进度，没变时不写；rest 为各来源解释不了的变化；lose_timer 为失败倒计时 `出现` 或 `消失`；accel 为计时加速 `开始` 或 `结束`，任务过期时开始，下次完成战术任务时结束，界面不显示。进度条还没出现时不输出 |
 | `CH_DOOM_SRC` | 进度有变化的任务：id；source_t；reg；doom；chg 为任务本身 `出现` 或 `消失` |
 | `CH_SOLDIER` | 有变化的士兵：id、n、c、r；chg 为 `新加入`、`不在名单里了` 或 `回到兵营`（之前被俘）；captor 为新被俘时抓走他的人；status 和 hp 为新受伤或伤势加重；m 为新的疲惫或动摇；trait 为新的负面特质。好转不列 |
 | `CH_BOND` | 新变成可以结成或升级羁绊的一对：ids 为两人；bond_to 为结成或升到的等级，如 `L2` |

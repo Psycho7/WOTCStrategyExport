@@ -1,5 +1,5 @@
 {
-  "version": 13,
+  "version": 14,
   "pairField": "seq",
   "records": {
     "BEGIN": {
@@ -39,9 +39,9 @@
     },
     "SOLDIER": {
       "scope": "block",
-      "required": ["id", "name", "nick", "rank", "rank_n", "class", "class_t", "char_t", "status", "status_n", "status_unit", "hq_status", "mental", "mental_t", "will", "hp", "aim", "mob", "def", "dodge", "hack", "psi", "in_squad", "util_slots", "util_used", "pcs_slots", "armor"],
-      "optional": ["can_deploy", "grenade_slot", "ammo_slot", "heavy_slot", "comint", "comint_t", "ap", "ap_hidden", "can_rank_up", "perk_available", "will_abil", "will_gear", "aim_abil", "aim_gear", "hp_abil", "hp_gear", "mob_abil", "mob_gear", "hack_abil", "hack_gear", "armor_abil", "armor_gear", "dodge_abil", "dodge_gear", "psi_abil", "psi_gear", "captured", "captor", "captor_t", "captor_id", "rescue_action_id", "rescue_mission_id", "will_rec_h"],
-      "uiHidden": ["def", "ap_hidden", "can_rank_up", "perk_available", "captured", "will_rec_h"]
+      "required": ["id", "name", "nick", "rank", "rank_n", "class", "class_t", "char_t", "status", "status_n", "status_unit", "hq_status", "mental", "mental_t", "will", "hp", "aim", "mob", "def", "dodge", "hack", "psi", "in_squad", "util_slots", "util_used", "pcs_slots", "armor", "kills"],
+      "optional": ["can_deploy", "rank_kills", "rank_kills_next", "grenade_slot", "ammo_slot", "heavy_slot", "comint", "comint_t", "ap", "ap_hidden", "can_rank_up", "perk_available", "will_abil", "will_gear", "aim_abil", "aim_gear", "hp_abil", "hp_gear", "mob_abil", "mob_gear", "hack_abil", "hack_gear", "armor_abil", "armor_gear", "dodge_abil", "dodge_gear", "psi_abil", "psi_gear", "captured", "captor", "captor_t", "captor_id", "rescue_action_id", "rescue_mission_id", "will_rec_h"],
+      "uiHidden": ["def", "ap_hidden", "can_rank_up", "perk_available", "captured", "will_rec_h", "rank_kills", "rank_kills_next"]
     },
     "S_BOND": { "scope": "block", "required": ["id", "mate_id", "mate", "level"], "optional": [] },
     "S_BOND_AVAIL": { "scope": "block", "required": ["id", "mate_id", "mate", "next_level"], "optional": [] },
@@ -128,7 +128,7 @@
       "variants": {
         "field": "status",
         "cases": {
-          "ok": { "required": ["count", "types", "types_t", "unknown_types", "shadow_count", "shadow_crew", "cached_fl", "cached_al"], "optional": [] },
+          "ok": { "required": ["count", "types", "types_t", "unknown_types", "shadow_count", "shadow_crew", "cached_fl", "cached_al"], "optional": ["crew_t"] },
           "no_shadow_chamber": { "required": [], "optional": [] },
           "not_cached": { "required": [], "optional": [] }
         }
@@ -231,7 +231,9 @@
     "DARK_EVENT": {
       "scope": "block",
       "required": ["de_id", "list", "de"],
-      "optional": ["secret", "cost", "cost_t", "afford", "de_t", "summary", "chosen"]
+      "optional": ["secret", "cost", "cost_t", "afford", "de_t", "summary", "chosen", "dur_d", "infinite", "until_supply_drop", "end_h"],
+      "uiHidden": ["dur_d", "infinite", "until_supply_drop", "end_h"],
+      "spoiler": ["end_h"]
     },
     "CHOSEN": {
       "scope": "block",
@@ -322,6 +324,7 @@
         "field": "reason",
         "cases": {
           "not_in_strategy": { "required": [], "optional": [] },
+          "in_flight": { "required": [], "optional": [] },
           "unchanged": { "required": ["load", "history"], "optional": [] },
           "not_on_trigger_screen": { "required": ["screen"], "optional": [] }
         }

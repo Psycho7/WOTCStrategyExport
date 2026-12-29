@@ -39,7 +39,29 @@ build.cmd debug
 
 在控制台输入 `XSEExport` 总是立即导出，此时 `trigger=console`。该命令需要启动参数 `-allowconsole`。
 
+### 离开军械库界面
+
+下表的界面被关掉时也会启动同一个 0.75 秒计时器，`trigger` 为 `<短名>_leave`。到点时不看最上层是什么界面，按下文的规则去重，不跳过就导出。
+
+| 界面 | 短名 |
+|---|---|
+| 英雄晋升（`UIArmory_PromotionHero`） | `promotion_hero` |
+| 灵能兵晋升（`UIArmory_PromotionPsiOp`） | `promotion_psi` |
+| 晋升（`UIArmory_Promotion`），不含上面两种 | `promotion` |
+| 装备（`UIArmory_Loadout`） | `loadout` |
+| 武器改装（`UIArmory_WeaponUpgrade`） | `weapon_upgrade` |
+| 芯片（`UIArmory_Implants`） | `implants` |
+| 军械库主菜单（`UIArmory_MainMenu`） | `armory` |
+
+原因是在晋升界面买技能、在军械库换装备或改武器后，关掉界面常停在军械库主菜单或设施界面。这些界面不在上表里，要等下次进入上表的界面才会导出。
+
+`_leave` 的 `trigger` 是被关掉的界面；玩家停在哪个界面看 `BEGIN` 的 `screen`。
+
+游戏先发出被关界面的移除事件，再让下面的界面重新获得焦点。如果下面是上表里会在 focus 时触发的界面，例如编队界面，计时器会改记为它的 `_focus`，按上一节的规则导出。
+
 ### 计时器到点时
+
+下面三步只用于 `_open` 和 `_focus`。
 
 1. 读取此时最上层的界面，即游戏界面栈的栈顶。
 2. 如果最上层界面不在表里，就不导出。例如弹窗 `UIAlert`、研究报告 `UIResearchReport` 或对话框。这时输出 `SKIP|trigger=<t>|reason=not_on_trigger_screen|screen=<类名>`。这里的 `trigger` 是最后一次启动计时器的事件，格式为发出事件的界面短名加 `_open` 或 `_focus`。弹窗关掉后，如果下面是表里的界面，它重新获得焦点时会再触发一次。如果下面不是表里的界面，就不会再触发。例如研究完成时没有可选研究，研究所不会打开选择研究界面。这时关掉研究报告后停在研究所主界面，离开研究所前不会再导出。
@@ -47,7 +69,7 @@ build.cmd debug
 
 因此，`trigger` 说明导出时玩家停在哪个界面，不一定是发出事件的界面。例如月初报告会一页接一页弹出：每关掉一页，地球仪重新获得焦点，游戏随即打开下一页。天选者活动和黑暗事件两页不在表里，到点时输出 `SKIP|trigger=geoscape_focus|reason=not_on_trigger_screen`。到了抵抗命令这一页，它的 open 事件晚于地球仪重获焦点，记为 `resistance_orders_open`。如果新命令卡弹窗盖在上面，会先 SKIP，关掉弹窗后再记为 `resistance_orders_focus`。
 
-`trigger` 的取值：`console`，或上表短名加 `_open` / `_focus`。
+`trigger` 的取值：`console`，上表短名加 `_open` / `_focus`，或离开军械库界面表的短名加 `_leave`。
 
 ### 决策界面的 focus
 
@@ -57,15 +79,16 @@ build.cmd debug
 
 ### 去重
 
-如果 `load` 和游戏状态的 history 序号都与上一次自动导出相同，就跳过。控制台命令总是导出，且不影响这个去重判断。
+如果 `load` 和游戏状态的 history 序号都与上一次自动导出相同，就跳过。控制台命令不做这个判断，且不影响这个去重判断。
 
 ### SKIP
 
-没有导出时输出一行 `SKIP`。它不在 `BEGIN` / `END` 块里，有三种：
+没有导出时输出一行 `SKIP`。它不在 `BEGIN` / `END` 块里，有四种：
 
 - `SKIP|trigger=<t>|reason=not_on_trigger_screen|screen=<类名>`：计时器到点时最上层界面不在上表里，见上文。取不到 `screen` 时为空。
 - `SKIP|trigger=<t>|reason=unchanged|load=<n>|history=<h>`：自动导出时，`load` 和 history 序号都与上一次自动导出相同。
 - `SKIP|trigger=<t>|reason=not_in_strategy`：导出时不在战略层，即取不到 `HQPRES` 或 XCOM 总部。自动导出和控制台导出都可能输出这一种。
+- `SKIP|trigger=<t>|reason=in_flight`：复仇者号或运输机正在飞行，且有项目因此暂停。这时游戏把项目的完成时间设成 9999 年，算出的剩余时间都不对，所以不导出。自动导出每次飞行只写一行，落地后再按"计时器到点时"的规则处理一次；飞去执行任务、直接进战术层时不补。控制台导出也会跳过，但不会自己补。
 
 ### 打开这些界面时游戏自己提交的游戏状态
 
@@ -101,7 +124,7 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 | `SECTION` | `name` 段名；`count` 这一段实际输出的计入行数，见下文"段和计数"。试验场没建、取不到外星总部或黑市时另有 `status`，且 `count=0`；其他段没有内容时只有 `count=0` |
 | `RESOURCES` | supplies；monthly_supplies 顶部栏显示的月收入，取得到抵抗总部时才有；intel；alloys；elerium；elerium_cores；ability_points；scientists；engineers；contacts 当前/上限，研究抵抗通讯后才有；power 已用/产出；power_state。以下 4 个字段取值为 0/1：modular_weapons 表示研究了模块化武器，军械库的"武器改装"能用；reuse_upgrades 表示替换下的武器配件回仓库不再销毁，由突破科研决定，可在 `R_DONE` 看到，界面不直接显示，只在替换时不弹"会被销毁"确认框；reuse_pcs 表示拆下的芯片回仓库不再销毁，芯片槽已满也能进芯片界面替换，由突破科研决定，可在 `R_DONE` 看到，界面不直接显示，只在替换时不弹"会被销毁"确认框；can_cure_traits 表示建了高级作战中心，负面特质可靠完美任务自然痊愈，界面不直接显示 |
 | `INV` | 仓库物品：item；item_t；qty 数量，未改装的无限物品为 `inf`；cat 即 ItemCat；weapon_cat 武器才有；tier；`infinite=1`；`modified=1`。改装并装了配件的武器另有 upgrades、upgrades_t。战术遗产包（TLE）的武器和护甲装不上时标 `tle_lock`，值为要求的天梯编号：武器要天梯 1 铜牌，护甲要天梯 2 铜牌，判断与装备界面的灰色提示"必须完成…解锁"相同，读的是玩家档案里的天梯最高分，不是存档；默认装在主武器槽、能装配件的武器另有 upg_slots（配件槽总数）和 upg_used（已装配件数），这两项界面不显示：仓库里的武器不能改装，这是装成主武器后改装界面显示的数；手枪、电弧剑、小精灵等副武器模板上也写了槽数，但游戏只让改装主武器，所以不输出。筛选规则与仓库界面相同，按 HideInInventory、HideIfResearched、HideIfPurchased 过滤；无限物品仓库界面不显示，但这里会导出。主武器槽和副武器槽的武器总有 classes / classes_t，界面不显示：兵营现有士兵的兵种里，游戏允许装备这把武器的兵种（兵种模板的 `IsWeaponAllowedByClass`，按武器模板的槽位和类别比对），逗号分隔；没人能用时两项为空（`classes=|classes_t=`），没有这两项表示不适用。Highlander 的换槽装备和其他 mod 的装备钩子不在判断内 |
-| `SOLDIER` | id、name、nick、rank/rank_n、class/class_t、char_t；status/status_n/status_unit 为界面显示的状态；hq_status；can_deploy 为 1 表示能出击，取自游戏的 `CanGoOnMission()`（默认参数），与编队界面换人列表里能不能点一致（列表列出所有士兵，不能出击的显示原因、点不了）：灵能训练中、受伤的 SPARK、强化恢复的和疲惫的都能出击，动摇的、隐秘行动中的不能；保卫复仇者号和最终任务允许伤员出击，这几种任务里所有人都能上，忽略此字段；被俘士兵没有此字段；mental/mental_t；基础属性 will（当前/上限）、hp（当前/上限）、aim、mob、def、dodge、hack、psi、armor（护甲）均不含装备和技能加成；def 界面不显示，面板上没有防御项。士兵面板显示"值 + 技能加成"再接装备加成"+N"，分别输出为 `<属性>_abil` 和 `<属性>_gear`，属性涵盖 will、aim、hp、mob、hack、armor、dodge、psi，非 0 时才有；psi 的两项仅灵能兵有，与面板一致；例如面板"生命值 11+4"对应 `hp=11/11|hp_gear=4`。in_squad 表示在 XCOM 总部的小队名单里，编队界面之外指"上一次出击的小队里还能出任务的人"，见下文"战役和时间线"；util_slots 为通用物品格数，为 0 时军械库不显示，如死神；util_used 为已占通用物品格，不算不占格物品，如骇客手环；`grenade_slot=1`、`ammo_slot=1`、`heavy_slot=1` 表示有手雷、弹药、重武器槽；pcs_slots 为"神经芯片植入"界面的芯片格数，已装芯片是 `slot=eInvSlot_CombatSim` 的 `S_ITEM`。comint / comint_t 为战斗智力，ap 为个人能力点，不用意志的单位如 SPARK 没有这三项；普通兵种在训练中心建成前 ap 换成 ap_hidden，界面不显示，兵营显示"??"；`can_rank_up=1` 表示可以升军衔，`perk_available=1` 表示本军衔还没选技能，界面不显示，界面只有一个晋升图标，两者之一为 1 时显示，perk_available 按 `S_ABIL` 判断是否已选，见 `S_PERK`。被俘士兵排在兵营士兵之后输出：`captured=1` 界面不显示，兵营不列出被俘士兵，此行属性、技能和装备停在被俘前，玩家之前见过故不算剧透，status 与 hq_status 也停在被俘前如"可供使用"，以 `captured=1` 为准；captor / captor_t 为天选者名字和模板名，被 ADVENT 俘虏时为空和 `None`；captor_id 对应 `CHOSEN` 的 chosen_id，ADVENT 俘虏没有；rescue_action_id 对应救回该士兵的 `COVERT` 隐秘行动；rescue_mission_id 对应救回该士兵的 `MISSION` 任务。被俘士兵来自各天选者俘虏名单、ADVENT 俘虏名单，以及已被游戏挪作可见任务奖励的 ADVENT 俘虏；他们不参与 `S_COHESION`，因后者只输出两人都在兵营里的对。will_rec_h 界面不显示，为意志恢复项目还剩几小时，只在项目推进中时输出；完成时意志直接回满、回到准备状态，中间不经过疲惫。界面只在士兵没受伤时显示恢复天数 |
+| `SOLDIER` | id、name、nick、rank/rank_n、class/class_t、char_t；status/status_n/status_unit 为界面显示的状态；hq_status；can_deploy 为 1 表示能出击，取自游戏的 `CanGoOnMission()`（默认参数），与编队界面换人列表里能不能点一致（列表列出所有士兵，不能出击的显示原因、点不了）：灵能训练中、受伤的 SPARK、强化恢复的和疲惫的都能出击，动摇的、隐秘行动中的不能；保卫复仇者号和最终任务允许伤员出击，这几种任务里所有人都能上，忽略此字段；被俘士兵没有此字段；mental/mental_t；基础属性 will（当前/上限）、hp（当前/上限）、aim、mob、def、dodge、hack、psi、armor（护甲）均不含装备和技能加成；def 界面不显示，面板上没有防御项。士兵面板显示"值 + 技能加成"再接装备加成"+N"，分别输出为 `<属性>_abil` 和 `<属性>_gear`，属性涵盖 will、aim、hp、mob、hack、armor、dodge、psi，非 0 时才有；psi 的两项仅灵能兵有，与面板一致；例如面板"生命值 11+4"对应 `hp=11/11|hp_gear=4`。in_squad 表示在 XCOM 总部的小队名单里，编队界面之外指"上一次出击的小队里还能出任务的人"，见下文"战役和时间线"；util_slots 为通用物品格数，为 0 时军械库不显示，如死神；util_used 为已占通用物品格，不算不占格物品，如骇客手环；`grenade_slot=1`、`ammo_slot=1`、`heavy_slot=1` 表示有手雷、弹药、重武器槽；pcs_slots 为"神经芯片植入"界面的芯片格数，已装芯片是 `slot=eInvSlot_CombatSim` 的 `S_ITEM`。comint / comint_t 为战斗智力，ap 为个人能力点，不用意志的单位如 SPARK 没有这三项；普通兵种在训练中心建成前 ap 换成 ap_hidden，界面不显示，兵营显示"??"；`can_rank_up=1` 表示可以升军衔，`perk_available=1` 表示本军衔还没选技能，界面不显示，界面只有一个晋升图标，两者之一为 1 时显示，perk_available 按 `S_ABIL` 判断是否已选，见 `S_PERK`。kills 为击杀数，与士兵面板一致；rank_kills 界面不显示，是晋升用的击杀数，在 kills 之外还算上助攻折算、奖励击杀、隐秘行动击杀和起始军衔自带的击杀；rank_kills_next 界面不显示，是升到下一军衔要达到的 rank_kills，已是最高军衔时没有；没有兵种的单位两项都没有。被俘士兵排在兵营士兵之后输出：`captured=1` 界面不显示，兵营不列出被俘士兵，此行属性、技能和装备停在被俘前，玩家之前见过故不算剧透，status 与 hq_status 也停在被俘前如"可供使用"，以 `captured=1` 为准；captor / captor_t 为天选者名字和模板名，被 ADVENT 俘虏时为空和 `None`；captor_id 对应 `CHOSEN` 的 chosen_id，ADVENT 俘虏没有；rescue_action_id 对应救回该士兵的 `COVERT` 隐秘行动；rescue_mission_id 对应救回该士兵的 `MISSION` 任务。被俘士兵来自各天选者俘虏名单、ADVENT 俘虏名单，以及已被游戏挪作可见任务奖励的 ADVENT 俘虏；他们不参与 `S_COHESION`，因后者只输出两人都在兵营里的对。will_rec_h 界面不显示，为意志恢复项目还剩几小时，只在项目推进中时输出；完成时意志直接回满、回到准备状态，中间不经过疲惫。界面只在士兵没受伤时显示恢复天数 |
 | `S_BOND` | 当前羁绊：id（士兵）、mate、mate_id、level |
 | `S_BOND_AVAIL` | 可以建立的羁绊：id（士兵）、mate、mate_id、next_level。游戏只在一对士兵中的一方记"可以结羁绊"，通常只有一人有此行，另一人没有反向记录；查某士兵能和谁结羁绊，要同时看 `id` 和 `mate_id`。`S_COHESION` 的 `ready=1` 也表示可结成或升级羁绊，按游戏判断函数现算，不分哪一方 |
 | `S_COHESION` | 羁绊进度，每对士兵一行，挂在 id 较小的士兵下：id、mate_id 均在本次导出士兵里；mate；level 为当前羁绊等级，0 = 未结；cohesion 为凝聚力；threshold 为下一级门槛，满级时没有；compat 为契合度原始值；compat_label 为羁绊界面的契合度文字，如"高 (6.2)"；`ready=1` 表示可结成或升级羁绊，与"创造羁绊"按钮判断一致，升 2、3 级还要在训练中心训练。只输出两类对：一是已结羁绊的两人；二是两人都没羁绊，且凝聚力大于 0 或 `ready=1`。cohesion、threshold、compat 界面不显示，界面只有 cohesion / threshold 进度条和一位小数契合度；涨分规则见下文"羁绊进度" |
@@ -121,7 +144,7 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 | `M_SITREP` | id（任务）、sitrep、sitrep_t、negative、desc。任务来源隐藏情境且任务有情境时，只输出一行 id 和 `hidden=1`，hidden 界面不显示，任务界面不显示情境也看不出有没有 |
 | `M_DARKEVENT` | 可反制的黑暗事件：id（任务）、hidden（0/1）、de、de_t；pre 为游击任务界面上的黑暗事件文字；不隐藏的另有 summary；隐藏事件为 `hidden=1`、`de_t=HIDDEN`，de 为界面上的秘密标题；de_id 为对应 `DARK_EVENT` 的 de_id，隐藏事件也有，只用来对上揭示费用，不多泄露内容 |
 | `M_CHOSEN` | 任务相关的天选者：id、chosen（名字）、class（兵种称号）、chosen_t。普通任务是控制该地区的天选者，只在天选者已活动、遇过 XCOM 且未被击败时输出，与任务界面规则一致。天选者要塞（`source_t=MissionSource_ChosenStronghold`）没有地区，输出要塞的主人，即任务所属阵营的宿敌，与要塞任务界面相同。appear_pct 界面不显示，为按游戏规则这名天选者出现在这个任务上的概率：突袭复仇者号、最终任务、它自己的要塞为 100；任务来源在 `ExcludeChosenMissionSources` 里为 0；它还没和 XCOM 交过手或任务属于主线时为 100；其余等于 `CHOSEN.appear_pct`。游戏在任务生成时就判定了，这里用的是导出时的计数，已生成任务的实际结果是 spawns。spawns 为剧透：游戏是否已把这名天选者放进该任务（任务的战术标签里有它任一级的出场标签），0/1。突袭复仇者号的任务输出进攻的天选者 |
-| `M_ENEMIES` | 影子室信息：id；status 取 `no_shadow_chamber`、`not_cached`（游戏还没生成影子室数据，先打开该任务界面）或 `ok`。status 为 `ok` 时另有：shadow_count 和 shadow_crew 为影子室面板显示的两段文字，分别是敌人数量和敌人类型列表，没见过的类型显示为"未知"；count 为敌人数量，通常与 shadow_count 相同，可能和面板不同；types / types_t 为导出时 XCOM 已见过的类型，界面不显示，可能比面板显示名字的多；unknown_types 为导出时还没见过的类型数；cached_fl（界面不显示：写缓存时的原力等级，即外星人整体强度）；cached_al 界面不显示，是生成敌人阵容用的内部难度，不等于 `MISSION` 的 `difficulty`，多了战役难度修正且有上限，"武力展示"生效时再加 1。cached_fl 和 cached_al 都是写缓存那一刻的值，与同行类型、数量出自同一缓存，按固定规则算出，不算剧透。剧透字段为 count、types、types_t、unknown_types，详见下文"影子室数据" |
+| `M_ENEMIES` | 影子室信息：id；status 取 `no_shadow_chamber`、`not_cached`（游戏还没生成影子室数据，先打开该任务界面）或 `ok`。status 为 `ok` 时另有：shadow_count 和 shadow_crew 为影子室面板显示的两段文字，分别是敌人数量和敌人类型列表，没见过的类型显示为"未知"；count 为敌人数量，通常与 shadow_count 相同，可能和面板不同；types / types_t 为导出时 XCOM 已见过的类型，界面不显示，可能比面板显示名字的多；unknown_types 为导出时还没见过的类型数；cached_fl（界面不显示：写缓存时的原力等级，即外星人整体强度）；cached_al 界面不显示，是生成敌人阵容用的内部难度，不等于 `MISSION` 的 `difficulty`，多了战役难度修正且有上限，"武力展示"生效时再加 1。cached_fl 和 cached_al 都是写缓存那一刻的值，与同行类型、数量出自同一缓存，按固定规则算出，不算剧透。crew_t 与 shadow_crew 逐项对应，是面板上每个类型的模板名，面板显示"未知"的写 `Unknown`，不算剧透；两者项数对不上时不输出，见下文"影子室数据"。剧透字段为 count、types、types_t、unknown_types，详见下文"影子室数据" |
 | `RESEARCH` | science 为含实验室加成的科研值，界面不显示，界面只有据此算出的研究天数；shadow_chamber 取 0/1；如果下次打开研究列表时游戏会随机抽突破科研，标 `tree_exhausted=1`，界面不显示，由导出器按游戏筛选逻辑推算：没有可研究的科研、没有存着的突破科研，且有可抽的突破科研 |
 | `R_PROJECT` | 进行中或暂停的研究：list 取 `labs`/`shadow`；tech、tech_t、paused、hours/days/time、pct、flags |
 | `R_AVAIL` | UIChooseResearch 研究列表中的一项：list 取 `labs` / `shadow`；tech、tech_t、时间字段、费用字段、can_start、meets_req、req、paused、priority、tier、flags、summary。暂停的项目和已完成的非重复科研没有 meets_req 和 req，费用为空，且 `can_start=1` |
@@ -149,7 +172,7 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 | `CA_COST` | 可选费用槽：action_id、slot、费用字段、`purchased=1`、reward / reward_t |
 | `AVATAR` | doom 为当前/上限，与进度条一致；进度条出现前标 `meter_hidden=1`；lose_timer 格式 `NdNhNm`，化身计划完成后才有；new_facility_weeks 和 retaliation_weeks 为黑暗事件界面标题栏的倒计时，0 = "即将"，只在界面显示时输出；`accelerating=1` 表示化身计划加速中，有任务过期后直到下次完成战术任务前所有化身计时都加快，界面不显示，只在任务过期时弹窗告知一次，之后没有标记；facility_doom_h 和 fortress_doom_h 为剧透，表示离下一格化身进度还有几小时，外星设施共用一个计时器并在到点时再选给哪座加，要塞另有一个，只在计时器运行时输出（化身计划完成后的失败倒计时期间计时器暂停，不输出），读的是游戏存着的到点时间，之后开始或结束加速时游戏会重算；chosen_missions_since 界面不显示，为距任何一名天选者上次出场的任务数，全 XCOM 共用一个计数：有天选者出场的任务结束后归 0，其他任务结束后加 1，只在天选者已活动时输出；它小于 `RULES.chosen_gap` 时所有天选者在不保证出场的新任务上的概率都是 0，即 `CHOSEN.appear_pct=0` |
 | `DOOM_SOURCE` | 带化身进度的可见任务图标，如外星设施等：mission_id 对应 `MISSION` 的 `id`；source_t、region、doom |
-| `DARK_EVENT` | de_id；list 取 `pending`（准备中）或 `active`（进行中）；de。秘密事件标 `secret=1`，de 为秘密标题，另有揭示费用字段，其他一概不输出。其他事件输出 de_t 和 summary，天选者打出的标 `chosen=1` |
+| `DARK_EVENT` | de_id；list 取 `pending`（准备中）或 `active`（进行中）；de。秘密事件标 `secret=1`，de 为秘密标题，另有揭示费用字段和剧透字段 end_h，其他一概不输出。其他事件输出 de_t 和 summary，天选者打出的标 `chosen=1`。生效后持续多久，界面不显示，取自模板，三选一：`dur_d=最少-最多`（天，生效时随机取）、`until_supply_drop=1`（到下次补给空投结束）、`infinite=1`（永不结束；开了进阶选项"冷酷地平线"（`PlayingForKeeps`）时所有持续型事件都是这样）；一次性的事件三项都没有。end_h 为剧透：准备中的是还剩几小时生效，进行中的是还剩几小时结束，两者都是游戏掷出的；进行中且不按时间结束的没有 |
 | `CHOSEN` | chosen_id。还没遇到的天选者只输出 `known=0`。已知天选者输出：`known=1`；chosen（名字）、nickname、class、chosen_t；`defeated=1`；knowledge_pct 为含本月增长的情报条，即 kn_score 占突袭者上限（`RULES.kn_levels` 最后一项）的百分比，四舍五入，可能超过 100；原版突袭者上限是 100，所以两者数值相同；encounters、extracts、captured；action 为本月行动，可能为空；action_t 为本月行动模板名，如 `ChosenAction_Retribution`，没行动时为 `None`；hunt_stage 为 0-2 表示敌对势力影响力，3 表示要塞已可进攻，这个 3 即 `RULES.hunt_steps`；有敌对势力时才有 rival_faction 和 rival_faction_t。已知且没被击败的天选者另有两项，都界面不显示：appear_pct 为它在下一个不保证出场的新任务上出现的概率，即按"距上次出场任务数"查配置表的概率乘黑暗事件倍率后取整，最高 100；距任何天选者上次出场的任务数（`AVATAR.chosen_missions_since`）不到 `RULES.chosen_gap` 时为 0。游戏拿一个只在该天选者出场后才重掷的隐藏随机数和这个概率比较，所以两次出场之间结果是确定的，计数到某个门槛之后新生成的任务都会有它。missions_since 为距它上次出场的任务数；kn_level 为知识等级 0-4，依次是开始、破坏者、哨兵、收藏家、突袭者，情报条只显示百分比；kn_score 为含本月增长的知识原始分数，游戏拿它和 `RULES.kn_levels` 比来定等级；kn_delta 为其中本月的增长。等级只在月末结算时按 kn_score 重算，所以月中 knowledge_pct 超过本级上限也不会马上升级。月中的增长（俘虏、提取知识、天选者行动等）让 kn_score 最多到 kn_level 下一级的上限；月末保底增长（`RULES.kn_month`）只要求加上后的 kn_delta 不超过下一级上限这个数，不限制总分，所以月末可能连升两级，kn_score 也可能超过突袭者上限。天选者突袭复仇者号的任务成功后会被设成哨兵级。kn_scalar 为"诱饵与欺诈"命令卡设的知识增长倍率，作用于俘虏、提取知识、月末保底和天选者行动加的知识，没有倍率时不输出 |
 | `CHOSEN_TRAIT` | chosen_id；kind 取 `strength` 或 `weakness`；slot；已揭示的输出 trait、trait_t、desc，未揭示的输出 `hidden=1` |
 | `RULER` | DLC_2"外星猎人"的外星统治者，只输出 XCOM 见过或击杀过的，没装 DLC_2 时无此行：ruler、ruler_t；seen 取 0/1，表示 XCOM 是否见过，与影子室显示名字还是"未知"判断相同；`defeated=1` 表示已击杀。战略层界面不显示统治者，这是玩家在战术层见过的信息。逃跑、遭遇次数、剩余血量、在守哪个设施都不导出 |
@@ -209,6 +232,7 @@ Launch.log 中每行形如 `[时间] XSE: XSE|<记录类型>|key=value|key=value
 `M_ENEMIES` 只读游戏已经写好的影子室缓存，从不自行生成。
 
 - `shadow_count` 和 `shadow_crew` 是面板显示的原文，由游戏在写缓存时生成。打开任务界面时，只有原力等级或任务难度变化、或缓存被清空，游戏才重新生成；没变时沿用旧文字。
+- `crew_t` 按位置把 `shadow_crew` 的每一项对上缓存里的类型：名字相同就写模板名，否则写 `Unknown`。游戏改了遭遇数据却没重新生成文字时，项数可能对不上，这时不输出 `crew_t`。
 - `types`、`types_t`、`unknown_types` 界面不显示，按导出时 XCOM 已见过的敌人来判断。写缓存后才见过的类型，面板上仍显示"未知"，这里却会给出名字。要知道面板显示什么，看 `shadow_crew`。
 - `count` 在导出时按缓存里的遭遇数据现算，通常与 `shadow_count` 相同，但也可能与面板不同。如果游戏改了遭遇数据却没重新生成两段文字，两者就会不一样。例如出击时任务还没缓存，游戏进战术层会通过 `XComTacticalMissionManager.InitMission` 直接写缓存，但不生成文字。这样的任务回到战略层后若仍在地图上，`shadow_count` 为空，`count` 却有数字。
 - 类型列表 `types` 和 `shadow_crew` 不含平民，也不含不在影子室显示的单位，如外星统治者。`count` 不含平民，但含后者。
@@ -348,6 +372,7 @@ python tools/xse_query.py timeline [--facility <任务 id>]
 python tools/xse_query.py covert
 python tools/xse_query.py guerrilla [--top 20]
 python tools/xse_query.py planning [--kind <类别>]    # 报告工具都可以加 --visibility all
+python tools/xse_query.py changes [--base <seq@游戏日期>] # 两份导出之间的变化
 python tools/xse_query.py explain <名字>...           # 本文对记录（SOLDIER）、字段（M_ENEMIES.cached_fl 或字段名）、小节标题的说明
 uv run tools/xse_mcp.py                               # MCP 服务器（stdio），uv 第一次运行时自动安装依赖
 ```
@@ -356,7 +381,7 @@ uv run tools/xse_mcp.py                               # MCP 服务器（stdio）
 
 ```
 source=Launch.log old_process=0
-export: v=13 seq=53 load=3 load_kind=from_tactical date=2035-08-12T05:11 screen=UIFacilityGrid trigger=avenger_focus rewind=0 history=107589
+export: v=14 seq=53 load=3 load_kind=from_tactical date=2035-08-12T05:11 screen=UIFacilityGrid trigger=avenger_focus rewind=0 history=107589
 real_time: exported=2026-12-16 18:49:04 (14 min ago) log_written=2026-12-16 18:49:04 (14 min ago) now=2026-12-16 19:03
 campaign=2026.12.08-19.26.09
 after_export: none
@@ -367,7 +392,7 @@ after_export: none
 - `export`：最新导出的 `BEGIN` 字段，`campaign` 取自 `CAMPAIGN`。
 - `selected_mission`：`BEGIN` 带 `selected_mission` 时（停在任务界面或编队界面），下一行给出该任务的 id、mission、op、source_t、region、difficulty，取自同一份导出的 `MISSION`。
 - `real_time`：本机时间。`exported` 是导出写入日志的时间，用日志首行 `Log file open` 的时间加上 `BEGIN` 行开头的秒数算出，可能差一两秒；日志缺这两项时不输出。`log_written` 是日志文件的最后写入时间。
-- `after_export`：这次导出之后，日志里最后一条已解码的 `SKIP` 或 `PHASE`。读备份日志时，如果当前 `Launch.log` 里有更晚的记录，优先取它的。下一行 `#` 解释状态：`PHASE` 表示已进战术层、导出过时；`not_on_trigger_screen` 表示玩家停在不导出的界面、可能改了东西；`unchanged` 表示那一刻 history 序号没变。
+- `after_export`：这次导出之后，日志里最后一条已解码的 `SKIP` 或 `PHASE`。读备份日志时，如果当前 `Launch.log` 里有更晚的记录，优先取它的。下一行 `#` 解释状态：`PHASE` 表示已进战术层、导出过时；`not_on_trigger_screen` 表示玩家停在不导出的界面、可能改了东西；`unchanged` 表示那一刻 history 序号没变；`in_flight` 表示正在飞行，落地后会再导出。
 - `after_export: none` 不等于状态没变。例如从复仇者号主界面进军械库改装备，主界面只失去焦点，军械库不在触发表里，日志不会写任何内容。
 - 最后一份导出写到一半时（有 `BEGIN` 没 `END`），另有一行 `#` 提示，稍后再读即可。
 
@@ -425,8 +450,8 @@ after_export: none
 
 | 记录 | 含义 |
 |---|---|
-| `ROSTER_MAIN` | 主力一人一行：id、name、nick、rank、rank_n、class、class_t、status、status_n、status_unit（恢复天数等，同 `SOLDIER`）；can_deploy（同 `SOLDIER`）；mental；will（当前/上限）；comint；ap，或界面不显示的 ap_hidden；pcs_slots；pcs / pcs_t 为已装芯片，来自 `S_ITEM` 的 `slot=eInvSlot_CombatSim`，逗号分隔，没装时没有；weapon / weapon_t 为主武器；upg 为主武器配件已装/槽数，即 `S_ITEM` 的 upg_used/upg_slots；armor_item / armor_item_t 为护甲物品，与 `SOLDIER` 的 armor 属性不同；bond_id / bond / bond_level 为当前羁绊，来自 `S_BOND` |
-| `ROSTER_REST` | 主力以外的士兵：id、name、nick、rank、rank_n、class、class_t、comint、will、status、status_n、status_unit、can_deploy、mental |
+| `ROSTER_MAIN` | 主力一人一行：id、name、nick、rank、rank_n、class、class_t、status、status_n、status_unit（恢复天数等，同 `SOLDIER`）；can_deploy（同 `SOLDIER`）；mental；will（当前/上限）；comint；ap，或界面不显示的 ap_hidden；kills、rank_kills、rank_kills_next（同 `SOLDIER`）；pcs_slots；pcs / pcs_t 为已装芯片，来自 `S_ITEM` 的 `slot=eInvSlot_CombatSim`，逗号分隔，没装时没有；weapon / weapon_t 为主武器；upg 为主武器配件已装/槽数，即 `S_ITEM` 的 upg_used/upg_slots；armor_item / armor_item_t 为护甲物品，与 `SOLDIER` 的 armor 属性不同；bond_id / bond / bond_level 为当前羁绊，来自 `S_BOND` |
+| `ROSTER_REST` | 主力以外的士兵：id、name、nick、rank、rank_n、class、class_t、comint、will、status、status_n、status_unit、can_deploy、mental、kills、rank_kills、rank_kills_next |
 
 ### 战略概览
 
@@ -434,8 +459,8 @@ after_export: none
 
 - 只给事实和按游戏规则算出的值，不给建议、不排优先级、不设阈值、也不截断。名单全部列出，"急不急""值不值"由读取方判断。按规则推算、导出里没有原值的行标 `est=1`，依据见下表各记录。
 - `top`（默认 20）同"主力名单"，用来划定主力，只影响 `B_PCS` 的空芯片槽。
-- `visibility` 只有 `player`（默认）和 `all`。`player` 时先去掉剧透字段和剧透记录再计算，结果不含间接剧透；`all` 时在完整数据上计算，用到剧透的行加 `spoiler=1`，末尾照常列出剧透字段。用到界面不显示的字段时，末尾也有说明行。
-- 首行是 `# briefing v=4 | export seq=… v=… date=… screen=… | exported … (N min ago) | after: … | top=… visibility=…`，标明导出编号、写入距今多久，以及之后日志最后一条是 `PHASE`（已进战术层）还是 `SKIP`。如果导出已过时或写到一半，下面另有一行 `#` 提示。
+- `visibility` 只有 `player`（默认）和 `all`。`player` 时先去掉剧透字段和剧透记录再计算，结果不含间接剧透；`all` 时在完整数据上计算，用到剧透的行加 `spoiler=1`，末尾照常列出剧透字段。和 get 不同，末尾不列界面不显示的字段。
+- 首行是 `# briefing v=5 | export seq=… v=… date=… screen=… | exported … (N min ago) | after: … | top=… visibility=…`，标明导出编号、写入距今多久，以及之后日志最后一条是 `PHASE`（已进战术层）还是 `SKIP`。如果导出已过时或写到一半，下面另有一行 `#` 提示。
 - 导出里缺的数据绝不猜测，末尾各输出一行 `B_MISSING`。被俘士兵（`SOLDIER` 的 `captured=1`）不计入任何士兵统计。
 - 字段值里的列表用英文逗号分隔，列表项内部子字段用冒号分隔，例如 `70208:blocked`。
 
@@ -445,16 +470,16 @@ after_export: none
 | `B_CLOCK` | 时间线，按小时从小到大排列，一项一行，没有 h 的排在最后：h 为还有几小时；days；kind；what 为说明文字；以及 action_id / mission_id / site_id / region_id。来源如下：一是地球仪事件列表 `EVENT` 的每一项，kind 同 `EVENT`，进行中隐秘行动为 `covert`，暂停的标 `paused=1` 且没有 h。二是会过期的任务 `kind=mission_expires`：剩余小时 `MISSION.expires_h` 是剧透，故 `visibility=player` 只列 `expiring=1`（地图"即将过期"标记）的任务且没有 h；`all` 列出所有会过期任务，h 取 expires_h，即将过期的另带 `expiring=1`。三是月末 `kind=month_end`：h 取 `RES_NETWORK.month_end_h`，缺该字段时取事件列表"空投补给"一项并标 `est=1`；rules 写月末结算会发生的事，依据原版 `XComGameState_HeadquartersResistance.OnEndOfMonth` 及其调用函数；命令卡在月末报告后的抵抗命令界面换，由 `UIAdventOperations.CloseScreen` 打开 `UIStrategyPolicy`。四是新外星设施和报复行动，weeks 取自 `AVATAR` 的两个倒计时。五是复仇者号所在地的扫描 `kind=scan`（`est=1`）：扫描只在复仇者号停着且玩家推进时间时才走，h 是停在这里扫完还需的小时数，未开始扫描时也输出开始后所需小时数。位置看 `AVENGER` 的 at_id：停在扫描点时，h 取该 `SCAN_SITE` 的 scan_h，带 site_id 和 site_kind（同 `SCAN_SITE` 的 kind），days 由 h 换算；补给空投点不用它的 scan_days（那是整批补给天数），h 是本次扫描的，what 写本次给多少补给；停在派系总部时，只有"获得情报"模式才列，what 写下次扫描给情报（扫描循环见 `SCAN_SITE`），其他模式扫满一轮不给东西，不列；停在地区（at_kind=region）时，h 取该 `REGION` 正在扫描联络或中继站的 scan_hours，带 region_id 和 `site_kind=region`。`visibility=all` 时另含三类剧透：下一格化身进度 `kind=facility_doom` / `fortress_doom`，取 `AVATAR.facility_doom_h` / `fortress_doom_h`（外星设施共用一个计时器）；传闻消失 `kind=poi_despawn`，取 `SCAN_SITE.despawn_h`，复仇者号停着的传闻不列（停着不会消失）；黑市最早出现 `kind=black_market_appears`，取 `BLACK_MARKET.appear_h` |
 | `B_IDLE` | 闲置项，一项一行，科学家空闲不单列（科研值按全部科学家算，不管在不在槽里）。kind 取值：`research` 表示没有进行中的实验室研究，can_start 为可开始研究数，暗影舱项目进行时另有 shadow_project；`proving_ground` 表示试验场已建但无队列，带 cores 和 can_start；`covert` 表示没有进行中的隐秘行动，带 can_begin；`engineer` 为 `STAFF` 里 status=available 且 assignable=1 的工程师（不含沈和受伤的），带 unit_id 和 unit；`slot` 为未上锁且界面不隐藏的空员工槽，按房间和槽类型合并，字段有 room_id、place（设施或房间特征名）、state（挖掘槽才有，即房间 state）、slot_t、type、empty（空槽数）和 effect，以及 candidates（同类槽第一个的 `R_STAFF.candidates`，没人可放时为 `none`）和 ghosts；effect 为放人后的效果，来自查询工具内置对照表，依据原版各员工槽模板的 FillFn（`X2StrategyElement_DefaultStaffSlots`、`X2StrategyElement_XpackStaffSlots`、`X2StrategyElement_DLC_Day90StaffSlots`），具体数值在游戏配置文件里，由读取方自己查 |
 | `B_MISSION` | 地球仪上每个可见任务一行：mission_id、mission、source_t、region、difficulty；expires_h 为剧透，`visibility=all` 时才有；expiring `=1` 表示地图图标标了"即将过期"；can_launch、locked、launch_block、rank_limit、squad_max、reward；doom 为 `DOOM_SOURCE` 进度格数；chosen / chosen_t 来自 `M_CHOSEN`；de / de_t 为游击任务可挡的黑暗事件，来自 `M_DARKEVENT`，秘密事件 de_t 为 `HIDDEN`；`selected=1` 对应 `BEGIN` 的 selected_mission |
-| `B_COVERT` | 第一行 `kind=slot`：busy_action_id / busy / h 为进行中的隐秘行动和剩余小时，没有时为 `busy=none`；month_end_h；free_before_month_end_h 为行动结束到月末刷新间还剩几小时，这段时间现有行动还能选，标 `est=1`。之后每个列出的隐秘行动一行：action_id、action、action_t、faction、status、h、days、can_begin；min_rank 为 `CA_STAFF` 必需人员槽的最高军衔要求；reward、risks |
+| `B_COVERT` | 第一行 `kind=slot`：busy_action_id / busy / h 为进行中的隐秘行动和剩余小时，没有时为 `busy=none`；month_end_h；free_before_month_end_h 为行动结束到月末刷新间还剩几小时，这段时间现有行动还能选，标 `est=1`。之后每个列出的隐秘行动一行：action_id、action、action_t、faction、status、h、days、can_begin；min_rank 为 `CA_STAFF` 必需人员槽的最高军衔要求；reward、risks。status 为 `blocked`（另一个行动进行中）的行动不逐个列出，合成一行 `status=blocked`：cnt 为个数，actions 为 `名#action_id`，详情见 covert |
 | `B_NET` | 联络信息：contacts；free 为剩余联络容量；intel；supplies；contact 为可联络地区，含名字、费用、情报不够时标"不够"、没容量时标"无容量"以及扫描天数；outpost 为可建中继站的地区；scanning 为正在扫描的地区和剩余小时；capacity_sources 为现有加容量的途径，含反抗军通讯没建、通讯工程师槽空着、额外通讯站没装、手牌里的义军崛起和"信号强化"隐秘行动 |
 | `B_SCAN` | 地球仪扫描栏每个地点一行，来自 `SCAN_SITE` 且顺序同导出：site_id、kind、name、continent；各类专属字段包括传闻的 poi_t、reward、reward_t 及 `visibility=all` 时的剧透 reward_amount，补给空投点的 supplies、next_supplies、scans_done、scans_total，黑市的 `open=1`，派系总部的 faction_id、faction_t、mode、mode_t（未遇派系只有 faction_id 和 `known=0`），以及 mod 扫描点的 class；扫描进度 scan_h、scan_days、pct，均取 `SCAN_SITE` 原值，含义见那里；复仇者号停在这里时标 `here=1`，由 `AVENGER` 的 at_id 得出。扫描完成和传闻消失时间见 `B_CLOCK` |
 | `B_BM` | 黑市一行，字段均为 `BLACK_MARKET` 原值：site_id；state 取 `hidden` / `needs_scan` / `open` / `closed`；`new_goods=1`；buy_discount_pct；sell_bonus_pct。位置和扫描进度见 kind=black_market 的 `B_SCAN` 行。货物和价格不在概览里，用 `get black_market` 查；黑市最早出现时间见 `B_CLOCK`（剧透） |
 | `B_DOOM` | 化身计划：doom（当前/上限）；lose_timer；meter_hidden；accelerating 取自 `AVATAR.accelerating`；fortress 为要塞进度格数；facilities 为各外星设施合计；new_facility_weeks；retaliation_weeks；remove_doom_actions 为"延缓化身进度"隐秘行动，格式 action_id:status；命令槽有"破坏行动"卡时标 `sabotage_card=1` |
 | `B_DOOM_SRC` | 每个化身进度来源一行：mission_id、source_t、region、doom、can_launch、locked。任务锁着且所在地区未联络时，另按规则推算最便宜联络路径并标 `est=1`：path 为依次要联络的地区和情报费用；intel 为合计费用；contacts_needed 为所需联络容量；contacts_free 为剩余容量。推算规则依据原版 `XComGameState_WorldRegion` 的 `GetContactCostAmount`、`GetLinkCountToOutpost`、`Lock`：联络费用 = 单连接价 × 该地区到最近中继站（起始地区算中继站）的连接数，无路径按 5 个连接算，且只能联络与已联络地区相邻的地区。地图给了费用的地区直接用原值；其他地区的单价取"地图联络费用 ÷ 到中继站连接数"的众数（多地区时取最常见值），因此难度和天选者地盘加价等无法算入的部分会有偏差。正在扫描联络的地区按已联络算，不算一步；不要情报的新联络仍算一步并占一点容量；信号弹生效时，即 `RES_NETWORK` 有 `free_contact=1` 时，地图上的联络费用都是 0，但只有第一次联络免费，所以这个 0 只算路径第一步，不用来推单价；推不出费用的地区绕开，按其余地区找路；仍到不了时输出 `path=unknown` |
 | `B_CHOSEN` | 每个天选者一行。没遇到的只有 chosen_id 和 `known=0`。已知天选者输出：chosen、class、chosen_t、defeated；knowledge 为含本月增长的情报条；level 为情报条等级，依据 `MaxScoreAtKnowledgeLevel` 分为 0-24 开始、25-49 破坏者、50-74 哨兵、75-99 收藏家、100 突袭者；next_level 为下一级名和门槛；to_next 为还差几点；month_end 为月末已见面天选者保底 +4 后的值和等级，跨级时括号里写新等级效果，标 `est=1`，未计入"每月最多升一级"上限（导出无月初等级），也未计入本月"报复行动"触发的 +15；action 取自 `CHOSEN.action`，action_t 取自 `CHOSEN.action_t`；counter 标 `可挡`（报复行动、破坏行动、复仇者号突袭等定时行动，宿敌派系"反击天选者活动"在触发前开始即可取消）或 `挡不了`（训练、黑暗事件），依据原版 `X2StrategyElement_DefaultCovertActions.OnCancelChosenActivityStarted` 只取消用计时器 `bActionUsesTimer` 且未触发的行动，具体哪些用计时器看配置，由读取方自查；counter_actions 为宿敌派系"反击天选者活动"列表（action_id:status），行动可挡却没有时为 `none`；hunt_stage；hunt_actions 为宿敌派系狩猎行动（action_id:第几步:status:军衔要求:小时）；stronghold 为要塞任务的 id、can_launch、locked；captured 为被俘人数；captured_ids 为被俘士兵 id，取自 `SOLDIER.captor_id`。另有一行 `kind=rescue`：rescue_actions 为营救隐秘行动，captured_ids 格式 id:captor_t |
-| `B_DARK` | 准备中和进行中的黑暗事件，一个一行：de_id、list、de、de_t；秘密事件标 `secret=1` 并带 reveal_cost，只有秘密标题和揭示费用；天选者打出的标 `chosen=1` |
+| `B_DARK` | 准备中和进行中的黑暗事件，一个一行：de_id、list、de、de_t；秘密事件标 `secret=1` 并带 reveal_cost，只有秘密标题和揭示费用；天选者打出的标 `chosen=1`；dur_d、until_supply_drop、infinite 为生效后持续多久，界面不显示；end_h 为剧透，只在 `visibility=all` 时有；这五项同 `DARK_EVENT` |
 | `B_ORDERS` | 命令卡槽有空或手牌有卡时输出：empty_slots；hand 为手牌卡名 |
-| `B_SCHEM` | 工程部可买的一次性图纸，即 `BUILD` 里 `one_time=1` 且 item_t 以 `_Schematic` 结尾的项：item、item_t、cost、afford、can_build、req。图纸升级哪些装备不推断，由读取方自查 |
+| `B_SCHEM` | 工程部可买的一次性图纸，即 `BUILD` 里 `one_time=1` 且 item_t 以 `_Schematic` 结尾的项：item、item_t、cost、afford、can_build、req。买不起的（afford=0）不逐个列出，合成一行 `afford=0`：cnt 为个数，items 为图纸名，详情见 planning kind=schematic。图纸升级哪些装备不推断，由读取方自查 |
 | `B_GEAR` | 士兵当前装备汇总，slot 为 `primary`（主武器）、`secondary`（副武器）、`armor`（护甲）各一行：items 格式 `item_t:士兵 id 空格分隔`，按人数从多到少，分号分隔 |
 | `B_GTS` | 游击战术学院没买的项目，一项一行：unlock、unlock_t、cost、can_buy、req；限兵种的另有 classes_t 和 soldiers_of_class（兵营里这些兵种的人数）。学院没建时只有一行 `status=no_facility` |
 | `B_SQUAD` | 出击人数：max 为小队上限，`max_from=gts` 时等于 4 加已买的小队规模 I/II，其他情况取任务里最大的 squad_max；soldiers 为兵营人数；ready 为 `SOLDIER` 里 can_deploy=1 的人数（疲惫、受伤的 SPARK、灵能训练中的都算在内，隐患看主力名单）；can_deploy=0 的人按 hq_status 和 mental_t 分为 shaken / injured / covert / training / on_mission / other，先看 hq_status（治疗中算 injured，隐秘行动和训练同理），待命状态里动摇的算 shaken，其余算 other |
@@ -462,22 +487,22 @@ after_export: none
 | `B_PROMO` | 能晋升或本军衔还没选技能的士兵：id、name、rank、class、`can_rank_up=1`、`perk_available=1` |
 | `B_BOND` | 可结成或升级羁绊的一对，来自 `S_COHESION` 的 `ready=1`：id、name、mate_id、mate、next_level。升 2、3 级要在训练中心训练 |
 | `B_PSI` | 灵能实验室。没建时只有一行 `kind=lab` 和 `status=no_facility`。已建时：每个士兵槽一行 `kind=slot`，含 room_id、slot、state（empty / busy / locked）、unit_id、unit；能进槽的人一人一行：`kind=psi_op` 为灵能兵，training / training_t / training_h / training_paused 为进行中训练（来自 `S_PSI_TRAIN`），next 为下次训练界面列出的技能，格式 `显示名(模板名,rank 层,天数d)`，取自 `S_PSI_NEXT`，没有时为 `none`；`kind=rookie` 为没晋升过的新兵，只有他们能转灵能 |
-| `B_UPGRADE` | 武器配件，配件属于武器，换人时跟着武器走。`kind=summary`：idle 为仓库闲置配件总数，modular_weapons，reuse_upgrades（替换下的配件回仓库）。`kind=idle`：仓库每种配件的 item、item_t、qty。`kind=open_slot`：还有空配件槽的武器，只列士兵主武器（owner_id、owner），仓库武器不能改装所以不列，字段有 item、item_t、upg（已装/槽数） |
-| `B_PCS` | 神经芯片。`kind=summary`：idle 为仓库闲置芯片总数，reuse_pcs（拆下的芯片回仓库）。`kind=idle`：仓库每种芯片。`kind=open_slot`：主力（主力名单前 top 名）里芯片槽没满的人，字段有 id、name、rank、pcs（已装/槽数） |
+| `B_UPGRADE` | 武器配件，配件属于武器，换人时跟着武器走。一行：idle 为仓库闲置配件总数；open_slot 为还有空配件槽的士兵武器把数，仓库武器不能改装所以不算；modular_weapons；reuse_upgrades（替换下的配件回仓库）。哪些配件、哪把武器有空槽见 sortie 的 SF_GEAR、SF_INV，或 get |
+| `B_PCS` | 神经芯片，一行：idle 为仓库闲置芯片总数；open_slot 为主力（主力名单前 top 名）里芯片槽没满的人数；reuse_pcs（拆下的芯片回仓库）。哪些芯片、谁有空槽见 sortie 的 SF_GEAR、SF_INV，或 roster |
 | `B_MISSING` | 导出里没有的数据，一项一行：item、what、need。need 目前都是 `导出里没有`，表示这份导出碰巧缺项，例如没有 `month_end_h` 且事件列表也没空投补给时的月末、缺 scan_sites 段，或缺 `BLACK_MARKET`（black_market 段 `status=missing` 时 what 会注明取不到黑市状态） |
 
 ### 报告工具
 
-`sortie`、`timeline`、`covert`、`guerrilla`、`planning` 五个报告工具（MCP 工具同名）各回答一个决策问题：读最新一份完整导出，只给这个决策要用的事实和按游戏规则算出的值，不给建议、不排优先级，"选哪个""值不值"由读取方判断。各工具的代码在 `tools/xse_<工具名>.py`，下面这些共用规则在 `tools/xse_report.py`。
+`sortie`、`timeline`、`covert`、`guerrilla`、`planning`、`changes` 六个报告工具（MCP 工具同名）各回答一个问题：读最新一份完整导出（`changes` 另读一份较早的作对比），只给这个决策要用的事实和按游戏规则算出的值，不给建议、不排优先级，"选哪个""值不值"由读取方判断。各工具的代码在 `tools/xse_<工具名>.py`，下面这些共用规则在 `tools/xse_report.py`。
 
 - `visibility` 只有 `player`（默认）和 `all`，规则同战略概览：`player` 时先去掉剧透字段和剧透记录再计算，结果不含间接剧透；`all` 时在完整数据上计算。
 - 首行 `# <工具名> v=<输出版本> | export seq=… v=… date=… screen=…[ selected_mission=…] | exported <本机时间> (N min ago) | visibility=…`，标明工具输出版本、出自哪一份导出和写入距今多久；日志缺首行时间时没有 exported 一段。读备份日志时，首行前面还有"读取导出"一节的 `#` 说明行。
 - 第二行 `# after:` 是这份导出之后日志里最后一条记录：`PHASE (tactical) seq=N: this export is out of date` 表示已进战术层、导出过时；`SKIP <原因>` 的原因同 status 的 after_export；`none` 表示之后没记任何内容，不等于状态没变。最后一份导出写到一半时，下面另有一行 `# warning: …`，稍后再读即可。
-- 末尾说明行：有 `est=1` 的行时输出 `# est=1: computed by the game's rules`；用到剧透时输出 `# spoilers (the player cannot know these in the game): …`；用到界面不显示的字段时输出 `# not shown in the game UI …`。后两行列出的是导出里的 `记录.字段`，规则同 get。
+- 末尾说明行：有 `est=1` 的行时输出 `# est=1: computed by the game's rules`；用到剧透时输出 `# spoilers (the player cannot know these in the game): …`，列出的是导出里的 `记录.字段`，规则同 get。和 get 不同，不列界面不显示的字段。
 - `est=1`：这一行有按游戏规则推算、导出里没有原值的值，依据见各工具的记录表。`spoiler=1`：这一行用到了剧透，只在 `visibility=all` 时出现。
-- 每行写成 `记录|键=值|…`，记录名以工具前缀开头：SF_（出击准备）、TL_（时间线）、CV_（隐秘行动）、GU_（游击选择）、PL_（规划/需求）。键是五个工具共用的短键，同一个意思总用同一个键，列在 `xse_report.py` 的 `SHORT_KEYS` 里，测试检查各工具只输出这些键。最常见的几个：id 为这一行主对象的 id（士兵、任务、隐秘行动、天选者等），其他 id 用 `*_id`；n 为显示名；t 为模板名；cnt 为数量；h 为小时；d 为天数，与界面一样向上取整。每个键在各记录里的具体含义写在下面各工具的表里：`explain <键>`（如 `explain cost_all`）返回提到这个键的句子，`explain <记录>`（如 `explain SF_INV`）返回整行。
+- 每行写成 `记录|键=值|…`，记录名以工具前缀开头：SF_（出击准备）、TL_（时间线）、CV_（隐秘行动）、GU_（游击选择）、PL_（规划/需求）、CH_（变化）。键是六个工具共用的短键，同一个意思总用同一个键，列在 `xse_report.py` 的 `SHORT_KEYS` 里，测试检查各工具只输出这些键。最常见的几个：id 为这一行主对象的 id（士兵、任务、隐秘行动、天选者等），其他 id 用 `*_id`；n 为显示名；t 为模板名；cnt 为数量；h 为小时；d 为天数，与界面一样向上取整。每个键在各记录里的具体含义写在下面各工具的表里：`explain <键>`（如 `explain cost_all`）返回提到这个键的句子，`explain <记录>`（如 `explain SF_INV`）返回整行。
 - 列表放在一个键里，用英文逗号分隔，列表项内部用冒号或括号补充，例如 `risk=受伤:中,被俘:低`；显示名里的英文逗号改成全角"，"。例外写在对应记录里。
-- 模板名只在主条目上给一次，即这一行所描述对象的 `t=`；列表里的条目只有显示名，要模板名用 get 查原记录。
+- 模板名只在主条目上给一次，即这一行所描述对象的 `t=`；列表里的条目只有显示名，要模板名用 get 查原记录。例外是 `SF_ENEMY` 的 types，写成 `显示名/模板名`。
 - 没有值的字段不输出，例如生命值满时没有 hp。标记类字段只在有意义时出现，例如 `exp=1`、`can_launch=0`。
 - 费用和数量写成游戏费用文字的样子：`150 补给,10 外星合金`。士兵在列表里写成 `名#id`，名取名字的第一个词，例如 `Omar#1007`，完整名字只在该士兵自己的行（n=）上。
 - 输出长度上限（字符数）：出击准备 6000，时间线 1600，隐秘行动 3000，游击选择 2000，规划/需求默认输出约 3000（按类别列出时可能更长）。只有隐秘行动超长时会截断，规则见该节；其他工具不截断，上限是设计目标，由测试检查。
@@ -490,16 +515,17 @@ after_export: none
 - `who`：要看完整两行的士兵，可以是 id、完整名字、绰号或名字的一部分（不分大小写）。命令行重复 `--who`，MCP 传列表，每项也可以用逗号分隔多个。默认取小队名单里的人，即 `SOLDIER` 的 `in_squad=1`。一项命中多人时全都列出，并在开头加一行 `#` 列出他们；找不到时也有一行 `#`。
 - 不在编队界面却按 in_squad 取人时，开头有一行 `#` 提醒，含义见"SOLDIER 的 in_squad"。小队里没人时也有一行 `#`，这时能出击的人都在 SF_SUM 里。
 - 士兵按主力名单的顺序排列，被俘士兵不列。小队名单（或 who）之外的士兵只列能出击（can_deploy=1）的，一人一行 SF_SUM。
-- 输出顺序：SF_MIS、SF_ENEMY、SF_CHOSEN，然后每个完整一档的士兵 SF 加 SF_GEAR 两行，再是 SF_SUM，最后是 SF_INV。
+- 输出顺序：SF_MIS、SF_ENEMY、SF_CHOSEN，然后每个完整一档的士兵 SF 加 SF_GEAR 两行，再是 SF_SUM、SF_HOLD，最后是 SF_INV。
 
 | 记录 | 含义 |
 |---|---|
-| `SF_MIS` | 任务一行，取自 `MISSION` 及其子记录：id；n 为任务名 mission；t 为 mission_t；reg 为地区；diff 为难度；max 为出击人数上限 squad_max，界面不显示；rank_limit 为军衔限制；`exp=1` 为地图图标的"即将过期"标记（expiring）；exp_h 为剧透，即 expires_h，只在 `visibility=all` 时有，这时整行另带 `spoiler=1`；rw 为奖励，有 `M_REWARD` 时逐项列出，人员奖励的文字里已有军衔和兵种；sitrep 为负面情境（`M_SITREP` 的 negative=1）的显示名，任务来源隐藏情境时写"隐藏"，取自 `M_SITREP` 的 hidden，界面不显示；不能出击时另有 can_launch=0 和 launch_block |
-| `SF_ENEMY` | 影子室一行，取自 `M_ENEMIES`，没有这条子记录时不输出：id 为任务 id；`visibility=player` 时 cnt 和 types 为面板文字 shadow_count 和 shadow_crew，没见过的类型写"未知"；`visibility=all` 时 cnt 为 count，types 为导出时已见过的类型，unknown 为还没见过的类型数（大于 0 才有），三项都是剧透，与面板的差别见"影子室数据"；没建影子室或还没缓存时只有 cache，取 `M_ENEMIES` 的 status（`no_shadow_chamber`、`not_cached`） |
-| `SF_CHOSEN` | 任务上的天选者，每条 `M_CHOSEN` 一行：id 为 `CHOSEN` 的 chosen_id，没遇过的没有；n 为称号 class，取不到时为名字；t 为 chosen_t；know 为情报条 knowledge_pct 和游戏实际等级 `CHOSEN.kn_level`（界面不显示），如 `59(哨兵)`，等级 0-4 依次为开始、破坏者、哨兵、收藏家、突袭者；等级只在月末结算时变，所以月中 knowledge_pct 可能已超出这个等级的范围；导出里没有 kn_level 时只写 knowledge_pct；str 和 weak 为优点和弱点（`CHOSEN_TRAIT`），未揭示的写"未揭示"；appear 为 appear_pct，界面不显示，是按游戏规则它出现在这个任务上的概率，含义见 `M_CHOSEN`；为 0 且 `AVATAR.chosen_missions_since` 小于 `RULES.chosen_gap` 时写成 `0(间隔N/M)`，N、M 为这两个值，表示离上次有天选者出场的任务太近，见 `CHOSEN` 的 appear_pct；任务来源被排除的任务（见 `M_CHOSEN`）不论间隔都是 0，间隔不够时同样带这个括号；spawns 为剧透，游戏是否已把它放进这个任务，只在 `visibility=all` 时有 |
-| `SF` | 完整一档的士兵，一人两行的第一行，取自 `SOLDIER` 及其子记录：id；n 为完整名字；r 为军衔；c 为兵种；ci 为战斗智力 comint，SPARK 等没有；不能出击时 can_deploy=0；status 为兵营状态加时长，如 `轻伤5d`、`灵能训练中5d`，单位 d 为天、h 为小时，只在 hq_status 不是待命且有时长时有；hp 和 will 为当前/上限，不满时才有；m 为心理状态"疲惫"或"动摇"，准备状态时没有；aim 为瞄准，等于 aim 加 aim_abil，装备有加成时写成 `基础+装备`，同士兵面板；psi 只有灵能兵有，写法同 aim；ap 为个人能力点 `SOLDIER.ap`，训练中心建成前的 ap_hidden 不用；单靠个人能力点就能买的技能（`S_PERK` 的 can_buy=1 且 ap_cost 不超过 ap）有时写成 `12(可买1,最低10)`，括号里是个数和最低价，这时整行标 `est=1`，ap_cost 界面不显示；bond 为当前羁绊对象和等级，如 `Omar#1007 L2`，可以升级（`S_COHESION` 的 ready=1）时后接 `(可升3)`；没有羁绊时 bond_ready 为现在就能和他结成羁绊的兵营士兵；trait 为负面特质，即 `S_TRAIT` 里没有 positive=1 的；abil 为已学技能（`S_ABIL`）的显示名 |
+| `SF_MIS` | 任务一行，取自 `MISSION` 及其子记录：id；n 为任务名 mission；t 为 mission_t；source_t 为任务来源的模板名；reg 为地区；diff 为难度；max 为出击人数上限 squad_max，界面不显示；rank_limit 为军衔限制；`exp=1` 为地图图标的"即将过期"标记（expiring）；exp_h 为剧透，即 expires_h，只在 `visibility=all` 时有，这时整行另带 `spoiler=1`；rw 为奖励，有 `M_REWARD` 时逐项列出，人员奖励的文字里已有军衔和兵种；sitrep 为负面情境（`M_SITREP` 的 negative=1），写成 `名:效果`，效果取 desc，去掉句末句号；多个情境用英文分号分隔，因为效果文字里可能有逗号；任务来源隐藏情境时写"隐藏"，取自 `M_SITREP` 的 hidden，界面不显示；不能出击时另有 can_launch=0 和 launch_block |
+| `SF_ENEMY` | 影子室一行，取自 `M_ENEMIES`，没有这条子记录时不输出：id 为任务 id；`visibility=player` 时 cnt 和 types 为面板文字 shadow_count 和 shadow_crew，每项后接 `/` 和 crew_t 里对应的模板名，如 `异变者/Muton`，没见过的类型只写"未知"，没有 crew_t 时只有显示名；`visibility=all` 时 cnt 为 count，types 为导出时已见过的类型，写成 types 和 types_t 逐项配对的 `显示名/模板名`，unknown 为还没见过的类型数（大于 0 才有），三项都是剧透，与面板的差别见"影子室数据"；没建影子室或还没缓存时只有 cache，取 `M_ENEMIES` 的 status（`no_shadow_chamber`、`not_cached`） |
+| `SF_CHOSEN` | 任务上的天选者，每条 `M_CHOSEN` 一行：id 为 `CHOSEN` 的 chosen_id，没遇过的没有；n 为称号 class，取不到时为名字；t 为 chosen_t；know 为情报条 knowledge_pct 和游戏实际等级 `CHOSEN.kn_level`（界面不显示），如 `59(哨兵)`，等级 0-4 依次为开始、破坏者、哨兵、收藏家、突袭者；等级只在月末结算时变，所以月中 knowledge_pct 可能已超出这个等级的范围；导出里没有 kn_level 时只写 knowledge_pct；str 和 weak 为优点和弱点（`CHOSEN_TRAIT`），未揭示的写"未揭示"；appear 不为 0 或导出里没有 appear_pct 时写成 `名:效果`，效果取 desc，去掉句末句号，各项用英文分号分隔；appear 为 0 时只写名字，用英文逗号分隔；appear 为 appear_pct，界面不显示，是按游戏规则它出现在这个任务上的概率，含义见 `M_CHOSEN`；为 0 且 `AVATAR.chosen_missions_since` 小于 `RULES.chosen_gap` 时写成 `0(距上次天选者出场N个任务，满M个后才可能出场)`，N、M 为这两个值，表示离上次有天选者出场的任务太近，见 `CHOSEN` 的 appear_pct；任务来源被排除的任务（见 `M_CHOSEN`）不论间隔都是 0，间隔不够时同样带这个括号；spawns 为剧透，游戏是否已把它放进这个任务，只在 `visibility=all` 时有 |
+| `SF` | 完整一档的士兵，一人两行的第一行，取自 `SOLDIER` 及其子记录：id；n 为完整名字；r 为军衔；c 为兵种；ci 为战斗智力 comint，SPARK 等没有；不能出击时 can_deploy=0；status 为兵营状态加时长，如 `轻伤5d`、`灵能训练中5d`，单位 d 为天、h 为小时，只在 hq_status 不是待命且有时长时有；hp 为当前/上限，不满时才有；will 为当前/上限；m 为心理状态"疲惫"或"动摇"，准备状态时没有；aim 为瞄准，等于 aim 加 aim_abil，装备有加成时写成 `基础+装备`，同士兵面板；psi 只有灵能兵有，写法同 aim；kills 为击杀数 `SOLDIER.kills`，有 rank_kills 和 rank_kills_next 时后接 `(晋升a/b)`，a 为晋升用的击杀数，b 为升下一军衔要达到的数，两者界面不显示，已是最高军衔时没有括号；ap 为个人能力点 `SOLDIER.ap`，训练中心建成前的 ap_hidden 不用；单靠个人能力点就能买的技能（`S_PERK` 的 can_buy=1 且 ap_cost 不超过 ap）有时写成 `12(可买1,最低10)`，括号里是个数和最低价，这时整行标 `est=1`，ap_cost 界面不显示；bond 为当前羁绊对象和等级，如 `Omar#1007 L2`，可以升级（`S_COHESION` 的 ready=1）时后接 `(可升3)`；没有羁绊时 bond_ready 为现在就能和他结成羁绊的兵营士兵；trait 为负面特质，即 `S_TRAIT` 里没有 positive=1 的；abil 为已学技能（`S_ABIL`）的显示名 |
 | `SF_GEAR` | 完整一档士兵的第二行，装备取自 `S_ITEM`：id；pri、sec 为主、副武器，写成 `名[配件、… 已装/槽数]`，配件之间用顿号，没装配件时为 `名[0/2]`，没有配件槽时只有名字，槽数取 `S_ITEM` 的 upg_used / upg_slots；armor、heavy、gren、ammo 为护甲、重武器、手雷槽和弹药槽的物品；util 为通用物品，写成 `物品,… 已用/格数`，格数取 `SOLDIER` 的 util_used / util_slots，人人自带的骇客手环 XPad 不列，格数为 0 时（如死神）没有这一项；pcs 为神经芯片，写成 `芯片,… 已装/格数`，芯片名去掉"个人战斗芯片："这类共同前缀，格数取 pcs_slots，为 0 时没有 |
-| `SF_SUM` | 其他能出击（can_deploy=1）的士兵，一人一行：id、n、r、c、ci、status、m，含义同 `SF`；bond_ready 只列完整一档里能和他结成羁绊的人 |
+| `SF_SUM` | 其他能出击（can_deploy=1）的士兵，一人一行：id、n、r、c、ci、status、will、m、kills、bond，含义同 `SF`，bond 不带 `(可升N)`；bond_ready 只列完整一档里能和他结成羁绊的人 |
+| `SF_HOLD` | 完整一档以外的士兵手上的重要武器，按类每类一行，没有东西的类不输出，取自 `S_ITEM` 的主、副武器：kind 为 `chosen`（天选者武器，item_t 以 `Chosen` 开头）或 `upg`（装了配件的其他武器）；items 写成 `武器(N配件):名#id`，没装配件的天选者武器没有括号。不能出击的士兵也列，被俘士兵不列。仓库里的武器见 SF_INV |
 | `SF_INV` | 仓库里配装用得上的物品，取自 `INV`，按类每类一行，没有东西的类不输出：kind 为类别，顺序为 ammo（弹药）、grenade（手雷）、util（通用物品）、heavy（重武器）、upg（武器配件）、pcs（神经芯片）、weapon（武器）、armor（护甲），按 `INV` 的 cat 和 weapon_cat 划分，util 含医疗包、模拟信标、扫描器、背心、心灵护盾等可装备物品，没有 weapon_cat 的数据存储装置等不算；items 为物品，写成 `名x数量`，芯片同样去掉共同前缀。无限物品不列，装不上的战术遗产包物品（`INV` 的 tle_lock）不列。weapon 只列比现在用的更好的主、副武器：改装过的（modified=1），或 tier 高于某个能出击、且兵种在这把武器 classes_t 里的士兵手上同类（weapon_cat 相同）武器的；士兵手上武器的 tier 取同模板的 `INV` 行，仓库里没有同模板的不比较；更好的武器即使无限也列出，不写数量；写成 `名[配件、… 已装/槽数]x数量(c=兵种、…)`，配件和兵种之间用顿号，数量为 1 时不写，槽数取 `INV` 的 upg_used / upg_slots，c= 后为 `INV` 的 classes，即兵营里能装它的兵种，三项都界面不显示 |
 
 SF_GEAR 的 pri、sec 和 SF_INV 的 weapon 项里，`[…]` 内的配件和 `(c=…)` 内的兵种用顿号 `、` 分隔，不和列表本身的英文逗号冲突，按英文逗号拆分即可。
@@ -583,7 +609,7 @@ me 和 cap1 的规则：
 | 记录 | 含义 |
 |---|---|
 | `GU_CTX` | 局势一行，有游击任务时才有：supplies、intel 取自 `RESOURCES`；doom（当前/上限）、meter_hidden、new_fac_w、lose_timer 取自 `AVATAR` 的 doom、meter_hidden、new_facility_weeks、lose_timer；deploy 为兵营里能出击（can_deploy=1）的人数，其中有疲惫的写成 `8(疲惫1)`；out 为主力（主力名单前 top 名）里不能出击（can_deploy=0）的人，写成 `名#id(原因)`，原因为兵营状态加时长，如 `重伤9d`、`执行隐秘行动中60h`，状态里没写出的疲惫或动摇补在后面，多个原因用 / 连接；在进行中的隐秘行动里的士兵（`CA_STAFF` 的 unit_id），时长取这个行动的 `COVERT.hours`，单位为小时，界面只显示向上取整的天数；tired 为主力里能出击但疲惫的人，疲惫的士兵照样能出击，写成 `名#id(恢复时长)`，如 `Adam#469(9d)`，时长取兵营状态的天数，状态不是疲惫时（如训练中）写那个状态 |
-| `GU` | 每个游击任务一行，没有游击任务时只输出一行带 `cnt=0` 的 GU：id；n、t 为 mission、mission_t；reg；diff；rw 为奖励，取 `MISSION.reward`，没有时把 `M_REWARD` 逐项合起来；same_class 为奖励士兵的兵种和兵营里这个兵种的人数，如 `游侠2`，取自 `M_REWARD` 的 class、class_t；de 为能挡下的黑暗事件（`M_DARKEVENT`），写成 `名:效果`，效果取任务界面上的文字 pre，没有时取 summary，秘密事件写成 `秘密标题(揭示<费用>)`，费用取 de_id 相同的 `DARK_EVENT`；de 里多个事件用英文分号分隔，因为效果文字里可能有逗号；sitrep 为负面情境，写法同 `SF_MIS`；chosen 为这个任务上的天选者称号（`M_CHOSEN`）；appear 同 `SF_CHOSEN`，界面不显示；spawns 为剧透，同 `SF_CHOSEN`，只在 `visibility=all` 时有；不能出击时另有 can_launch=0 和 launch_block；rank_limit |
+| `GU` | 每个游击任务一行，没有游击任务时只输出一行带 `cnt=0` 的 GU：id；n、t 为 mission、mission_t；reg；diff；rw 为奖励，取 `MISSION.reward`，没有时把 `M_REWARD` 逐项合起来；same_class 为奖励士兵的兵种和兵营里这个兵种的人数，如 `游侠2`，取自 `M_REWARD` 的 class、class_t；de 为能挡下的黑暗事件（`M_DARKEVENT`），写成 `名:效果`，效果取任务界面上的文字 pre，没有时取 summary；de_id 相同的 `DARK_EVENT` 有持续时间时，效果后接 `(持续14-21天)`（dur_d）、`(持续到下次补给空投)` 或 `(永久)`，界面不显示；秘密事件写成 `秘密标题(揭示<费用>)`，费用取 de_id 相同的 `DARK_EVENT`；de 里多个事件用英文分号分隔，因为效果文字里可能有逗号；sitrep 为负面情境，写法同 `SF_MIS`；chosen 为这个任务上的天选者称号（`M_CHOSEN`）；appear 同 `SF_CHOSEN`，界面不显示；spawns 为剧透，同 `SF_CHOSEN`，只在 `visibility=all` 时有；不能出击时另有 can_launch=0 和 launch_block；rank_limit |
 
 #### 规划/需求
 
@@ -592,7 +618,7 @@ me 和 cap1 的规则：
 - 来源：projects 段的 `PJ`、`PJ_ALT`、`PJ_REPEAT`，加上游击战术学院还没买的 `GTS_UNLOCK`；库存取 `RESOURCES`（资源）和 `INV`（其他物品，数量为 inf 的不算）；黑市价格取 `BM_SELL`。显示名只取导出：同时带模板名和显示名的记录，以及 `PJ` 等记录里和模板名列表成对的显示名列表（如 req_tech / req_tech_t、cost_n / cost_t）；军衔名取 `RULES.rank_names`。工具里不写游戏的名字，也从不把模板名当显示名输出：导出里找不到显示名时写 `(无显示名)`，只有 t 写模板名。
 - 一次性项目指 `PJ` 的六类（lab、shadow、pg、schematic、facility、upgrade）加上学院项目 gts。可重复项目（`PJ_REPEAT`）只列单价，从不计入需求。
 - 补给和情报还要花在很多别的地方，补给每月也有收入，所以只给需求和库存，不算差额。
-- `kind`：不传时输出汇总，即 PL_SUM、PL_FLOW、PL_NEED、PL_SELL、PL_BLOCK；传 lab、shadow、pg、schematic、facility、upgrade、gts 之一时，改为列出这一类的每个项目（PL_PJ），传 repeat 时列出可重复项目（PL_REPEAT），传 sell 时列出全部 PL_SELL 行（汇总里折叠起来的也列出，规则见 `PL_SELL`），没有能卖的时为 `PL_SELL|cnt=0`。这一类没有项目时输出 `PL_PJ|kind=<类别>|cnt=0`，gts 为 `PL_PJ|cnt=0`，repeat 为 `PL_REPEAT|cnt=0`。
+- `kind`：不传时输出汇总，即 PL_SUM、PL_NEED、PL_SELL、PL_BLOCK；传 lab、shadow、pg、schematic、facility、upgrade、gts 之一时，改为列出这一类的每个项目（PL_PJ），传 repeat 时列出可重复项目（PL_REPEAT），传 sell 时列出全部 PL_SELL 行（汇总里折叠起来的也列出，规则见 `PL_SELL`），没有能卖的时为 `PL_SELL|cnt=0`。这一类没有项目时输出 `PL_PJ|kind=<类别>|cnt=0`，gts 为 `PL_PJ|cnt=0`，repeat 为 `PL_REPEAT|cnt=0`。按类列出时，如果这一类还有可重复项目（`PJ_REPEAT` 的 kind 相同），末尾加一行 `# repeatable projects of this kind are listed by planning kind=repeat (N): 名,…`。
 - 这个工具不读剧透字段，两种 visibility 输出相同。
 - 导出缺 projects 段时只输出一行 `# error: …`，重新导出即可。
 - 需求合计、可卖数量，以及带 short、next、wait、steps 的行标 `est=1`。
@@ -600,13 +626,39 @@ me 和 cap1 的规则：
 | 记录 | 含义 |
 |---|---|
 | `PL_SUM` | 剩下的一次性项目一行：cnt 为总数；by 为各类的个数，如 `lab:3,gts:1`；repeat_cnt 为可重复项目个数，它们不计入需求 |
-| `PL_FLOW` | 补给和情报各一行，有项目要用时才有，标 `est=1`：t 为 `Supplies` 或 `Intel`；n；need 为所有剩下的一次性项目合计要多少；have 为库存；monthly 为月收入 `RESOURCES.monthly_supplies`，只有补给行有；by 为各类的需求，如 `schematic:325` |
-| `PL_NEED` | 补给、情报以外，项目要用的每种材料一行，按"库存 − 需求"从小到大排，最缺的在前，标 `est=1`：t 为模板名；n 为显示名，取自 `PJ` 的 cost_n 等，导出里找不到时没有；need 为合计需求；have 为库存，没有时为 0；left 为 have − need，负数表示不够；by 同 `PL_FLOW`；price 为黑市收购单价，取 `BM_SELL`，界面不显示；rep 为也用这种材料的可重复项目 |
+| `PL_NEED` | 补给、情报以外，项目要用的每种材料一行（补给和情报在项目以外还有很多用处，补给每月还有收入，所以不汇总），按"库存 − 需求"从小到大排，最缺的在前，标 `est=1`：t 为模板名；n 为显示名，取自 `PJ` 的 cost_n 等，导出里找不到时没有；need 为合计需求；have 为库存，没有时为 0；left 为 have − need，负数表示不够；by 为各类的需求，如 `schematic:325`；price 为黑市收购单价，取 `BM_SELL`，界面不显示；rep 为也用这种材料的可重复项目 |
 | `PL_SELL` | 黑市能卖的东西，取自 `BM_SELL`，界面不显示。材料（资源、`INV` 里 cat=Resource 的、或某个一次性或可重复项目要花的）每种一行，只列扣掉需求还有剩的，标 `est=1`：t、n；sell 为扣掉需求后剩下的数量；`basis=已列项目` 说明 sell 只扣了这里列出的剩余一次性项目的需求，没算可重复项目、以后才出现的项目和其他用途；price 为单价；batch 大于 1 时才有；rep 同 `PL_NEED`；req_by 为要求持有它的剩余项目。之后 `kind=sum` 一行：val 为这些剩余全卖能得的补给，按 price × 数量 ÷ batch 向下取整再相加，也带 `basis=已列项目`，标 `est=1`。`kind=other` 一行：材料以外能卖的物品，items 写成 `名x数量(单价 补给)`，batch 大于 1 时为 `(单价 补给/batch)`，某个剩余项目要求持有的后接 `(要求)`。`kind=unpriced` 一行：黑市还没定价（`price_pending=1`）的物品，items 写成 `名x数量`。导出没有 `BM_SELL` 时只有一行 bm，为 `BLACK_MARKET` 的 state，没有黑市记录时为 `missing`。汇总（不传 kind）只给某个已列项目要花（need 大于 0）或要求持有（req_by）的东西单独成行或列进 items，其余的折叠起来，`kind=sell` 列出全部：有折叠的材料时 `kind=sum` 行另有 cnt，为 val 涵盖的材料种数，val 仍是全部剩余材料的合计；有折叠的其他物品时 `kind=other` 行为 cnt（全部其他物品的种数）和 val（它们全卖能得的补给，算法同上，标 `est=1`），items 只列要求持有的；有折叠时汇总开头多一行 `#` 提示用 `kind=sell` 查看 |
 | `PL_BLOCK` | 卡住的项目。按没满足的要求类别（`PJ.unmet`，界面不显示）各一行，顺序为 tech、item、equip、facility、upgrade、objective、science、engineering、rank、class、special：why 为类别；cnt 为卡在这一类的项目数；why=tech 时 next 为前置科研链最前端、现在就能开始的科研和它挡住的项目数，如 `解剖灰人:2`，wait 为最前端已在进行的科研和它挡住的项目数，分法同 `PL_PJ`，两项都按挡住的项目数从多到少排，标 `est=1`；其他类别的 req 为具体缺的东西和项目数，如 `反抗军议事厅:1`：item 为库存里没有或数量不够的物品，数量不够写成 `有/要 名`，任一即可的一组写成 `甲/乙`，游戏判定没满足但库存看起来够时（物品可能被占用）列出全部要求物品；equip 为要装备的物品；facility 为没建的设施；upgrade 为没装的设施升级；objective 为目标的标题（`PJ.req_obj`）；science、engineering 写成 `科研N`、`工程N`；rank 写成 `军衔<军衔名>`，如 `军衔少校`，表示至少要有一名士兵到这个军衔，军衔名取 `RULES.rank_names`，没有时写 `军衔N`；class 为兵种；special 是代码写的特殊要求，游戏不显示它的文字，req 为要求函数的名字（`PJ.special_fn`，界面不显示），projects 为卡在这一类的项目的显示名。最后 why=cost 一行：满足要求但库存不够付的项目，cnt 为个数，by 为每种材料不够的项目数，标 `est=1` |
 | `PL_PJ` | 指定 `kind` 时这一类每个项目一行，满足要求的在前：t、n 为 pj_t、pj；cost 为费用；short 为库存不够的差额；unmet 同 `PJ.unmet`，界面不显示；meets_req=0 只在游戏判定不满足、却没有 unmet 时出现；req 为具体缺的东西，写法同 `PL_BLOCK`；缺科研时 next 为前置链最前端、现在就能开始的科研，wait 为最前端已在进行的科研，steps 为最长前置链上还要完成几个科研（不含本项目，含进行中的）；facility 为升级所属的设施，facility_built=0 表示这个设施没建；`autopsy=1`、`inspired=1`；visible=0 表示现在不在游戏列表里，取 `PJ.visible`，界面不显示。`kind=gts` 时：t、n 为 unlock_t、unlock；cost；short；req 为 `GTS_UNLOCK` 的 req；c 为限定的兵种显示名 |
 | `PL_ALT` | 紧跟所属 `PL_PJ`，每个替代要求组（`PJ_ALT`）一行：t 为项目模板名；i 为第几组；tech 和 item 为这一组要求的科研和物品；meets 为这一组是否满足，界面不显示 |
 | `PL_REPEAT` | `kind=repeat` 时每个可重复项目一行：kind 为 `PJ_REPEAT` 的类别（pg、lab、shadow、item、facility、upgrade）；t、n 为 pj_t、pj；cost 为单价；short 为单价超出库存的部分；meets_req=0 表示不满足要求；visible=0 同 `PL_PJ` |
+
+#### 两份导出的变化
+
+`changes`（MCP 工具 `changes`）在出完任务或过了几天之后用，回答和之前相比变了什么。只列有变化的内容，只写事实，不推断原因。例如士兵不在名单里了，可能是阵亡也可能是被解雇；任务消失了，可能是打完也可能是过期。士兵的意志和击杀数变化不列。
+
+- 默认基准是最近一次进战术层之前的最后一份完整导出，和最新一份完整导出比较。连续几行 `PHASE`（同一次任务里读档重打）算一次。
+- `base`（命令行 `--base`）指定基准，写成 `seq@游戏日期`，例如 `415@2035-11-17T19:41`，两个值都在各报告工具的首行里。seq 在每次启动游戏后从 1 重新开始，所以只写 seq、或 seq 和日期对不上时直接报错。
+- 两份导出必须在同一个日志里，不能跨游戏重启比较。
+- 首行之后有一行 `# base: <seq@日期> screen=…; now: <seq@日期>`。任务刚结束时弹出的界面上导出的内容可能还没包含战利品，回到复仇者号主界面后再查。
+- 基准之后有 `rewind=1` 或 `campaign_changed=1` 的导出时不比较，输出 `CH_REFUSED`。
+- 基准之后读过档、但没有回退也没换战役时照常比较，最前面多一行 `# warning: 中间读过档,可能不是同一条分支`。基准之后的加载里有一次没留下导出、看不出种类时，也输出这一行。
+- 变化写成 `之前→现在`，数量另带差额，如 `308→559(+251)`。
+
+| 记录 | 含义 |
+|---|---|
+| `CH_REFUSED` | 没有比较：why 为原因，`没有可比的导出` 表示找不到默认基准；base_ok 为读档或换战役之后最早能用的基准，写成 `seq@日期`，最新一份就是读档后的第一份时没有。它不表示没有变化 |
+| `CH_NONE` | 比较过，下面各项都没有变化 |
+| `CH_RES` | 有变化的资源：supplies、intel、alloys、elerium、elerium_cores；team_ap 为共享技能点；scientists、engineers 为人数；monthly 为每月补给；contacts、power 写成 `已用/上限` |
+| `CH_DOOM` | 化身计划：doom 为总进度；rest 为总数变化里 `CH_DOOM_SRC` 各来源合计解释不了的部分，合得上时没有；lose_timer 为失败倒计时，写成 `出现 <剩余时间>` 或 `消失`。进度条还没出现（`meter_hidden=1`）时不输出 |
+| `CH_DOOM_SRC` | 进度有变化的每个来源（`DOOM_SOURCE`）一行：id 为任务 id；source_t；reg；doom；chg 为这个任务本身在地图上 `出现` 或 `消失` |
+| `CH_SOLDIER` | 有变化的士兵每人一行：id、n、c 为兵种；r 为军衔，升了写成 `旧→新`；chg 取 `新加入`、`不在名单里了`、`回到兵营`（之前被俘）；captor 表示新被俘，为抓走他的人，不知道时写 `未知`；status 和 hp 表示新受伤，养伤中再次受伤、剩余时间变长时也有；m 表示精神状态变差，为 `疲惫` 或 `动摇`；trait 为新增的负面特质。伤势或精神状态好转不列 |
+| `CH_BOND` | 新变成可以结成或升级羁绊的一对：ids 为两人；bond_to 为结成或升到的等级，如 `L2` |
+| `CH_MIS` | 地图上 `出现` 或 `消失`（chg）的任务：id；n；reg；source_t；出现的另有 rw 为奖励 |
+| `CH_DONE` | 完成的事项，按 kind 各一行，items 为名字：lab 为科研（`R_DONE` 新增或次数增加）；pg 为试验场的一次性项目，即离开队列、也不在剩余项目里的；facility 为建成的设施；covert 为结束的隐秘行动，不含结果。可重复的试验场项目离开队列时分不清做完还是取消，不列 |
+| `CH_DARK` | 黑暗事件：id；n；t；chg 写成 `准备中→进行中`、`准备中→无`、`无→准备中` 等，秘密事件被揭示写 `已揭示`。一次性事件生效后不留在列表里，所以生效和被挡下都是 `准备中→无` |
+| `CH_CHOSEN` | 天选者：id；n 为称号；`chg=首次遇到`；`defeated=1` 表示新被击败；know 为知识等级变化（`CHOSEN.kn_level`，界面不显示）；hunt 为追猎阶段变化 |
+| `CH_ITEM` | 物品数量变化，按 kind 各一行：weapon、armor、upg（武器配件）、pcs（战斗芯片）、item（其他）、corpse（尸体和残骸）。items 写成 `名 +N` 或 `名 -N`。数量为仓库加所有士兵身上的合计，配件含装在武器上的，所以换装备不算变化。数量无限的物品不比较；整类武器升级换代时，非无限的旧型号和新型号会分别列出；随主物品附带的部件（第三武器槽）不列 |
 
 ### 注册 MCP 服务器
 

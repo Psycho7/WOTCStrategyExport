@@ -71,7 +71,7 @@ def _removes(reward):
 
 class Covert(xr.Report):
     NAME = "covert"
-    VERSION = 1
+    VERSION = 2
 
     # --- facts shared by several lines ---------------------------------------------------------------
     def net(self, key):

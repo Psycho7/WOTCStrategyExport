@@ -150,6 +150,7 @@ DEFAULTS = {
         "can_deploy": 1, "mental": "准备", "mental_t": "eMentalState_Ready", "will": "45/45", "hp": "7/7",
         "aim": 75, "mob": 12, "def": 0, "dodge": 0, "hack": 10, "psi": 0, "armor": 0, "in_squad": 0,
         "util_slots": 2, "util_used": 1, "pcs_slots": 1, "comint": "标准", "comint_t": "eComInt_Standard", "ap": 6,
+        "kills": 0,
     },
     "S_BOND": {"level": 1},
     "S_BOND_AVAIL": {"next_level": 1},
@@ -730,7 +731,8 @@ class MockExport:
             count = e.pop("count", max(len(types) + unknown, 1) * 2)
             self.add("M_ENEMIES", m, status="ok", count=count, shadow_count=e.pop("shadow_count", count),
                      shadow_crew=e.pop("shadow_crew", crew), types=",".join(names),
-                     types_t=",".join(t[1] for t in types), unknown_types=unknown, **e)
+                     types_t=",".join(t[1] for t in types), unknown_types=unknown,
+                     crew_t=e.pop("crew_t", ",".join([t[1] for t in types] + ["Unknown"] * unknown)), **e)
         return m
 
     # --- helpers: covert actions -----------------------------------------------------------------
@@ -1734,7 +1736,7 @@ def covert_month():
     covert 工具：CV_WIN starts_left=1；补给突袭的 CV 行带 risk_ui=偏低；CV_POOL 的 ids 都是“名#id”；
     狩猎行动的 CV_BLOCK why=军衔:少校+（军衔名取 RULES.rank_names，没有时为 军衔:6+）。
     guerrilla 的 GU_CTX：疲惫的专家能出击，在 tired 里（tired=Tomas#1004(7d)），不在 out 里。
-    刺客上一个任务刚出场（AVATAR.chosen_missions_since=0）：timeline 的 TL_CHOSEN 刺客 appear=0(间隔0/3)。
+    刺客上一个任务刚出场（AVATAR.chosen_missions_since=0）：timeline 的 TL_CHOSEN 刺客 appear=0(距上次天选者出场0个任务，满3个后才可能出场)。
     """
     log = MockLog()
     log.export(_covert_world())

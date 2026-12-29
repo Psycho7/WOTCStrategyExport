@@ -2,6 +2,7 @@
 //  XSE_UIScreenListener
 //  Triggers an export when the player is on the Avenger, the geoscape, a mission screen
 //  or squad select. The strategy decision screens trigger an export too.
+//  Leaving an armory screen triggers an export wherever the player lands.
 //  Writes one PHASE line when a tactical map starts.
 //  No class overrides; listens only.
 //  Never keeps a reference to a screen, HQPRES or any other actor.
@@ -10,8 +11,9 @@
 class XSE_UIScreenListener extends UIScreenListener;
 
 var string PendingTrigger;      // trigger of the event that last scheduled the timer
-var string PendingHow;          // "open" or "focus"
+var string PendingHow;          // "open", "focus" or "leave"
 var bool bLastFireOffScreen;    // the last timer fire ended in SKIP reason=not_on_trigger_screen
+var bool bWaitingForLanding;    // SKIP reason=in_flight was written and the timer polls for the landing
 
 event OnInit(UIScreen Screen)
 {
@@ -27,6 +29,31 @@ event OnInit(UIScreen Screen)
 event OnReceiveFocus(UIScreen Screen)
 {
 	Consider(Screen, "focus");
+}
+
+// Perks bought in a promotion screen and gear changed in the armory are committed while
+// the player is on a screen that does not trigger exports. Closing the armory screen can
+// land on another such screen, for example the armory main menu or a facility.
+// So removing these screens triggers an export that skips the top-screen check.
+// The removed screen is only passed to GetLeaveScreenName. No function on it is called.
+event OnRemoved(UIScreen Screen)
+{
+	local string Where;
+	local Actor TimerHost;
+
+	Where = GetLeaveScreenName(Screen);
+	if (Where == "")
+		return;
+
+	// The removed screen cannot host the timer. Without HQPRES the game is not in strategy.
+	TimerHost = `HQPRES;
+	if (TimerHost == none)
+		return;
+
+	PendingTrigger = Where $ "_leave";
+	PendingHow = "leave";
+	TimerHost.ClearTimer('DelayedExport', self);
+	TimerHost.SetTimer(0.75, false, 'DelayedExport', self);
 }
 
 function Consider(UIScreen Screen, string How)
@@ -107,6 +134,27 @@ static function string GetTriggerScreenName(UIScreen Screen)
 	return "";
 }
 
+// Returns the short name used in trigger=<name>_leave, or "" when removing the screen
+// does not trigger an export. Subclasses are tested before their parents.
+static function string GetLeaveScreenName(UIScreen Screen)
+{
+	if (UIArmory_PromotionHero(Screen) != none)
+		return "promotion_hero";
+	if (UIArmory_PromotionPsiOp(Screen) != none)
+		return "promotion_psi";
+	if (UIArmory_Promotion(Screen) != none)
+		return "promotion";
+	if (UIArmory_Loadout(Screen) != none)
+		return "loadout";
+	if (UIArmory_WeaponUpgrade(Screen) != none)
+		return "weapon_upgrade";
+	if (UIArmory_Implants(Screen) != none)
+		return "implants";
+	if (UIArmory_MainMenu(Screen) != none)
+		return "armory";
+	return "";
+}
+
 // Returns true for the four original screens, which trigger on focus too.
 // The decision screens trigger only on open.
 static function bool IsFocusTriggerScreen(string Where)
@@ -117,6 +165,7 @@ static function bool IsFocusTriggerScreen(string Where)
 function DelayedExport()
 {
 	local UIScreen Top;
+	local Actor TimerHost;
 	local string Trigger, Line;
 	local int HistoryIndex;
 
@@ -125,25 +174,53 @@ function DelayedExport()
 	// Outside strategy the exporter writes SKIP reason=not_in_strategy.
 	if (`HQPRES == none)
 	{
+		// The flight ended in a mission. A line here would follow PHASE and hide it.
+		if (bWaitingForLanding)
+		{
+			bWaitingForLanding = false;
+			return;
+		}
 		class'XSE_Exporter'.static.Run(PendingTrigger);
 		return;
 	}
 
-	// Name the screen on top now, not the one that raised the event. Closing a chain of
-	// screens refocuses the Avenger or the geoscape on the way. Examples of such a chain are
-	// ClearUIToHUD and the end-of-month report. But the screen left on top is another one or a popup.
-	// The screen is only held in a local. No function on it is called.
-	Top = `HQPRES.ScreenStack.GetCurrentScreen();
-	Trigger = GetTriggerScreenName(Top);
-	if (Trigger == "")
+	// Remaining times are wrong during a flight. Landing need not refocus the geoscape,
+	// so poll until then. The exporter writes SKIP reason=in_flight, once per flight.
+	if (class'XSE_Exporter'.static.IsPausedForFlight())
 	{
-		bLastFireOffScreen = true;
-		Line = "XSE|SKIP|trigger=" $ PendingTrigger $ "|reason=not_on_trigger_screen|screen="
-			$ class'XSE_Exporter'.static.ScreenClassName(Top);
-		`log(Line,, 'XSE');
+		if (!bWaitingForLanding)
+			class'XSE_Exporter'.static.Run(PendingTrigger);
+		bWaitingForLanding = true;
+		TimerHost = `HQPRES;
+		TimerHost.ClearTimer('DelayedExport', self);
+		TimerHost.SetTimer(0.5, false, 'DelayedExport', self);
 		return;
 	}
-	Trigger $= "_" $ PendingHow;
+	bWaitingForLanding = false;
+
+	// A leave trigger exports whatever screen is on top. Dedup still applies.
+	if (PendingHow == "leave")
+	{
+		Trigger = PendingTrigger;
+	}
+	else
+	{
+		// Name the screen on top now, not the one that raised the event. Closing a chain of
+		// screens refocuses the Avenger or the geoscape on the way. Examples of such a chain are
+		// ClearUIToHUD and the end-of-month report. But the screen left on top is another one or a popup.
+		// The screen is only held in a local. No function on it is called.
+		Top = `HQPRES.ScreenStack.GetCurrentScreen();
+		Trigger = GetTriggerScreenName(Top);
+		if (Trigger == "")
+		{
+			bLastFireOffScreen = true;
+			Line = "XSE|SKIP|trigger=" $ PendingTrigger $ "|reason=not_on_trigger_screen|screen="
+				$ class'XSE_Exporter'.static.ScreenClassName(Top);
+			`log(Line,, 'XSE');
+			return;
+		}
+		Trigger $= "_" $ PendingHow;
+	}
 
 	// Skip if neither the load nor the game state changed since the last automatic export.
 	HistoryIndex = `XCOMHISTORY.GetCurrentHistoryIndex();
@@ -155,7 +232,7 @@ function DelayedExport()
 		return;
 	}
 
-	// Only a written block counts: SKIP reason=not_in_strategy leaves the dedup state alone.
+	// Only a written block counts: a SKIP leaves the dedup state alone.
 	if (class'XSE_Exporter'.static.Run(Trigger))
 		class'X2DownloadableContentInfo_WOTCStrategyExport'.static.RecordAutoExport(HistoryIndex);
 }

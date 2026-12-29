@@ -146,9 +146,9 @@ class PlanningTest(unittest.TestCase):
     def test_need_against_stock(self):
         text = xp.planning_text(log_path=self.log(*export()))
         self.assertIn("PL_SUM|cnt=10|by=lab:6,schematic:1,facility:1,upgrade:1,gts:1|repeat_cnt=2", text)
-        # Supplies: need only, no diff; GTS counts as a one-time project.
-        self.assertIn("PL_FLOW|t=Supplies|n=补给|need=575|have=32|monthly=258"
-                      "|by=schematic:175,facility:225,upgrade:100,gts:75|est=1", text)
+        # Supplies and intel are never summed into the need (they are spent on much more than projects).
+        self.assertNotIn("PL_FLOW", text)
+        self.assertNotIn("t=Supplies", text)
         need = find(text, "PL_NEED|")
         # Sorted by left (have - need), short first; repeatables are listed by name and never summed.
         self.assertEqual(need, [
@@ -213,7 +213,7 @@ class PlanningTest(unittest.TestCase):
             "PL_PJ|t=AutopsyHunter|n=解剖猎人|unmet=item|req=猎人尸体|visible=0",
             "PL_ALT|t=AutopsyHunter|i=1|tech=高斯武器|meets=0",
         ])
-        self.assertIn("PJ.visible", text.splitlines()[-1])   # uiHidden fields are named in the footer
+        self.assertNotIn("# not shown in the game UI", text)   # reports name no uiHidden fields
 
     def test_kind_upgrade_repeat_gts(self):
         path = self.log(*export())
@@ -226,7 +226,11 @@ class PlanningTest(unittest.TestCase):
             "|short=1 超铀核心,8 补给|meets_req=0|visible=0|est=1"])
         self.assertEqual(records(xp.planning_text(log_path=path, kind="gts")), [
             "PL_PJ|t=InfiltrationUnlock|n=死神：入侵|cost=75 补给|short=43 补给|c=死神|est=1"])
-        self.assertEqual(records(xp.planning_text(log_path=path, kind="pg")), ["PL_PJ|kind=pg|cnt=0"])
+        pg = xp.planning_text(log_path=path, kind="pg")
+        self.assertEqual(records(pg), ["PL_PJ|kind=pg|cnt=0"])
+        # The repeatable Proving Ground project is named, pointing to kind=repeat.
+        self.assertIn("# repeatable projects of this kind are listed by planning kind=repeat (1): 幽灵护甲", pg)
+        self.assertNotIn("kind=repeat", xp.planning_text(log_path=path, kind="lab"))
 
     def test_item_quantity_blocker(self):
         """A held-quantity requirement not met is written as have/need with the item name, like a cost."""

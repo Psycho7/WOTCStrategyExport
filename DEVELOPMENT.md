@@ -264,7 +264,7 @@ War of the Chosen SDK 装好后，还不能直接用命令行编译。先备份�
     - `projects`：`visible=1` 的条目和 `R_AVAIL`、`PG_AVAIL`、`BUILD`、`FAC_BUILD` 一一对应（研究 4、暗影舱 1、试验场 11、制造 25、设施 4）。`special_fn` 输出为函数名，如 `IsMechanizedWarfareAvailable`。
     - `RULES`：各项和本机配置一致，`rank_names` 为国服军衔名。
     - `CA_STAFF` 的 `candidates`：少校+ 槽正好是 11 名军衔 ≥6、不在隐秘行动中的人，不含 SPARK；散兵槽因唯一的散兵在隐秘行动中而为空；科学家槽是全部 8 名科学家。
-    - `appear_pct`：这个存档里术士 missions_since=7 但 appear_pct=0。按源码是全 XCOM 共用的"距上次天选者出场"计数小于 `RULES.chosen_gap`，因此补了 `AVATAR.chosen_missions_since`。重新导出后它等于 1，小于 3，报告里显示为 `appear=0(间隔1/3)`。
+    - `appear_pct`：这个存档里术士 missions_since=7 但 appear_pct=0。按源码是全 XCOM 共用的"距上次天选者出场"计数小于 `RULES.chosen_gap`，因此补了 `AVATAR.chosen_missions_since`。重新导出后它等于 1，小于 3，报告里 `appear` 为 0，括号里说明原因。
   - 还没对照：
   - `projects`：`unmet` 是否对；解剖项目没有尸体时应为 `visible=0`、`unmet=item`。
   - `RULES`：`fac_build_d` 的月份取法；`kn_scalar` 的小数写法要启用"诱饵与欺诈"后看。
@@ -278,5 +278,26 @@ War of the Chosen SDK 装好后，还不能直接用命令行编译。先备份�
   - `INV` 的 `classes`：和装备界面里某兵种能不能选这把武器对照。
   - `SOLDIER` 的 `will_rec_h`：和兵营里疲惫、动摇士兵的恢复天数对照（没受伤的）。
   - `FACTION` 的 `hero_class`、`M_DARKEVENT` 的 `de_id`、`S_PERK` 的 `NOT_` 前置（只有 mod 技能会用到）。
+- **v14**：
+  - 已对照：
+    - `kills`：出击前一名士兵的面板，以及战后结算界面的 6 人。
+    - `loadout_leave`、`armory_leave`：在军械库换武器后关掉界面各导出一次，`screen` 为停在的界面。从编队界面进军械库再返回，记为 `squad_select_focus`。
+  - 飞行途中不导出（`SKIP reason=in_flight`）还没进游戏验证：
+    - 复仇者号或运输机飞行时应只写一行 `SKIP`，落地后自动补一次导出，剩余时间正常。
+    - 出击时 `PHASE` 后面不应再多一行 `SKIP`。源码里看不出进战术层后旧计时器还会不会触发，触发了也不写日志。
+    - 化身进度动画、派系揭示等镜头移动也用地图的飞行模式，但不暂停项目，应照常导出。
+    - 任务取消、运输机返航时也应跳过，直到降落。
+  - `_leave` 触发：
+    - 在晋升界面买技能、改武器配件或战斗芯片后关掉界面，应导出一次。
+    - 什么都没改就关掉，history 没变时应为 `SKIP reason=unchanged`。
+    - 在军械库里读档或回主菜单，不应报错。
+  - `rank_kills`、`rank_kills_next`：士兵快晋升时看 `rank_kills` 达到 `rank_kills_next` 后是否出现 `can_rank_up`。
+  - `crew_t`：和影子室面板的敌人列表逐项对照，面板显示"未知敌人"的应为 `Unknown`。
+  - `DARK_EVENT` 的 `dur_d`、`until_supply_drop`、`infinite`：和模板配置对照。`end_h` 要和黑暗事件实际生效、结束的时刻对照。"冷酷地平线"没启用过。
+- **`changes` 工具**：
+  - 已对照：默认基准；一次任务后疲惫的士兵和结算界面一致；资源、物品和化身进度与日志里的原始记录一致。
+  - 受伤、晋升、新羁绊、研究完成、`rewind` 后拒绝比较：只用旧日志离线核对过，没在游戏里和界面对照。
+  - 没有真实例子的：士兵被俘或离队、新的负面特质、天选者被击败或追猎推进、试验场项目和设施完工、`lose_timer`、换战役后的拒绝比较。只有模拟日志的测试。
+  - 任务刚结束时的导出可能早于战利品界面，回到复仇者号主界面后的导出才确定包含战利品，还没专门对照过。
 - **其他**：
   - 不在编队里的士兵，包括疲惫、隐秘行动、羁绊和技能。

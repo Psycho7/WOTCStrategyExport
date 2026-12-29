@@ -12,6 +12,8 @@ Soldiers in lists are first-name#id (xse_report.ref); the full name is only on t
 - SF / SF_GEAR: full tier, two lines per soldier: soldiers in the squad (SOLDIER.in_squad=1),
   or the soldiers named in `who`.
 - SF_SUM: summary tier, one line for every other soldier who can deploy (SOLDIER.can_deploy=1).
+- SF_HOLD: Chosen weapons and weapons with upgrades that soldiers outside the full tier hold, deployable
+  or not (captured soldiers left out), one line per kind; kinds with nothing are left out.
 - SF_INV: what the storage holds for a loadout, one line per kind; kinds with nothing are left out.
   Infinite items are not listed, except weapons better than one in use (no count then); Tactical
   Legacy items that cannot be equipped (INV.tle_lock) are not listed.
@@ -21,6 +23,8 @@ import xse_report as xr
 SQUAD_SCREEN = "UISquadSelect"
 UNIT = {"天": "d", "小时": "h"}
 NO_UTIL = {"XPad"}   # Hacking pad: every soldier carries it and it takes no utility slot (FORMAT.md S_ITEM).
+WEAPON_SLOTS = ("eInvSlot_PrimaryWeapon", "eInvSlot_SecondaryWeapon")
+CHOSEN_WEAPON = "Chosen"   # Chosen weapon templates: ChosenRifle_XCOM, ChosenShotgun_XCOM, ChosenSword_XCOM …
 GEAR_SLOTS = (("pri", "eInvSlot_PrimaryWeapon"), ("sec", "eInvSlot_SecondaryWeapon"), ("armor", "eInvSlot_Armor"),
               ("heavy", "eInvSlot_HeavyWeapon"), ("gren", "eInvSlot_GrenadePocket"), ("ammo", "eInvSlot_AmmoPocket"))
 # Storage kinds in output order. ItemCat values come from the item templates (X2*Template.ItemCat);
@@ -60,6 +64,24 @@ def _inner(parts):
     return "、".join(_nm(p).strip() for p in parts if p and p.strip())
 
 
+def _types(names, templates):
+    """Return enemy types as 'display/template', pairing the two lists by position.
+
+    Without a template for an entry (no crew_t, lists of different length, or Unknown) the name stays alone.
+    """
+    names = [n.strip() for n in names if n.strip()]
+    templates = [t.strip() for t in templates] if len(templates) == len(names) else [""] * len(names)
+    return [f"{_nm(n)}/{t}" if t and t != "Unknown" else _nm(n) for n, t in zip(names, templates)]
+
+
+def _kills(s):
+    """Return kills as the panel shows them, with (晋升a/b) promotion progress when the export has it."""
+    k = s.use("kills", None)
+    if k is None or s.get("rank_kills") is None or s.get("rank_kills_next") is None:
+        return k
+    return f"{k}(晋升{s.use('rank_kills')}/{s.use('rank_kills_next')})"
+
+
 def _weapon(it):
     """Return 'name[upgrade、… used/slots]', 'name[used/slots]', or the bare name."""
     name = _nm(it.use("item"))
@@ -71,7 +93,7 @@ def _weapon(it):
 
 class Sortie(xr.Report):
     NAME = "sortie"
-    VERSION = 1
+    VERSION = 3
 
     def __init__(self, log, ex, visibility="player", mission=None, who=None):
         super().__init__(log, ex, visibility)
@@ -104,6 +126,7 @@ class Sortie(xr.Report):
 
     def mission_line(self, m, sub):
         b = self.line("SF_MIS").add("id", m.use("id")).add("n", m.use("mission")).add("t", m.use("mission_t"))
+        b.add("source_t", m.use("source_t", None))
         b.add("reg", m.use("region", None)).add("diff", m.use("difficulty", None)).add("max", m.use("squad_max", None))
         b.add("rank_limit", m.use("rank_limit", None))
         if m.get("expiring") == "1":
@@ -113,14 +136,7 @@ class Sortie(xr.Report):
         # A unit reward's text already names its rank and class (GetPersonnelRewardString).
         rewards = [_nm(r.use("reward")) for r in sub.get("M_REWARD", []) if r.get("reward")]
         b.add("rw", rewards or m.use("reward", None))
-        sitreps = []
-        for s in sub.get("M_SITREP", []):
-            if s.get("hidden") == "1":
-                s.use("hidden")
-                sitreps.append("隐藏")
-            elif s.get("negative") == "1":
-                sitreps.append(_nm(s.use("sitrep")))
-        b.add("sitrep", sitreps)
+        b.add("sitrep", xr.sitreps(sub))
         if m.get("can_launch") == "0":
             b.add("can_launch", m.use("can_launch")).add("launch_block", m.use("launch_block", None))
         return b.text()
@@ -133,12 +149,14 @@ class Sortie(xr.Report):
                 out.append(b.add("cache", e.use("status")).text())   # status= is the soldier status key
                 continue
             if self.all and e.get("count") is not None:
-                b.add("cnt", e.use("count")).add("types", e.use("types", None))
+                b.add("cnt", e.use("count"))
+                b.add("types", _types(e.use("types", "").split(","), e.use("types_t", "").split(",")))
                 if xr.ints(e.get("unknown_types")):
                     b.add("unknown", e.use("unknown_types"))
             else:
                 b.add("cnt", e.use("shadow_count", None))
-                b.add("types", [t.strip() for t in e.use("shadow_crew", "").split(",") if t.strip()])
+                crew_t = e.use("crew_t").split(",") if e.get("crew_t") else []
+                b.add("types", _types(e.use("shadow_crew", "").split(","), crew_t))
             out.append(b.text())
         return out
 
@@ -155,12 +173,20 @@ class Sortie(xr.Report):
                 lv = xr.ints(c.use("kn_level"), None) if c.get("kn_level") else None
                 names = [name for _, name in xr.xq.CHOSEN_LEVELS]
                 b.add("know", f"{k}({names[lv]})" if lv is not None and 0 <= lv < len(names) else k)
+                # What each trait does matters only when the Chosen may appear (appear_pct missing = may appear).
+                effects = mc.get("appear_pct") != "0"
                 traits = {"strength": [], "weakness": []}
                 for t in self.recs("CHOSEN_TRAIT"):
                     if t.get("chosen_id") != c.get("chosen_id") or t.get("kind") not in traits:
                         continue
-                    traits[t.get("kind")].append("未揭示" if t.get("hidden") == "1" else _nm(t.use("trait")))
-                b.add("str", traits["strength"]).add("weak", traits["weakness"])
+                    if t.get("hidden") == "1":
+                        traits[t.get("kind")].append("未揭示")
+                        continue
+                    name = _nm(t.use("trait"))
+                    desc = (t.use("desc", None) or "").rstrip("。").strip().replace(";", "；") if effects else ""
+                    traits[t.get("kind")].append(f"{name}:{desc}" if desc else name)
+                sep = ";" if effects else ","
+                b.add("str", sep.join(traits["strength"])).add("weak", sep.join(traits["weakness"]))
             b.add("appear", xr.appear(self, mc.use("appear_pct", None)))
             if self.all:
                 b.add("spawns", mc.use("spawns", None))
@@ -223,12 +249,12 @@ class Sortie(xr.Report):
         if s.get("can_deploy") != "1":
             b.add("can_deploy", s.use("can_deploy", "0"))
         b.add("status", _status(s))
-        b.add("hp", xr.not_full(s.use("hp", None))).add("will", xr.not_full(s.use("will", None)))
+        b.add("hp", xr.not_full(s.use("hp", None))).add("will", s.use("will", None))
         m = xr.mental(s)
         if m:
             s.use("mental_t")
         b.add("m", m)
-        b.add("aim", _stat(s, "aim"))
+        b.add("aim", _stat(s, "aim")).add("kills", _kills(s))
         if s.get("class_t") == "PsiOperative":
             b.add("psi", _stat(s, "psi"))
         ap = xr.ints(s.use("ap", "0")) if s.get("ap") else 0
@@ -271,17 +297,44 @@ class Sortie(xr.Report):
             b.add("pcs", " ".join(p for p in (",".join(pcs), f"{len(pcs)}/{slots}") if p))
         return b.text()
 
-    def summary_line(self, s, full_ids, pairs, here):
+    def summary_line(self, s, sub, full_ids, pairs, here):
         sid = s.use("id")
         s.use("can_deploy")
         b = self.line("SF_SUM").add("id", sid).add("n", _nm(s.use("name"))).add("r", s.use("rank"))
         b.add("c", s.use("class")).add("ci", s.use("comint", None)).add("status", _status(s))
+        b.add("will", s.use("will", None))
         m = xr.mental(s)
         if m:
             s.use("mental_t")
-        b.add("m", m)
+        b.add("m", m).add("kills", _kills(s))
+        bond = (sub.get("S_BOND") or [None])[0]
+        if bond:
+            b.add("bond", f"{xr.ref(bond.use('mate'), bond.use('mate_id'))} L{xr.ints(bond.use('level'))}")
         b.add("bond_ready", [xr.ref(here[i].get("name"), i) for i in pairs.get(sid, []) if i in full_ids])
         return b.text()
+
+    def hold_lines(self, full_ids):
+        """Return SF_HOLD lines: who outside the full tier holds a Chosen weapon or a weapon with upgrades."""
+        kinds = {"chosen": [], "upg": []}
+        for s, sub in self.soldiers():
+            if s.get("id") in full_ids or s.get("captured") == "1":
+                continue
+            who = None
+            for it in sub.get("S_ITEM", []):
+                if it.get("slot") not in WEAPON_SLOTS or not it.get("item"):
+                    continue
+                if (it.get("item_t") or "").startswith(CHOSEN_WEAPON):
+                    kind = "chosen"
+                elif it.get("upgrades"):
+                    kind = "upg"
+                else:
+                    continue
+                n = len(it.use("upgrades").split(",")) if it.get("upgrades") else 0
+                text = _nm(it.use("item")) + (f"({n}配件)" if n else "")
+                it.use("item_t")
+                who = who or xr.ref(s.use("name"), s.use("id"))
+                kinds[kind].append(f"{text}:{who}")
+        return [self.line("SF_HOLD").add("kind", k).add("items", v).text() for k, v in kinds.items() if v]
 
     # --- storage ---------------------------------------------------------------------------------
     def inv_kind(self, i):
@@ -372,10 +425,10 @@ class Sortie(xr.Report):
         rows = []
         for s, sub_s in full:
             rows += self.full_lines(s, sub_s, pairs, here)
-        for s, _ in self.soldiers():
+        for s, sub_s in self.soldiers():
             if s.get("id") not in full_ids and s.get("can_deploy") == "1":
-                rows.append(self.summary_line(s, full_ids, pairs, here))
-        return self.notes + out + rows + self.inv_lines()
+                rows.append(self.summary_line(s, sub_s, full_ids, pairs, here))
+        return self.notes + out + rows + self.hold_lines(full_ids) + self.inv_lines()
 
 
 def sortie_text(log_path=None, visibility="player", mission=None, who=None) -> str:

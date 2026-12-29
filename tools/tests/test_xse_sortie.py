@@ -30,12 +30,12 @@ def u(s):
 
 
 def soldier(sid, name, rank_n, cls, cls_t, in_squad=0, can_deploy="1", mental="准备", mental_t="eMentalState_Ready",
-            hq="eStatus_Active", status="可供使用", n="", unit="", will="40/40", hp="5/5", aim=70, extra=""):
+            hq="eStatus_Active", status="可供使用", n="", unit="", will="40/40", hp="5/5", aim=70, kills=0, extra=""):
     return u(f"SOLDIER|id={sid}|name={name}|nick='n{sid}'|rank=军衔{rank_n}|rank_n={rank_n}|class={cls}|class_t={cls_t}"
              f"|char_t=Soldier|status={status}|status_n={n}|status_unit={unit}|hq_status={hq}"
              f"|can_deploy={can_deploy}|mental={mental}|mental_t={mental_t}|will={will}|hp={hp}|aim={aim}|mob=12"
              f"|def=0|dodge=0|hack=0|psi=0|armor=0|in_squad={in_squad}|util_slots=2|util_used=1|pcs_slots=1"
-             f"|comint=天才|comint_t=eComInt_Genius{extra}")
+             f"|comint=天才|comint_t=eComInt_Genius|kills={kills}{extra}")
 
 
 def item(sid, slot, name, t, extra=""):
@@ -47,7 +47,7 @@ def inv(name, t, qty, cat, tier, extra=""):
 
 
 SOLDIERS = [
-    soldier(457, "Harald Larsen", 7, "游侠", "Ranger", in_squad=1, will="38/41", extra="|ap=17"),
+    soldier(457, "Harald Larsen", 7, "游侠", "Ranger", in_squad=1, will="38/41", kills=30, extra="|ap=17|rank_kills=33"),
     u("S_ABIL|id=457|abil=斩杀|abil_t=SwordSlice"),
     u("S_ABIL|id=457|abil=Foo, Bar|abil_t=FooBar"),
     u("S_BOND|id=457|mate_id=475|mate=Xenia Gonzalez|level=2"),
@@ -71,14 +71,19 @@ SOLDIERS = [
     u("S_BOND|id=475|mate_id=457|mate=Harald Larsen|level=2"),
     soldier(525, "Kenji Ogawa", 7, "灵能士兵", "PsiOperative", in_squad=1, will="56/67",
             extra="|psi=100|psi_gear=20|ap=0"),
-    soldier(883, "Rosa Martinez", 4, "游侠", "Ranger"),
+    soldier(883, "Rosa Martinez", 4, "游侠", "Ranger", kills=5, extra="|rank_kills=7|rank_kills_next=10"),
+    item(883, "PrimaryWeapon", "风暴枪", "Shotgun_BM", "|upg_slots=2|upg_used=1|upgrades=高级瞄准镜|upgrades_t=AimUpgrade_Adv"),
     u("S_COHESION|id=525|mate_id=883|mate=Rosa Martinez|level=0|cohesion=30|threshold=30|compat=1.5|compat_label=高|ready=1"),
     soldier(30912, "Fei Yuan", 3, "专家", "Specialist", mental="疲惫", mental_t="eMentalState_Tired"),
     item(30912, "PrimaryWeapon", "突击步枪", "AssaultRifle_CV", "|upg_slots=1|upg_used=0"),
+    u("S_BOND|id=30912|mate_id=451|mate=Karin Karlsen|level=1"),
     soldier(451, "Karin Karlsen", 2, "灵能士兵", "PsiOperative", hq="eStatus_PsiTraining", status="错乱训练中",
             n="5", unit="天"),
     soldier(428, "Tracy Weaver", 6, "死神", "Reaper", can_deploy="0", mental="动摇", mental_t="eMentalState_Shaken"),
+    item(428, "PrimaryWeapon", "岚", "ChosenShotgun_XCOM", "|upg_slots=4|upg_used=2|upgrades=终极枪托,终极扩展弹匣|upgrades_t=A,B"),
+    item(428, "SecondaryWeapon", "太刀", "ChosenSword_XCOM"),
     soldier(53689, "Boris Gone", 5, "游侠", "Ranger", extra="|captured=1|captor=c|captor_t=Chosen_Warlock"),
+    item(53689, "PrimaryWeapon", "黑矛", "ChosenSniperRifle_XCOM"),
 ]
 
 # Primary and secondary weapons always carry classes / classes_t (FORMAT.md INV).
@@ -125,7 +130,7 @@ MISSIONS = [
     u("M_SITREP|id=86452|sitrep=好情境|sitrep_t=Good|negative=0|desc=d"),
     u("M_CHOSEN|id=86452|chosen=Kon-Rai|class=刺客|chosen_t=Chosen_Assassin"),
     u("M_ENEMIES|id=86452|status=ok|count=9|shadow_count=9|shadow_crew=原典, 未知|types=原典,重型MEC"
-      "|types_t=Cyberus,AdvMEC_M2|unknown_types=0|cached_fl=12|cached_al=4"),
+      "|types_t=Cyberus,AdvMEC_M2|unknown_types=0|cached_fl=12|cached_al=4|crew_t=Cyberus,Unknown"),
     u("MISSION|id=85564|source=s|source_t=MissionSource_AlienNetwork|mission=破坏外星人设施"
       "|mission_t=SabotageAlienFacility|op=op|region=东欧|region_t=R|difficulty=困难|reward=|can_launch=1|squad_max=6"),
     u("M_ENEMIES|id=85564|status=not_cached"),
@@ -192,14 +197,14 @@ class SortieTest(unittest.TestCase):
     # --- mission --------------------------------------------------------------------------------
     def test_mission_line(self):
         t = self.run_tool(export())
-        self.assertIn("# sortie v=1 | export seq=1", t.splitlines()[0])
+        self.assertIn("# sortie v=3 | export seq=1", t.splitlines()[0])
         m = rec(t, "SF_MIS")[0]
         self.assertEqual(m["id"], "86452")
         self.assertEqual(m["n"], "消灭变种人载具中的目标")
         self.assertEqual(m["t"], "NeutralizeTargetVehicle")
         self.assertEqual((m["reg"], m["diff"], m["max"], m["exp"]), ("西亚", "困难", "6", "1"))
         self.assertEqual(m["rw"], "230 补给,79 情报")
-        self.assertEqual(m["sitrep"], "自动防御设备")   # negative sitreps only
+        self.assertEqual(m["sitrep"], "自动防御设备:d")   # negative sitreps only, name:effect
         self.assertNotIn("exp_h", m)
         self.assertNotIn("spoiler", m)
 
@@ -212,13 +217,18 @@ class SortieTest(unittest.TestCase):
 
     def test_enemy_player_uses_panel_text(self):
         e = rec(self.run_tool(export()), "SF_ENEMY")[0]
-        self.assertEqual((e["cnt"], e["types"]), ("9", "原典,未知"))
+        self.assertEqual((e["cnt"], e["types"]), ("9", "原典/Cyberus,未知"))   # template from crew_t; Unknown dropped
         self.assertNotIn("spoiler", e)
+        # Without crew_t (or with a list of another length) the panel names stay alone.
+        missions = [m.replace("|crew_t=Cyberus,Unknown", "") for m in MISSIONS]
+        self.assertEqual(rec(self.run_tool(export(missions=missions)), "SF_ENEMY")[0]["types"], "原典,未知")
+        missions = [m.replace("|crew_t=Cyberus,Unknown", "|crew_t=Cyberus") for m in MISSIONS]
+        self.assertEqual(rec(self.run_tool(export(missions=missions)), "SF_ENEMY")[0]["types"], "原典,未知")
 
     def test_enemy_and_expiry_spoilers_with_all(self):
         t = self.run_tool(export(), visibility="all")
         e = rec(t, "SF_ENEMY")[0]
-        self.assertEqual((e["types"], e["spoiler"]), ("原典,重型MEC", "1"))
+        self.assertEqual((e["types"], e["spoiler"]), ("原典/Cyberus,重型MEC/AdvMEC_M2", "1"))
         m = rec(t, "SF_MIS")[0]
         self.assertEqual((m["exp_h"], m["spoiler"]), ("23", "1"))
         self.assertIn("# spoilers", t)
@@ -249,7 +259,20 @@ class SortieTest(unittest.TestCase):
         # The level is the game's kn_level (set at month end), not the range knowledge_pct falls in.
         self.assertEqual(c["know"], "81(哨兵)")
         self.assertNotIn("lvl", c)
-        self.assertEqual((c["str"], c["weak"]), ("暗影步,未揭示", "天敌：死神"))
+        # appear_pct missing = the Chosen may appear, so each trait comes with its effect.
+        self.assertEqual((c["str"], c["weak"]), ("暗影步:d;未揭示", "天敌：死神:d"))
+
+    def test_chosen_trait_effects_only_when_it_may_appear(self):
+        def traits(pct):
+            missions = [m + f"|appear_pct={pct}" if m.startswith("M_CHOSEN|") else m for m in MISSIONS]
+            threats = [t.replace("trait_t=A|desc=d", "trait_t=A|" + u("desc=不会触发监视, 或反应射击。")) for t in THREATS]
+            c = rec(self.run_tool(export(missions=missions, threats=threats)), "SF_CHOSEN")[0]
+            return c["str"], c["weak"]
+        self.assertEqual(traits(0), ("暗影步,未揭示", "天敌：死神"))
+        self.assertEqual(traits(50), ("暗影步:不会触发监视, 或反应射击;未揭示", "天敌：死神:d"))
+
+    def test_mission_source(self):
+        self.assertEqual(rec(self.run_tool(export()), "SF_MIS")[0]["source_t"], "MissionSource_GuerillaOp")
 
     def test_chosen_without_kn_level(self):
         threats = [x.replace("|kn_level=2", "") for x in THREATS]
@@ -271,8 +294,7 @@ class SortieTest(unittest.TestCase):
                     for m in MISSIONS]
         threats = THREATS + ["AVATAR|doom=5/12|chosen_missions_since=1", "RULES|chosen_gap=3"]
         t = self.run_tool(export(missions=missions, threats=threats))
-        self.assertEqual(rec(t, "SF_CHOSEN")[0]["appear"], "0(间隔1/3)")
-        self.assertIn("AVATAR.chosen_missions_since", t)
+        self.assertEqual(rec(t, "SF_CHOSEN")[0]["appear"], "0(距上次天选者出场1个任务，满3个后才可能出场)")
         threats = THREATS + ["AVATAR|doom=5/12|chosen_missions_since=3", "RULES|chosen_gap=3"]
         self.assertEqual(rec(self.run_tool(export(missions=missions, threats=threats)), "SF_CHOSEN")[0]["appear"], "0")
 
@@ -299,7 +321,8 @@ class SortieTest(unittest.TestCase):
         x = rec(t, "SF", id="475")[0]
         self.assertEqual((x["hp"], x["aim"], x["ap"]), ("6/10", "85+15", "5"))
         self.assertNotIn("est", x)
-        self.assertNotIn("will", x)
+        self.assertEqual(x["will"], "40/40")   # will is always shown, full or not
+        self.assertEqual(h["kills"], "30")   # highest rank: no rank_kills_next, no promotion progress
         self.assertEqual(x["bond"], "Harald#457 L2(可升3)")
         k = rec(t, "SF", id="525")[0]
         self.assertEqual(k["psi"], "100+20")
@@ -324,7 +347,21 @@ class SortieTest(unittest.TestCase):
         self.assertEqual(rec(t, "SF_SUM", id="883")[0]["bond_ready"], "Kenji#525")
         self.assertEqual(rec(t, "SF_SUM", id="30912")[0]["m"], "疲惫")
         self.assertEqual(rec(t, "SF_SUM", id="451")[0]["status"], "错乱训练中5d")
-        self.assertEqual(set(rec(t, "SF_SUM", id="883")[0]), {"id", "n", "r", "c", "ci", "bond_ready"})
+        self.assertEqual(set(rec(t, "SF_SUM", id="883")[0]), {"id", "n", "r", "c", "ci", "will", "kills", "bond_ready"})
+        self.assertEqual(rec(t, "SF_SUM", id="883")[0]["kills"], "5(晋升7/10)")
+        self.assertEqual(rec(t, "SF_SUM", id="30912")[0]["will"], "40/40")
+        self.assertEqual(rec(t, "SF_SUM", id="30912")[0]["bond"], "Karin#451 L1")
+
+    def test_weapon_holders(self):
+        t = self.run_tool(export())
+        # Outside the squad: Tracy cannot deploy but holds two Chosen weapons; Rosa's shotgun has an upgrade.
+        # Fei's rifle has a slot but no upgrade; the captured Boris and the squad (SF_GEAR) are left out.
+        self.assertEqual(rec(t, "SF_HOLD"), [
+            {"kind": "chosen", "items": "岚(2配件):Tracy#428,太刀:Tracy#428"},
+            {"kind": "upg", "items": "风暴枪(1配件):Rosa#883"}])
+        # With who, the squad's Xenia is outside the full tier and listed; Rosa and Tracy are not.
+        self.assertEqual(rec(self.run_tool(export(), who=["883", "428"]), "SF_HOLD"),
+                         [{"kind": "upg", "items": "磁力步枪(2配件):Xenia#475"}])
 
     def test_unbonded_full_soldier_lists_ready_mates(self):
         t = self.run_tool(export(), who=["883"])
@@ -398,10 +435,10 @@ class SortieTest(unittest.TestCase):
         t = self.run_tool(export(soldiers=False))
         self.assertEqual(rec(t, "SF"), [])
 
-    def test_footer_marks(self):
+    def test_no_ui_hidden_footer(self):
         t = self.run_tool(export())
-        self.assertIn("MISSION.squad_max", t)
-        self.assertIn("S_PERK.ap_cost", t)
+        self.assertIn("|max=6|", t)   # MISSION.squad_max is uiHidden but reports do not list such fields
+        self.assertNotIn("# not shown in the game UI", t)
 
     def test_length_cap_on_a_full_scene(self):
         """Six full soldiers with long ability lists, 17 summary soldiers and a full storage stay under the cap."""

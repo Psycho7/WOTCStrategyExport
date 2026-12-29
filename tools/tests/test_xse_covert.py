@@ -227,7 +227,7 @@ class CovertTest(unittest.TestCase):
             net = [RESISTANCE[0] + f"|ambush_safe_h={h}"]
             text = self.run_tool(export(C_A, soldiers=SOLDIERS, staff_lines=STAFF, resistance=net, threats=CHOSEN))
             self.assertEqual(fields(rec(body(text), "CV_WIN")[0])["ambush_safe_h"], h)
-            self.assertIn("RES_NETWORK.ambush_safe_h", text)   # uiHidden footer
+            self.assertNotIn("# not shown in the game UI", text)   # reports name no uiHidden fields
 
     def test_ring_busy_and_fit(self):
         """Ring built: no monthly limit; actions start one after another while before the refresh."""
@@ -288,7 +288,7 @@ class CovertTest(unittest.TestCase):
         cv = fields(rec(body(text), "CV")[0])
         self.assertEqual(cv["risk_ui"], "偏低")
         self.assertNotIn("level_stale", cv)
-        self.assertIn("COVERT.level_stale", text)   # uiHidden footer
+        self.assertNotIn("# not shown in the game UI", text)   # reports name no uiHidden fields
 
     def test_guardian_angels_only_when_actionable(self):
         ambush = covert(5, "a", "CovertAction_GatherIntel", extra="|ambush=1",

@@ -237,7 +237,7 @@ class QueryToolTests(TempDirTest):
         self.assertEqual(self.tl_line(out, "TL_IDLE"), "TL_IDLE|covert=空|eng=2|slots=反抗军议事厅:1,反抗军通讯:1")
         self.assertIn("|know=47(破坏者)|me=50(哨兵)|cap1=60(哨兵)|scalar=0.67|", self.tl_line(out, "TL_CHOSEN", "n=术士"))
         self.assertIn("|know=72(破坏者)|me=75(收藏家)|cap1=74(哨兵)|scalar=0.67|", self.tl_line(out, "TL_CHOSEN", "n=猎人"))
-        self.assertIn("CHOSEN.kn_scalar", out)
+        self.assertIn("|scalar=0.67|", out)
         # The mock writes what the exporter writes for these levers.
         text = scenario_text("covert_levers")
         self.assertRegex(text, r"XSE\|R_HAND\|[^\n]*\|card_t=ResCard_GuardianAngels\|")
@@ -259,7 +259,7 @@ class QueryToolTests(TempDirTest):
         ctx = self.tl_line(xg.guerrilla_text(log_path=p), "GU_CTX")
         self.assertIn("|tired=Tomas#1004(7d)", ctx)
         self.assertNotIn("out=", ctx)
-        self.assertIn("|appear=0(间隔0/3)|", self.tl_line(tl.timeline_text(log_path=p), "TL_CHOSEN", "id=360"))
+        self.assertIn("|appear=0(距上次天选者出场0个任务，满3个后才可能出场)|", self.tl_line(tl.timeline_text(log_path=p), "TL_CHOSEN", "id=360"))
 
     def test_timeline_cap(self):
         """The player view stays within 1600 characters in every scenario, with a facility too."""

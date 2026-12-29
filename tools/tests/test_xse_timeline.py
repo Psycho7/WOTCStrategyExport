@@ -259,7 +259,7 @@ class TimelineTest(unittest.TestCase):
 
     def test_scene(self):
         out = self.run_tl(export())
-        self.assertTrue(out.startswith("# timeline v=1 | export seq=1"))
+        self.assertTrue(out.startswith("# timeline v=2 | export seq=1"))
         self.assertIn("# after: none", out)
         self.assertLessEqual(len(out), CAP)
         self.assertEqual(one(out, "TL_RES"), "TL_RES|supplies=89|intel=170|alloys=101|elerium=83|elerium_cores=0"
@@ -305,7 +305,7 @@ class TimelineTest(unittest.TestCase):
         # hero_out: the time left comes from the covert action the soldier is on (COVERT.hours via
         # CA_STAFF.unit_id), not from the status days.
         self.assertEqual(ch[2], "TL_CHOSEN|id=362|known=0")
-        self.assertIn("CHOSEN.kn_level", out)   # uiHidden footer
+        self.assertNotIn("# not shown in the game UI", out)   # reports name no uiHidden fields
         # A defeated Chosen stays only while it still holds a captured soldier.
         out = self.run_tl(export(chosen=(CHOSEN_360, CHOSEN_361 + "|defeated=1")))
         self.assertEqual(lines(out, "TL_CHOSEN")[1], "TL_CHOSEN|id=361|n=术士|defeated=1|captured=Boris#53689")
@@ -316,8 +316,8 @@ class TimelineTest(unittest.TestCase):
         # AVATAR.chosen_missions_since below RULES.chosen_gap (3) is why appear_pct is 0.
         c = CHOSEN_360.replace("appear_pct=50", "appear_pct=0")
         out = self.run_tl(export(avatar="AVATAR|doom=5/12|chosen_missions_since=2", chosen=(c, CHOSEN_361)))
-        self.assertIn("|appear=0(间隔2/3)|", lines(out, "TL_CHOSEN")[0])
-        self.assertIn("AVATAR.chosen_missions_since", out)   # uiHidden footer
+        self.assertIn("|appear=0(距上次天选者出场2个任务，满3个后才可能出场)|", lines(out, "TL_CHOSEN")[0])
+        self.assertNotIn("# not shown in the game UI", out)   # reports name no uiHidden fields
         out = self.run_tl(export(avatar="AVATAR|doom=5/12|chosen_missions_since=4", chosen=(c, CHOSEN_361)))
         self.assertIn("|appear=0|", lines(out, "TL_CHOSEN")[0])
         self.assertNotIn("chosen_missions_since", out)   # not used: not listed in the footer
@@ -368,7 +368,7 @@ class TimelineTest(unittest.TestCase):
         c = CHOSEN_361 + "|kn_scalar=0.67"
         out = self.run_tl(export(chosen=(CHOSEN_360, c)))
         self.assertIn("|know=59(哨兵)|me=62|cap1=72|scalar=0.67|", lines(out, "TL_CHOSEN")[1])
-        self.assertIn("CHOSEN.kn_scalar", out)
+        self.assertNotIn("# not shown in the game UI", out)
 
     def test_hunt_steps(self):
         # The rank name comes from RULES.rank_names, whoever is in the barracks.
@@ -510,7 +510,7 @@ class TimelineTest(unittest.TestCase):
         body = [f"BEGIN|v={V}|seq=2|trigger=t|date=2035-03-01T07:00|history=1|realtime=1|load=1|load_kind=save"
                 "|rewind=0|campaign_changed=0|screen=UIFacilityGrid", "END|seq=2|lines=2"]
         out = self.run_tl(body, facility="1")
-        self.assertTrue(out.startswith("# timeline v=1"))
+        self.assertTrue(out.startswith("# timeline v=2"))
         self.assertFalse([l for l in out.splitlines() if l.startswith("TL_")])
 
     def test_short_keys(self):

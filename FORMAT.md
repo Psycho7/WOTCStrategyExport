@@ -328,7 +328,6 @@ python tools/xse_query.py get <段名>... [--full] [--id <id>]... # 按段取；
                                                       # read、get、soldier 都可以加 --visibility all|spoiler
 python tools/xse_query.py soldier <id|名字|绰号|squad> # 一个士兵（或小队里的每个士兵）合在一起
 python tools/xse_query.py roster [--top 20]           # 主力名单：一人一行，按军衔排序，见下文"主力名单"
-python tools/xse_query.py briefing [--top 20]         # 战略概览：一次给出局势事实和按规则算出的值，见下文"战略概览"
 python tools/xse_query.py sortie [--mission <id>] [--who <士兵>]... # 报告工具，一个工具回答一个决策，见下文"报告工具"
 python tools/xse_query.py timeline [--facility <任务 id>]
 python tools/xse_query.py covert
@@ -406,7 +405,7 @@ after_export: none
 `roster`（MCP 工具 `roster`）把兵营士兵排成一人一行的精简名单，只给事实，不判断谁值得培养。
 
 - 排序：按 `rank_n` 从高到低；军衔相同时按 `id` 从小到大，大致对应入队先后。导出里没有经验值；任务数和击杀数界面上有，但对战略规划没用，所以未导出。被俘士兵（`SOLDIER` 的 `captured=1`）不在名单里，开头的 `#` 行会列出他们的 id。
-- 前 `top` 名为主力，输出 `ROSTER_MAIN`，其余输出 `ROSTER_REST`。默认 20，够两三支小队轮换。战略概览里的"主力"用同一规则。
+- 前 `top` 名为主力，输出 `ROSTER_MAIN`，其余输出 `ROSTER_REST`。默认 20，够两三支小队轮换。guerrilla 里的"主力"用同一规则。
 - `visibility` 只有 `player`（默认）和 `all`，含义同上：先按 visibility 去掉剧透，再生成名单。用到界面不显示或剧透字段时，末尾照常有说明行。
 - 字段取自同一份导出的 `SOLDIER`、`S_ITEM`、`S_BOND`，含义与原记录相同；原记录没有的字段不输出。
 
@@ -414,44 +413,6 @@ after_export: none
 |---|---|
 | `ROSTER_MAIN` | 主力一人一行：id、name、nick、rank、rank_n、class、class_t、status、status_n、status_unit（恢复天数等，同 `SOLDIER`）；can_deploy（同 `SOLDIER`）；mental；will（当前/上限）；comint；ap，或界面不显示的 ap_hidden；kills、rank_kills、rank_kills_next（同 `SOLDIER`）；pcs_slots；pcs / pcs_t 为已装芯片，来自 `S_ITEM` 的 `slot=eInvSlot_CombatSim`，逗号分隔，没装时没有；weapon / weapon_t 为主武器；upg 为主武器配件已装/槽数，即 `S_ITEM` 的 upg_used/upg_slots；armor_item / armor_item_t 为护甲物品，与 `SOLDIER` 的 armor 属性不同；bond_id / bond / bond_level 为当前羁绊，来自 `S_BOND` |
 | `ROSTER_REST` | 主力以外的士兵：id、name、nick、rank、rank_n、class、class_t、comint、will、status、status_n、status_unit、can_deploy、mental、kills、rank_kills、rank_kills_next |
-
-### 战略概览
-
-`briefing`（MCP 工具 `briefing`）读最新一份导出，把战略层事实整理成一组 `B_` 开头的记录，一次调用就能回答大多数全局战略问题。
-
-- 只给事实和按游戏规则算出的值，不给建议、不排优先级、不设阈值、也不截断。名单全部列出，"急不急""值不值"由读取方判断。按规则推算、导出里没有原值的行标 `est=1`，依据见下表各记录。
-- `top`（默认 20）同"主力名单"，用来划定主力，只影响 `B_PCS` 的空芯片槽。
-- `visibility` 只有 `player`（默认）和 `all`。`player` 时先去掉剧透字段和剧透记录再计算，结果不含间接剧透；`all` 时在完整数据上计算，用到剧透的行加 `spoiler=1`，末尾照常列出剧透字段。和 get 不同，末尾不列界面不显示的字段。
-- 首行是 `# briefing v=5 | export seq=… v=… date=… screen=… | exported … (N min ago) | after: … | top=… visibility=…`，标明导出编号、写入距今多久，以及之后日志最后一条是 `PHASE`（已进战术层）还是 `SKIP`。如果导出已过时或写到一半，下面另有一行 `#` 提示。
-- 导出里缺的数据绝不猜测，末尾各输出一行 `B_MISSING`。被俘士兵（`SOLDIER` 的 `captured=1`）不计入任何士兵统计。
-- 字段值里的列表用英文逗号分隔，列表项内部子字段用冒号分隔，例如 `70208:blocked`。
-
-| 记录 | 含义 |
-|---|---|
-| `B_RES` | 资源一行，均取自 `RESOURCES` 等记录原值：supplies；monthly（月收入）；intel；alloys；elerium；cores（超铀核心）；ap（共享能力点）；contacts（已用/上限）；power（已用/产出）；power_state；science 为 `RESEARCH` 科研值；engineering 为 `ENGINEERING` 工程值；scientists；engineers |
-| `B_CLOCK` | 时间线，按小时从小到大排列，一项一行，没有 h 的排在最后：h 为还有几小时；days；kind；what 为说明文字；以及 action_id / mission_id / site_id / region_id。来源如下：一是地球仪事件列表 `EVENT` 的每一项，kind 同 `EVENT`，进行中隐秘行动为 `covert`，暂停的标 `paused=1` 且没有 h。二是会过期的任务 `kind=mission_expires`：剩余小时 `MISSION.expires_h` 是剧透，故 `visibility=player` 只列 `expiring=1`（地图"即将过期"标记）的任务且没有 h；`all` 列出所有会过期任务，h 取 expires_h，即将过期的另带 `expiring=1`。三是月末 `kind=month_end`：h 取 `RES_NETWORK.month_end_h`，缺该字段时取事件列表"空投补给"一项并标 `est=1`；rules 写月末结算会发生的事，依据原版 `XComGameState_HeadquartersResistance.OnEndOfMonth` 及其调用函数；命令卡在月末报告后的抵抗命令界面换，由 `UIAdventOperations.CloseScreen` 打开 `UIStrategyPolicy`。四是新外星设施和报复行动，weeks 取自 `AVATAR` 的两个倒计时。五是复仇者号所在地的扫描 `kind=scan`（`est=1`）：扫描只在复仇者号停着且玩家推进时间时才走，h 是停在这里扫完还需的小时数，未开始扫描时也输出开始后所需小时数。位置看 `AVENGER` 的 at_id：停在扫描点时，h 取该 `SCAN_SITE` 的 scan_h，带 site_id 和 site_kind（同 `SCAN_SITE` 的 kind），days 由 h 换算；补给空投点不用它的 scan_days（那是整批补给天数），h 是本次扫描的，what 写本次给多少补给；停在派系总部时，只有"获得情报"模式才列，what 写下次扫描给情报（扫描循环见 `SCAN_SITE`），其他模式扫满一轮不给东西，不列；停在地区（at_kind=region）时，h 取该 `REGION` 正在扫描联络或中继站的 scan_hours，带 region_id 和 `site_kind=region`。`visibility=all` 时另含三类剧透：下一格化身进度 `kind=facility_doom` / `fortress_doom`，取 `AVATAR.facility_doom_h` / `fortress_doom_h`（外星设施共用一个计时器）；传闻消失 `kind=poi_despawn`，取 `SCAN_SITE.despawn_h`，复仇者号停着的传闻不列（停着不会消失）；黑市最早出现 `kind=black_market_appears`，取 `BLACK_MARKET.appear_h` |
-| `B_IDLE` | 闲置项，一项一行，科学家空闲不单列（科研值按全部科学家算，不管在不在槽里）。kind 取值：`research` 表示没有进行中的实验室研究，can_start 为可开始研究数，暗影舱项目进行时另有 shadow_project；`proving_ground` 表示试验场已建但无队列，带 cores 和 can_start；`covert` 表示没有进行中的隐秘行动，带 can_begin；`engineer` 为 `STAFF` 里 status=available 且 assignable=1 的工程师（不含沈和受伤的），带 unit_id 和 unit；`slot` 为未上锁且界面不隐藏的空员工槽，按房间和槽类型合并，字段有 room_id、place（设施或房间特征名）、state（挖掘槽才有，即房间 state）、slot_t、type、empty（空槽数）和 effect，以及 candidates（同类槽第一个的 `R_STAFF.candidates`，没人可放时为 `none`）和 ghosts；effect 为放人后的效果，来自查询工具内置对照表，依据原版各员工槽模板的 FillFn（`X2StrategyElement_DefaultStaffSlots`、`X2StrategyElement_XpackStaffSlots`、`X2StrategyElement_DLC_Day90StaffSlots`），具体数值在游戏配置文件里，由读取方自己查 |
-| `B_MISSION` | 地球仪上每个可见任务一行：mission_id、mission、source_t、region、difficulty；expires_h 为剧透，`visibility=all` 时才有；expiring `=1` 表示地图图标标了"即将过期"；can_launch、locked、launch_block、rank_limit、squad_max、reward；doom 为 `DOOM_SOURCE` 进度格数；chosen / chosen_t 来自 `M_CHOSEN`；de / de_t 为游击任务可挡的黑暗事件，来自 `M_DARKEVENT`，秘密事件 de_t 为 `HIDDEN`；`selected=1` 对应 `BEGIN` 的 selected_mission |
-| `B_COVERT` | 第一行 `kind=slot`：busy_action_id / busy / h 为进行中的隐秘行动和剩余小时，没有时为 `busy=none`；month_end_h；free_before_month_end_h 为行动结束到月末刷新间还剩几小时，这段时间现有行动还能选，标 `est=1`。之后每个列出的隐秘行动一行：action_id、action、action_t、faction、status、h、days、can_begin；min_rank 为 `CA_STAFF` 必需人员槽的最高军衔要求；reward、risks。status 为 `blocked`（另一个行动进行中）的行动不逐个列出，合成一行 `status=blocked`：cnt 为个数，actions 为 `名#action_id`，详情见 covert |
-| `B_NET` | 联络信息：contacts；free 为剩余联络容量；intel；supplies；contact 为可联络地区，含名字、费用、情报不够时标"不够"、没容量时标"无容量"以及扫描天数；outpost 为可建中继站的地区；scanning 为正在扫描的地区和剩余小时；capacity_sources 为现有加容量的途径，含反抗军通讯没建、通讯工程师槽空着、额外通讯站没装、手牌里的义军崛起和"信号强化"隐秘行动 |
-| `B_SCAN` | 地球仪扫描栏每个地点一行，来自 `SCAN_SITE` 且顺序同导出：site_id、kind、name、continent；各类专属字段包括传闻的 poi_t、reward、reward_t 及 `visibility=all` 时的剧透 reward_amount，补给空投点的 supplies、next_supplies、scans_done、scans_total，黑市的 `open=1`，派系总部的 faction_id、faction_t、mode、mode_t（未遇派系只有 faction_id 和 `known=0`），以及 mod 扫描点的 class；扫描进度 scan_h、scan_days、pct，均取 `SCAN_SITE` 原值，含义见那里；复仇者号停在这里时标 `here=1`，由 `AVENGER` 的 at_id 得出。扫描完成和传闻消失时间见 `B_CLOCK` |
-| `B_BM` | 黑市一行，字段均为 `BLACK_MARKET` 原值：site_id；state 取 `hidden` / `needs_scan` / `open` / `closed`；`new_goods=1`；buy_discount_pct；sell_bonus_pct。位置和扫描进度见 kind=black_market 的 `B_SCAN` 行。货物和价格不在概览里，用 `get black_market` 查；黑市最早出现时间见 `B_CLOCK`（剧透） |
-| `B_DOOM` | 化身计划：doom（当前/上限）；lose_timer；meter_hidden；accelerating 取自 `AVATAR.accelerating`；fortress 为要塞进度格数；facilities 为各外星设施合计；new_facility_weeks；retaliation_weeks；remove_doom_actions 为"延缓化身进度"隐秘行动，格式 action_id:status；命令槽有"破坏行动"卡时标 `sabotage_card=1` |
-| `B_DOOM_SRC` | 每个化身进度来源一行：mission_id、source_t、region、doom、can_launch、locked。任务锁着且所在地区未联络时，另按规则推算最便宜联络路径并标 `est=1`：path 为依次要联络的地区和情报费用；intel 为合计费用；contacts_needed 为所需联络容量；contacts_free 为剩余容量。推算规则依据原版 `XComGameState_WorldRegion` 的 `GetContactCostAmount`、`GetLinkCountToOutpost`、`Lock`：联络费用 = 单连接价 × 该地区到最近中继站（起始地区算中继站）的连接数，无路径按 5 个连接算，且只能联络与已联络地区相邻的地区。地图给了费用的地区直接用原值；其他地区的单价取"地图联络费用 ÷ 到中继站连接数"的众数（多地区时取最常见值），因此难度和天选者地盘加价等无法算入的部分会有偏差。正在扫描联络的地区按已联络算，不算一步；不要情报的新联络仍算一步并占一点容量；信号弹生效时，即 `RES_NETWORK` 有 `free_contact=1` 时，地图上的联络费用都是 0，但只有第一次联络免费，所以这个 0 只算路径第一步，不用来推单价；推不出费用的地区绕开，按其余地区找路；仍到不了时输出 `path=unknown` |
-| `B_CHOSEN` | 每个天选者一行。没遇到的只有 chosen_id 和 `known=0`。已知天选者输出：chosen、class、chosen_t、defeated；knowledge 为含本月增长的情报条；level 为情报条等级，依据 `MaxScoreAtKnowledgeLevel` 分为 0-24 开始、25-49 破坏者、50-74 哨兵、75-99 收藏家、100 突袭者；next_level 为下一级名和门槛；to_next 为还差几点；month_end 为月末已见面天选者保底 +4 后的值和等级，跨级时括号里写新等级效果，标 `est=1`，未计入"每月最多升一级"上限（导出无月初等级），也未计入本月"报复行动"触发的 +15；action 取自 `CHOSEN.action`，action_t 取自 `CHOSEN.action_t`；counter 标 `可挡`（报复行动、破坏行动、复仇者号突袭等定时行动，宿敌派系"反击天选者活动"在触发前开始即可取消）或 `挡不了`（训练、黑暗事件），依据原版 `X2StrategyElement_DefaultCovertActions.OnCancelChosenActivityStarted` 只取消用计时器 `bActionUsesTimer` 且未触发的行动，具体哪些用计时器看配置，由读取方自查；counter_actions 为宿敌派系"反击天选者活动"列表（action_id:status），行动可挡却没有时为 `none`；hunt_stage；hunt_actions 为宿敌派系狩猎行动（action_id:第几步:status:军衔要求:小时）；stronghold 为要塞任务的 id、can_launch、locked；captured 为被俘人数；captured_ids 为被俘士兵 id，取自 `SOLDIER.captor_id`。另有一行 `kind=rescue`：rescue_actions 为营救隐秘行动，captured_ids 格式 id:captor_t |
-| `B_DARK` | 准备中和进行中的黑暗事件，一个一行：de_id、list、de、de_t；秘密事件标 `secret=1` 并带 reveal_cost，只有秘密标题和揭示费用；天选者打出的标 `chosen=1`；dur_d、until_supply_drop、infinite 为生效后持续多久，界面不显示；end_h 为剧透，只在 `visibility=all` 时有；这五项同 `DARK_EVENT` |
-| `B_ORDERS` | 命令卡槽有空或手牌有卡时输出：empty_slots；hand 为手牌卡名 |
-| `B_SCHEM` | 工程部可买的一次性图纸，即 `BUILD` 里 `one_time=1` 且 item_t 以 `_Schematic` 结尾的项：item、item_t、cost、afford、can_build、req。买不起的（afford=0）不逐个列出，合成一行 `afford=0`：cnt 为个数，items 为图纸名，详情见 planning kind=schematic。图纸升级哪些装备不推断，由读取方自查 |
-| `B_GEAR` | 士兵当前装备汇总，slot 为 `primary`（主武器）、`secondary`（副武器）、`armor`（护甲）各一行：items 格式 `item_t:士兵 id 空格分隔`，按人数从多到少，分号分隔 |
-| `B_GTS` | 游击战术学校没买的项目，一项一行：unlock、unlock_t、cost、can_buy、req；限兵种的另有 classes_t 和 soldiers_of_class（兵营里这些兵种的人数）。学校没建时只有一行 `status=no_facility` |
-| `B_SQUAD` | 出击人数：max 为小队上限，`max_from=gts` 时等于 4 加已买的小队规模 I/II，其他情况取任务里最大的 squad_max；soldiers 为兵营人数；ready 为 `SOLDIER` 里 can_deploy=1 的人数（疲惫、受伤的 SPARK、灵能训练中的都算在内，隐患看主力名单）；can_deploy=0 的人按 hq_status 和 mental_t 分为 shaken / injured / covert / training / on_mission / other，先看 hq_status（治疗中算 injured，隐秘行动和训练同理），待命状态里动摇的算 shaken，其余算 other |
-| `B_UNAVAIL` | can_deploy=0 的士兵，一人一行，按主力名单顺序：id、name、rank、class；why 同 `B_SQUAD` 分类；status、status_n、status_unit（恢复天数等）；mental、will |
-| `B_PROMO` | 能晋升或本军衔还没选技能的士兵：id、name、rank、class、`can_rank_up=1`、`perk_available=1` |
-| `B_BOND` | 可结成或升级羁绊的一对，来自 `S_COHESION` 的 `ready=1`：id、name、mate_id、mate、next_level。升 2、3 级要在训练中心训练 |
-| `B_PSI` | 灵能实验室。没建时只有一行 `kind=lab` 和 `status=no_facility`。已建时：每个士兵槽一行 `kind=slot`，含 room_id、slot、state（empty / busy / locked）、unit_id、unit；能进槽的人一人一行：`kind=psi_op` 为灵能兵，training / training_t / training_h / training_paused 为进行中训练（来自 `S_PSI_TRAIN`），next 为下次训练界面列出的技能，格式 `显示名(模板名,rank 层,天数d)`，取自 `S_PSI_NEXT`，没有时为 `none`；`kind=rookie` 为没晋升过的新兵，只有他们能转灵能 |
-| `B_UPGRADE` | 武器配件，配件属于武器，换人时跟着武器走。一行：idle 为仓库闲置配件总数；open_slot 为还有空配件槽的士兵武器把数，仓库武器不能改装所以不算；modular_weapons；reuse_upgrades（替换下的配件回仓库）。哪些配件、哪把武器有空槽见 sortie 的 SF_GEAR、SF_INV，或 get |
-| `B_PCS` | 神经芯片，一行：idle 为仓库闲置芯片总数；open_slot 为主力（主力名单前 top 名）里芯片槽没满的人数；reuse_pcs（拆下的芯片回仓库）。哪些芯片、谁有空槽见 sortie 的 SF_GEAR、SF_INV，或 roster |
-| `B_MISSING` | 导出里没有的数据，一项一行：item、what、need。need 目前都是 `导出里没有`，表示这份导出碰巧缺项，例如没有 `month_end_h` 且事件列表也没空投补给时的月末、缺 scan_sites 段，或缺 `BLACK_MARKET`（black_market 段 `status=missing` 时 what 会注明取不到黑市状态） |
 
 ### 报告工具
 
@@ -488,17 +449,22 @@ after_export: none
 
 #### 时间线
 
-`timeline`（MCP 工具 `timeline`）回到复仇者号时用，回答现在什么闲着、到月末刷新会发生什么、化身计划有多急，以及现在适合不适合打某个天选者。
+`timeline`（MCP 工具 `timeline`）回到复仇者号时用，回答"现在该干什么"：什么闲着、什么时候完成什么、能打哪些任务、能联络哪些地区、化身计划有多急，以及现在适不适合打某个天选者。黑暗事件、电力、能力点等不在这里，用 get 查；研究和建造的选择用 planning。
 
 - `facility`：外星设施任务的 id，给了才有 `TL_HIT`。
-- 时间都从导出时刻算起。伤愈和训练只有天数，因为导出里没有小时数。
+- 时间都从导出时刻算起。伤愈和训练只有天数，因为导出里没有小时数；灵能训练有小时数。
+- 导出里没有的段不提示，对应的行直接不输出。
 - 用到的游戏常量只取 `RULES`，缺了就写 `不可算(缺RULES)`。
 
 | 记录 | 含义 |
 |---|---|
 | `TL_RES` | 资源：supplies、intel、alloys、elerium、elerium_cores；monthly 为月收入；deploy 为现在能出击的人数，写成 `8(疲惫1)` |
-| `TL_IDLE` | 闲着的能力：`lab=空`、`pg=空`、`covert=空` 分别为实验室、试验场、隐秘行动没有进行中的项目；eng 为空闲工程师数；slots 为现在有人能放的空员工槽，写成 `设施名:个数` |
-| `TL_EV` | 到月末结算为止的事件，按时间排：h 或 d；kind 为 `研究`、`暗影舱`、`试验场`、`隐秘行动`、`伤愈`、`训练`、`意志`（疲惫或动摇的士兵恢复）或 `月末`；id、n 为项目；`free=1` 表示完成后试验场空闲；back 为这时恢复的士兵；deploy 为这之后能出击的人数，写法同 `TL_RES`。一名士兵要等几件事时只归到最晚的那件，看不出结束时间的不列；伤愈和训练实际可能早最多 23 小时 |
+| `TL_IDLE` | 闲着的能力：`lab=空`、`pg=空`、`covert=空` 分别为实验室、试验场、隐秘行动没有进行中的项目；eng 为空闲工程师数；slots 为现在有人能放的空员工槽，写成 `设施名:个数`；cards 为空的抵抗命令槽数，手里有卡时才有，只能在月末报告里放卡 |
+| `TL_UP` | 等着处理的士兵，都没有时不输出：promo 为能晋升或本级技能还没选的士兵；bond_up 为能结成或升级羁绊的对，写成 `名#id+名#id(L升到的等级)`，升 2、3 级要在训练中心训练 |
+| `TL_EV` | 会发生的事，按时间排，包括月末结算：h 或 d；kind 为 `研究`、`暗影舱`、`试验场`、`灵能训练`、`建造`、`挖掘`、`升级`（设施升级）、`扫描`、`隐秘行动`、`伤愈`、`训练`、`意志`（疲惫或动摇的士兵恢复）或 `月末`；id、n 为项目；rw 为扫描一次给的东西；who 为受训的士兵；`free=1` 表示完成后试验场空闲；back 为这时恢复的士兵；deploy 为这之后能出击的人数，写法同 `TL_RES`。正在进行的项目全部列出，月末之后的也列；伤愈、训练和意志只列到月末。暂停的不列。扫描是复仇者号停着的地方，停在那里并推进时间才会走；派系总部只有"获得情报"模式才列。一名士兵要等几件事时只归到最晚的那件，看不出结束时间的不列；伤愈和训练实际可能早最多 23 小时 |
+| `TL_MIS` | 能出击或即将过期的任务，一个一行：id、n、source_t、reg、rw；`exp=1` 为"即将过期"；exp_h 为还有几小时过期，剧透；rank_limit 为军衔限制；不能出击时有 `can_launch=0`、`locked=1` 和 launch_block。其余锁着的任务只在最后一行给个数 locked_n。会不会遇到天选者看 sortie |
+| `TL_NET` | 联络：contacts 为已用/上限；contact 为现在能联络的地区，写成 `地区(费用、扫描天数、买不起)`。中继站用 get 查 `REGION` |
+| `TL_SCAN` | 扫描点：here 为复仇者号停在哪里，派系总部带扫描模式；sites 为其他扫描点，写成 `名#id(扫描一次给的东西、小时)`，黑市另写"开放"或"关闭"，扫到一半离开的地区写成 `地区(联络)(小时)`。没停着的派系总部不列 |
 | `TL_DOOM` | 化身计划：doom 为当前/上限；`meter_hidden=1`；fort 为要塞上的格数；fac_n 为外星设施数；new_fac_w、ret_w 为新设施和报复行动的周数；`accel=1` 为计时加速中，界面不显示；`sabotage=1` 为"破坏行动"生效；fac_h、fort_h 为设施和要塞离下一格几小时，剧透；de_doom 为待生效的、会加快满格的黑暗事件；full_min 为最早几天满格，规则见下；失败倒计时期间只有 lose_timer，没有后两项。不给最晚时间，因为它取决于导出里没有的历史 |
 | `TL_SRC` | 每个带化身进度的任务：id；reg；doom 为格数；`n=要塞`；`can_launch=0`；`locked=1`。锁着且地区没联络时：path 为最便宜的联络路线，cost 为一路的情报合计；推算不出时 `path=unknown` |
 | `TL_HIT` | 现在去摧毁 facility 指定的设施会怎样：id、reg；rm 为去掉的格数；full_min 为之后最早几天满格。失败倒计时期间另有 stops_timer 表示倒计时会不会停，resume_h 为停下后暂停的计时最早几小时后到点 |

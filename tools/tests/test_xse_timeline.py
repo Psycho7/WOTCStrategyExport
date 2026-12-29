@@ -14,14 +14,15 @@ import unittest
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(TOOLS))
+sys.path[:0] = [str(TOOLS), str(TOOLS / "tests")]
 
 import xse_query as xq  # noqa: E402
 import xse_report as xr  # noqa: E402
 import xse_timeline as tl  # noqa: E402
+from test_xse_query import scan_export  # noqa: E402
 
 V = xq.load_spec()["version"]
-CAP = 1600
+CAP = 2300
 RULES = ("RULES|kn_month=4|kn_capture=20|kn_extract=10|kn_retaliation=15|kn_levels=24,49,74,99,100"
          "|fac_doom_h=950-1050|fortress_doom_h=336-336|fac_doom_add=1:75,2:25|doom_accel=0.5"
          "|fac_build_first_d=40-44|fac_build_d=27-29|lose_h=273-367|chosen_gap=3|fortress_doom_add=1:100"
@@ -259,7 +260,7 @@ class TimelineTest(unittest.TestCase):
 
     def test_scene(self):
         out = self.run_tl(export())
-        self.assertTrue(out.startswith("# timeline v=2 | export seq=1"))
+        self.assertTrue(out.startswith("# timeline v=3 | export seq=1"))
         self.assertIn("# after: none", out)
         self.assertLessEqual(len(out), CAP)
         self.assertEqual(one(out, "TL_RES"), "TL_RES|supplies=89|intel=170|alloys=101|elerium=83|elerium_cores=0"
@@ -292,6 +293,97 @@ class TimelineTest(unittest.TestCase):
         ])
         self.assertNotIn("spoiler", out)
         self.assertNotIn("TL_HIT", out)
+
+    def test_missions_and_contacts(self):
+        out = self.run_tl(export())
+        self.assertEqual(lines(out, "TL_MIS"), [
+            "TL_MIS|id=85564|n=破坏外星人设施|source_t=MissionSource_AlienNetwork|reg=东欧",
+            "TL_MIS|id=859|n=突袭天选者要塞|source_t=MissionSource_ChosenStronghold|reg=r",
+            "TL_MIS|locked_n=3",
+        ])
+        self.assertEqual(one(out, "TL_NET"), "TL_NET|contacts=5/7|contact=东非(60 情报)")
+        # A mission that cannot be launched but is not locked keeps its line, with the reason.
+        ex = [l.replace("|can_launch=1|squad_max=6", "|can_launch=0|launch_block=X|squad_max=6|expiring=1")
+              if l.startswith("MISSION|id=859|") else l for l in export()]
+        self.assertIn("|reg=r|exp=1|can_launch=0|launch_block=X", lines(self.run_tl(ex), "TL_MIS")[1])
+        ex = [l + "|next_days=5-7|afford=0" if l.startswith("REGION|region_id=2|") else l for l in export()]
+        self.assertIn("|contact=东非(60 情报、5-7天、买不起)", one(self.run_tl(ex), "TL_NET"))
+
+    def test_scan_sites(self):
+        """scan_export: the Avenger at a supply drop, a region, the black market or a faction HQ."""
+        def scan(**kw):
+            out = self.run_tl(scan_export(**kw))
+            return out, [l for l in lines(out, "TL_EV") if "|kind=扫描|" in l]
+        out, ev = scan()
+        self.assertEqual(ev, ["TL_EV|h=40|kind=扫描|id=600|n=Drop|rw=50 补给|est=1"])
+        self.assertEqual(one(out, "TL_SCAN"), "TL_SCAN|here=Drop|sites=Rumor#601(Scientist、96h)")
+        self.assertNotIn("spoiler", out)
+        out, ev = scan(at="region", market="needs_scan")
+        self.assertEqual(ev, ["TL_EV|h=50|kind=扫描|id=2|n=Beta(联络)|est=1"])
+        self.assertEqual(one(out, "TL_SCAN"), "TL_SCAN|here=Beta|sites=Black Market#610(30h),Drop#600(50 补给、40h)"
+                                              ",Rumor#601(Scientist、96h)")
+        out, ev = scan(at="faction_hq", market="open")   # A round of intel mode gives intel.
+        self.assertEqual(ev, ["TL_EV|h=10|kind=扫描|id=603|n=Reaper HQ|rw=情报|est=1"])
+        self.assertIn("|here=Reaper HQ(Intel)|sites=Black Market#610(开放、30h),", one(out, "TL_SCAN"))
+        # In the other modes a round gives nothing: no event.
+        ex = [l.replace("ResistanceMode_Intel", "ResistanceMode_Build") for l in scan_export(at="faction_hq")]
+        self.assertNotIn("kind=扫描", self.run_tl(ex))
+        # A contact scan the Avenger left is listed as a site.
+        ex = [l + "|scan=contact|scan_hours=50|scan_days=3" if l.startswith("REGION|region_id=2|") else l
+              for l in scan_export()]
+        self.assertTrue(one(self.run_tl(ex), "TL_SCAN").endswith(",Beta(联络)(50h)"))
+
+    def test_psi_training_and_construction(self):
+        def with_lines(extra_soldier, sub, rooms=()):
+            ex = export(soldiers=SOLDIERS + [extra_soldier, u(sub)])
+            i = ex.index("SECTION|name=soldiers|count=10")
+            ex[i] = "SECTION|name=soldiers|count=9"
+            j = ex.index("SECTION|name=facilities|count=2")
+            ex[j + 1:j + 1] = [u(r) for r in rooms]
+            ex[j] = f"SECTION|name=facilities|count={2 + len(rooms)}"
+            return ex
+        train = "S_PSI_TRAIN|id=451|abil=坚守|abil_t=Sustain|rank_n=4|branch=1|hours=305|days=13"
+        op = soldier(451, "Karin K", "占星者", 5, "灵能特战兵", "PsiOperative", hq="eStatus_PsiTraining")
+        rooms = ("ROOM|room_id=9|map=1|row=1|state=under_construction|facility=动力中继|facility_t=PowerCore|hours=300",
+                 "ROOM|room_id=10|map=2|row=1|state=clearing|feature=外星残骸|feature_t=F|hours=20",
+                 "ROOM|room_id=11|map=3|row=1|state=clearing|feature=停工|feature_t=F|hours=-1|paused=1")
+        out = self.run_tl(with_lines(op, train, rooms))
+        ev = lines(out, "TL_EV")
+        self.assertEqual(ev[0], "TL_EV|h=20|kind=挖掘|n=外星残骸")
+        # Running work is listed past the month end (283 h) too; this soldier can deploy, so no deploy count.
+        self.assertEqual(ev[-3:], ["TL_EV|h=283|kind=月末|deploy=8|est=1", "TL_EV|h=300|kind=建造|n=动力中继",
+                                   "TL_EV|h=305|kind=灵能训练|n=坚守|who=Karin#451"])
+        self.assertNotIn("停工", out)
+        # A rookie in training cannot deploy until it ends.
+        rookie = soldier(451, "Karin K", "新兵", 0, "新兵", "Rookie", "训练", 2, "天", "eStatus_PsiTesting",
+                         can_deploy="0")
+        out = self.run_tl(with_lines(rookie, train.replace("hours=305", "hours=40").replace("abil=坚守", "abil=")))
+        self.assertIn("TL_EV|h=40|kind=灵能训练|who=Karin#451|deploy=4(疲惫1)|est=1", out)
+        self.assertNotIn("kind=训练", out)
+
+    def test_work_past_the_month_end(self):
+        ex = [l.replace("|hours=60|", "|hours=400|").replace("|hours=101|", "|hours=300|") for l in export()]
+        ev = lines(self.run_tl(ex), "TL_EV")
+        self.assertIn("kind=月末", ev[-3])
+        self.assertIn("|h=300|kind=隐秘行动|", ev[-2])
+        self.assertIn("|h=400|kind=暗影舱|", ev[-1])
+        # Recovery after the month end stays out.
+        self.assertNotIn("kind=意志|back=Adam", self.run_tl([l.replace("will_rec_h=120", "will_rec_h=500") for l in ex]))
+
+    def test_promotions_bonds_and_order_slots(self):
+        self.assertNotIn("TL_UP", self.run_tl(export()))
+        sold = [SOLDIERS[0] + "|can_rank_up=1", "S_COHESION|id=428|mate_id=457|mate=H|level=1|cohesion=9|ready=1",
+                "S_COHESION|id=428|mate_id=53689|mate=B|level=0|cohesion=9|ready=1", SOLDIERS[1] + "|perk_available=1",
+                *SOLDIERS[2:]]
+        ex = export(soldiers=sold)
+        ex[ex.index("SECTION|name=soldiers|count=10")] = "SECTION|name=soldiers|count=8"
+        # Boris (53689) is captured: that pair cannot bond now.
+        self.assertEqual(one(self.run_tl(ex), "TL_UP"), "TL_UP|promo=Tracy#428,Rosa#883|bond_up=Tracy#428+Harald#457(L2)")
+        i = next(n for n, l in enumerate(ex) if l.startswith("R_ORDER|"))
+        ex.insert(i, "R_ORDER|column=wild|slot=0|empty=1")
+        self.assertNotIn("cards=", self.run_tl(ex))   # nothing in hand to fill it with
+        ex.insert(i, "R_HAND|card=C|card_t=ResCard_X")
+        self.assertIn("|cards=1", one(self.run_tl(ex), "TL_IDLE"))
 
     def test_chosen(self):
         out = self.run_tl(export())
@@ -510,7 +602,7 @@ class TimelineTest(unittest.TestCase):
         body = [f"BEGIN|v={V}|seq=2|trigger=t|date=2035-03-01T07:00|history=1|realtime=1|load=1|load_kind=save"
                 "|rewind=0|campaign_changed=0|screen=UIFacilityGrid", "END|seq=2|lines=2"]
         out = self.run_tl(body, facility="1")
-        self.assertTrue(out.startswith("# timeline v=2"))
+        self.assertTrue(out.startswith("# timeline v=3"))
         self.assertFalse([l for l in out.splitlines() if l.startswith("TL_")])
 
     def test_short_keys(self):
@@ -521,6 +613,7 @@ class TimelineTest(unittest.TestCase):
                   export(chosen=(CHOSEN_360, CHOSEN_361 + "|defeated=1")),
                   export(chosen=(CHOSEN_360 + "|kn_scalar=0.67", CHOSEN_361)),
                   [l for l in export(avatar=lose) if "mission_id=85564" not in l]]
+        bodies += [scan_export(at=at, market="open") for at in ("supply_drop", "region", "faction_hq")]
         for body in bodies:
             for vis in ("player", "all"):
                 text = self.run_tl(body, visibility=vis, facility="85564")

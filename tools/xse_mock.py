@@ -1711,9 +1711,9 @@ def squad_select():
     仓库有弹药、手雷、通用物品、闲置配件和芯片、尸体，还有比专家手里磁力步枪更好的电浆步枪（无限）。
     任务有影子室敌人、术士（出现几率 45%，spawns 属剧透；有已揭示和未揭示的优缺点）和情境“自动防御设备”。
     日志里先有一份任务界面的导出，最后一行是 SKIP unchanged。
-    正确的工具应显示：status 的 selected_mission 是报复行动；soldier squad 返回 6 人；briefing 的
-    B_MISSION 该任务 selected=1，B_UNAVAIL 列出 6 人（shaken 2、covert 2、injured 2），B_BOND 有那一对，
-    B_UPGRADE / B_PCS 有闲置配件和芯片；player 视图里没有任务剩余小时、敌人数量和类型、spawns。
+    正确的工具应显示：status 的 selected_mission 是报复行动；soldier squad 返回 6 人；timeline 的
+    TL_RES 现在能出击 14 人，TL_MIS 有这个任务，TL_UP 有那一对羁绊，TL_EV 有灵能训练；
+    player 视图里没有任务剩余小时、敌人数量和类型、spawns。
     """
     log = MockLog()
     log.export(_squad_world("UIMission_Retaliation", 1))
@@ -1731,8 +1731,7 @@ def covert_month():
     狩猎天选者刺客第 I 部分（必需人员槽要少校，兵营没人够格，can_begin=0；伏击风险因黑暗事件上调）、
     招募工程师（有工程师槽）、寻找圣殿骑士（需要影响力）。人员槽有兵种要求（死神）和军衔要求。
     黑市还没出现（剧透 appear_h 和隐藏货物）。
-    正确的工具应显示：B_COVERT 第一行 busy=none、month_end_h=6；狩猎行动 min_rank=6；
-    FAC_BUILD 有议事厅；get covert_actions 能看到 CA_COST 的 afford=0、risk_up 和 level_stale。
+    正确的工具应显示：FAC_BUILD 有议事厅；get covert_actions 能看到 CA_COST 的 afford=0、risk_up 和 level_stale。
     covert 工具：CV_WIN starts_left=1；补给突袭的 CV 行带 risk_ui=偏低；CV_POOL 的 ids 都是“名#id”；
     狩猎行动的 CV_BLOCK why=军衔:少校+（军衔名取 RULES.rank_names，没有时为 军衔:6+）。
     guerrilla 的 GU_CTX：疲惫的专家能出击，在 tired 里（tired=Tomas#1004(7d)），不在 out 里。
@@ -1750,8 +1749,7 @@ def guerrilla_pick():
     一个隐藏事件（de_t=HIDDEN）。奖励分别是补给、一名上校游侠（M_REWARD 带 unit_id、rank、class、class_t）、
     情报。术士在第一个，刺客在第二个（出现几率各 30%，spawns 属剧透）；第二个任务隐藏情境（M_SITREP hidden=1）。
     黑市要扫描才开放。
-    正确的工具应显示：B_MISSION 三行都有 de / de_t，隐藏事件 de_t=HIDDEN；两行有 chosen；
-    player 视图没有 expires_h 和 spawns，visibility=all 时 B_CLOCK 有三条 mission_expires。
+    正确的工具应显示：timeline 的 TL_MIS 有这三个任务，player 视图没有 exp_h，visibility=all 时三行都有。
     """
     log = MockLog()
     log.export(_guerrilla_world())
@@ -1765,9 +1763,8 @@ def doom_pressure():
     化身计时器在走（剧透 facility_doom_h / fortress_doom_h），新设施 1 周、报复 2 周。有“延缓化身计划”隐秘行动。
     一个秘密黑暗事件在准备中。RULES 给出设施计时区间等常量（指挥官难度）。刚打完一次天选者伏击任务：
     伏击保护期还剩 200 小时（RES_NETWORK.ambush_safe_h）。
-    正确的工具应显示：B_DOOM doom=9/12、fortress=2、facilities=6、没有 lose_timer；锁着的 B_DOOM_SRC
-    带 path（est=1）；player 视图 B_CLOCK 没有 facility_doom。
-    timeline：TL_DOOM full_min=0天(9+秘密≤2+设施≤2)（秘密事件按突破 +2、设施 +2 都算在此刻；没有 full_max）；
+    正确的工具应显示：timeline 的 TL_DOOM doom=9/12、fort=2、没有 lose_timer，player 视图没有 fac_h；
+    锁着的 TL_SRC 带 path（est=1）；TL_DOOM full_min=0天(9+秘密≤2+设施≤2)（秘密事件按突破 +2、设施 +2 都算在此刻；没有 full_max）；
     facility=东欧设施时 TL_HIT rm=3、full_min=34天(6+秘密≤2+设施≤2+要塞≤1+新设施≤2)（各计时推迟 672 小时）；
     visibility=all 时分别是 5天(9+秘密≤2+要塞≤1) 和 40天(…)，都带 spoiler=1。
     """
@@ -1782,9 +1779,8 @@ def doom_lose_timer():
     局面同 doom_pressure，但 AVATAR 有 lose_timer=13d5h20m 和 accelerating=1，计时器暂停，所以没有
     facility_doom_h / fortress_doom_h；黑暗事件界面这时不显示新设施周数，所以也没有 new_facility_weeks。
     导出后进了战术层（日志末尾一行 PHASE）。
-    正确的工具应显示：B_DOOM 有 lose_timer 和 accelerating；visibility=all 时也没有 facility_doom；
-    briefing 首行 after 是 PHASE，下一行提示导出已过时。
-    timeline 的 TL_DOOM 只有 lose_timer；facility=东欧设施时 TL_HIT 为 stops_timer=1、
+    正确的工具应显示：timeline 的 # after 行是 PHASE，并说明导出已过时；TL_DOOM 有 accel=1 和
+    lose_timer，没有 full_min；facility=东欧设施时 TL_HIT 为 stops_timer=1、
     resume_h=744(推迟672+宽限72)、full_min=31天(9+秘密≤2+设施≤2)：摧毁后进度 9/12，倒计时停下，
     计时器推迟 672 小时、再加宽限 72 小时（RULES.doom_grace_h）后恢复，打任务停止了加速。
     """
@@ -1803,8 +1799,7 @@ def chosen_near_level():
     局面：术士 knowledge_pct=72、俘虏了一名士兵（captor_id 指向术士，rescue_action_id 指向营救行动），
     狩猎进度 hunt_stage=2：第 II 部分进行中，第 III 部分被挡（另一个行动在进行），要求少校。
     天选者要塞任务锁着（M_CHOSEN 是术士，appear_pct=100）。刺客已知但情报低，猎人没遇到。
-    正确的工具应显示：B_CHOSEN 术士 knowledge=72 level=哨兵 to_next=3，month_end 是 76 收藏家并写明效果，
-    hunt_actions 两条，stronghold 带 locked，captured_ids 有被俘士兵；roster 不列被俘士兵。
+    正确的工具应显示：roster 不列被俘士兵。
     timeline 的 TL_CHOSEN 术士 know=72(哨兵)、me=76(收藏家)、cap1=92(收藏家)、hunt_next 两条
     （第 III 部分写成 …:8天:少校+，军衔名取 RULES.rank_names）、sh=…(锁)、hero_out=Omar#1006(执行隐秘行动中60h)。
     两名士兵在进行中的第 II 部分里（COVERT.hours=60），兵营状态和游戏一样是向上取整的 3 天；GU_CTX 和
@@ -1841,8 +1836,7 @@ def edge_empty():
     局面：只联络了一个地区，试验场和游击战术学院没建（status=no_facility），没有反抗军通讯；
     化身进度条还没出现（meter_hidden=1）；三名天选者都 known=0；只认识死神。没有 RULES。
     导出缺 scan_sites、black_market 和 projects 三段（模拟取不到）。普通兵种 ap 换成 ap_hidden。
-    正确的工具应显示：briefing 不报错，B_MISSING 列出 scan_sites 和 black_market；B_GTS status=no_facility；
-    B_CHOSEN 三行 known=0；B_COVERT 没有。
+    正确的工具应显示：timeline 不报错，没有 TL_SCAN，TL_CHOSEN 三行 known=0。
     """
     log = MockLog()
     log.export(_edge_world())

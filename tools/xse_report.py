@@ -7,8 +7,8 @@ Output rules shared by every report (FORMAT.md, 报告工具):
 - Lines are RECORD|key=value|..., with short keys shared by all reports (SHORT_KEYS).
 - A field with no value is left out. Lists are comma-separated in one key.
 - Values computed by game rules rather than read from the export carry est=1.
-- Values that use spoilers carry spoiler=1, and the last line names the spoiler fields that were read,
-  as in briefing. Fields not shown in the game UI are not named.
+- Values that use spoilers carry spoiler=1, and the last line names the spoiler fields that were read.
+  Fields not shown in the game UI are not named.
 - Records are read only through xse_query.Visible, so visibility="player" can never see a spoiler.
 """
 from datetime import datetime
@@ -115,6 +115,14 @@ SHORT_KEYS = {
     "stops_timer": "1 when destroying the facility ends the lose countdown, 0 when the meter stays full",
     "resume_h": "earliest hours until the paused Avatar timers tick again after the countdown ends (delay+grace)",
     "accel": "1 while the Avatar timers are accelerated (a mission expired)",
+    "promo": "soldiers whose promotion or perk choice waits, name#id",
+    "bond_up": "pairs that can form or raise a bond now, name#id+name#id(new level)",
+    "who": "the soldier in training, name#id",
+    "cards": "empty resistance order slots while cards are in hand (filled only in the month-end report)",
+    "locked_n": "number of locked missions",
+    "contact": "regions that can be contacted now, name(cost, scan days, 买不起 when not affordable)",
+    "here": "where the Avenger is; with the scan mode at a faction HQ",
+    "sites": "other scan sites, name#id(what one scan gives, hours of one scan); 黑市 with 开放 / 关闭",
     "sabotage": "1 when the Sabotage order is in a slot (-1 Avatar progress at each month end)",
     "fac_h": "hours until the next facility Avatar tick (spoiler)",
     "fort_h": "hours until the next fortress Avatar tick (spoiler)",
@@ -211,7 +219,7 @@ SHORT_KEYS = {
 
 
 class Line(xq._BLine):
-    """One report record. Same rules as briefing lines: empty values are skipped, spoiler=1 is added."""
+    """One report record. Empty values are skipped, and spoiler=1 is added when a spoiler was read."""
 
     def est(self):
         self.vis.est_used = True

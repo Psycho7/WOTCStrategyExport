@@ -47,7 +47,6 @@ def facility_id(path):
 # Player-view queries compared on the original and the stripped log. Each takes a log path and returns text.
 # Add new report tools here to cover them with the spoiler check.
 PLAYER_VIEWS = {
-    "briefing": lambda p: xq.briefing_text(log_path=p),
     "roster": lambda p: xq.roster_text(log_path=p),
     "get all": lambda p: xq.get_text(["all"], log_path=p),
     "get all --full": lambda p: xq.get_text(["all"], full=True, log_path=p),
@@ -129,7 +128,6 @@ class QueryToolTests(TempDirTest):
             calls = dict(PLAYER_VIEWS)
             calls.update({
                 "status": lambda p: xq.status_text(log_path=p),
-                "briefing all": lambda p: xq.briefing_text(log_path=p, visibility="all"),
                 "roster all": lambda p: xq.roster_text(log_path=p, visibility="all"),
                 "get all spoiler": lambda p: xq.get_text(["all"], log_path=p, visibility="spoiler"),
                 "read": lambda p: xq.read_text(log_path=p),
@@ -147,56 +145,31 @@ class QueryToolTests(TempDirTest):
                     out = fn(path)
                     self.assertTrue(out.strip())
 
-    def briefing(self, name, visibility="player"):
-        return xq.briefing_text(log_path=self.write_log(scenario_text(name), name), visibility=visibility)
-
     def test_squad_select(self):
         path = self.write_log(scenario_text("squad_select"))
-        out = xq.briefing_text(log_path=path)
-        self.assertRegex(out, r"B_MISSION\|[^\n]*Retaliation[^\n]*selected=1")
-        self.assertIn("B_SQUAD|max=6|max_from=gts|soldiers=20|ready=14|shaken=2|injured=2|covert=2", out)
-        self.assertEqual(len(re.findall(r"^B_UNAVAIL\|", out, re.M)), 6)
-        self.assertRegex(out, r"B_BOND\|")
+        out = tl.timeline_text(log_path=path)
+        self.assertIn("deploy=14", self.tl_line(out, "TL_RES"))
+        self.assertIn("|source_t=MissionSource_Retaliation|", out)
+        self.assertRegex(self.tl_line(out, "TL_UP"), r"\|bond_up=[^|]*#\d+\+[^|]*#\d+\(L\d\)")
+        self.assertRegex(self.tl_line(out, "TL_EV", "kind=灵能训练"), r"\|h=112\|kind=灵能训练\|n=灵魂之火\|who=")
         squad = xq.soldier_text("squad", log_path=path)
         self.assertEqual(len(re.findall(r"^SOLDIER\|[^\n]*\|in_squad=1", squad, re.M)), 6)
         self.assertIn("nick='双\\u007C刃=剑'", squad)  # the query keeps | escaped
         self.assertIn("selected_mission: ", xq.status_text(log_path=path))
 
     def test_guerrilla_pick(self):
-        out = self.briefing("guerrilla_pick")
-        ops = re.findall(r"^B_MISSION\|[^\n]*GuerillaOp[^\n]*$", out, re.M)
-        self.assertEqual(len(ops), 3)
-        self.assertTrue(all("de_t=" in o for o in ops))
-        self.assertEqual(sum("chosen_t=" in o for o in ops), 2)
-        self.assertNotIn("expires_h", out)
-        self.assertEqual(len(re.findall(r"kind=mission_expires", self.briefing("guerrilla_pick", "all"))), 3)
-
-    def test_doom(self):
-        out = self.briefing("doom_pressure")
-        self.assertIn("B_DOOM|doom=9/12|fortress=2|facilities=6", out)
-        self.assertRegex(out, r"B_DOOM_SRC\|[^\n]*locked=1\|path=")
-        self.assertNotIn("facility_doom", out)
-        timer = self.briefing("doom_lose_timer", "all")
-        self.assertIn("lose_timer=13d5h20m|accelerating=1", timer)
-        self.assertNotIn("kind=facility_doom", timer)
-        self.assertIn("after: PHASE", timer)
-
-    def test_chosen_near_level(self):
-        out = self.briefing("chosen_near_level")
-        line = next(l for l in out.splitlines() if "chosen_t=Chosen_Warlock" in l and l.startswith("B_CHOSEN"))
-        self.assertIn("knowledge=72|level=哨兵", line)
-        self.assertIn("to_next=3", line)
-        self.assertIn("month_end=76 收藏家", line)
-        self.assertIn("stronghold=", line)
-        self.assertIn("captured_ids=", line)
+        out = self.timeline("guerrilla_pick")
+        self.assertEqual(len(re.findall(r"^TL_MIS\|[^\n]*GuerillaOp", out, re.M)), 3)
+        self.assertNotIn("exp_h", out)
+        self.assertEqual(len(re.findall(r"^TL_MIS\|[^\n]*GuerillaOp[^\n]*\|exp_h=\d+[^\n]*spoiler=1$",
+                                        self.timeline("guerrilla_pick", "all"), re.M)), 3)
 
     def test_edge_empty(self):
-        out = self.briefing("edge_empty")
-        self.assertIn("B_MISSING|item=scan_sites", out)
-        self.assertIn("B_MISSING|item=black_market", out)
-        self.assertIn("B_GTS|status=no_facility", out)
-        self.assertEqual(len(re.findall(r"^B_CHOSEN\|chosen_id=\d+\|known=0$", out, re.M)), 3)
-        self.assertNotIn("B_COVERT", out)
+        """Sections that are missing leave their lines out; nothing is guessed."""
+        out = self.timeline("edge_empty")
+        self.assertNotIn("TL_SCAN", out)
+        self.assertNotIn("covert=", out)
+        self.assertEqual(len(re.findall(r"^TL_CHOSEN\|id=\d+\|known=0$", out, re.M)), 3)
 
     def timeline(self, name, visibility="player", facility=False):
         p = self.write_log(scenario_text(name), name)
@@ -262,11 +235,11 @@ class QueryToolTests(TempDirTest):
         self.assertIn("|appear=0(距上次天选者出场0个任务，满3个后才可能出场)|", self.tl_line(tl.timeline_text(log_path=p), "TL_CHOSEN", "id=360"))
 
     def test_timeline_cap(self):
-        """The player view stays within 1600 characters in every scenario, with a facility too."""
+        """The player view stays within 2300 characters in every scenario, with a facility too."""
         for name in xm.SCENARIOS:
             for facility in (False, True):
                 with self.subTest(scenario=name, facility=facility):
-                    self.assertLessEqual(len(self.timeline(name, facility=facility)), 1600)
+                    self.assertLessEqual(len(self.timeline(name, facility=facility)), 2300)
 
 
 class SpoilerLeakTests(TempDirTest):

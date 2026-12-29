@@ -27,7 +27,7 @@
   - mod 导出有变化时才升 `XSE_FORMAT_VERSION`，用来发现 mod 和工具对不上。变化指记录或字段的增删，以及含义变化。升级时同步更新 spec 的 `version`、`FORMAT.md` 和测试样本。
   - 导出不变、只改 spec 里的标记时不升，例如 `uiHidden`、`spoiler`。
   - 只把输出修成符合 FORMAT.md 的改动也不升。
-  - briefing 简报的输出变了，升 `xse_query.py` 的 `BRIEFING_VERSION`。
+  - 报告工具的输出变了，升 `tools/xse_<工具名>.py` 里的 `VERSION`。
 
 ## 仓库规则
 

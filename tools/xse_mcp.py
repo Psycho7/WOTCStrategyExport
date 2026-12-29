@@ -4,7 +4,7 @@
 # ///
 """Local stdio MCP server for WOTCStrategyExport.
 
-Exposes the status, get, soldier, roster, briefing, and explain commands from xse_query.py,
+Exposes the status, get, soldier, roster, and explain commands from xse_query.py,
 and the report tools sortie, timeline, covert, guerrilla, planning, and changes.
 Run with uv, which installs the dependency on first use:
     uv run tools/xse_mcp.py
@@ -45,11 +45,11 @@ mcp = MCPServer(
         "Output lines use RECORD|field=value|... format. "
         "Call explain with a record or field name, such as M_ENEMIES, M_ENEMIES.cached_fl, or "
         "in_squad, to read the matching part of the format documentation. "
-        "Call briefing to gather the facts for most strategic questions in one call; its header "
-        "also shows how old the export is. "
+        "For an open question such as what to do now, call timeline first. "
         "Call roster to list soldiers one line each. "
         "For one decision, call the report tool made for it: sortie (whom to bring and with what), "
-        "timeline (what is idle and what happens until the month end, the Avatar Project, the Chosen), "
+        "timeline (what is idle, what finishes when, missions, contacts, scan sites, the Avatar Project, "
+        "the Chosen), "
         "covert (covert actions before the month-end refresh), guerrilla (which guerrilla op to take), "
         "planning (remaining project needs against stock, what to sell). "
         "To see what is different since the last mission or an earlier export, call changes. Each gives only the facts "
@@ -164,40 +164,6 @@ def roster(
     return _run(xq.roster_text, top=top, visibility=visibility)
 
 
-@mcp.tool(structured_output=False, annotations=READ_ONLY)
-def briefing(
-    top: Annotated[int, Field(description="Number of soldiers in roster order treated as the main "
-                                          "force, using the same rule as roster. Only the count of "
-                                          "open chip slots (B_PCS) uses it.", ge=0)] = 20,
-    visibility: Annotated[Literal["player", "all"],
-                          Field(description="player (default): computed only from what the player can "
-                                            "know. all: also use spoilers; lines using them carry "
-                                            "spoiler=1.")] = "player",
-) -> str:
-    """Return a strategic briefing of the latest export in one call.
-
-    Covers:
-    - resources and a timeline sorted by hours;
-    - idle capacity: no lab research running, an idle proving ground, no covert action running,
-      idle engineers, and empty staff slots;
-    - every mission, covert actions (blocked ones in one line), contacts, and the cheapest contact
-      path to each locked doom source;
-    - scan sites and the black market;
-    - the Avatar Project, the Chosen (knowledge level and month-end +4), dark events with how long
-      they last, and resistance orders;
-    - schematics (unaffordable ones in one line), the gear soldiers carry, and GTS;
-    - squad size and readiness, soldiers who cannot deploy, promotions, bonds, and psi lab;
-    - weapon upgrades and chips: one count line each for idle ones in storage and open slots
-      (details in sortie, roster or get).
-
-    Reports only facts and values computed by game rules, with no advice or priorities.
-    A line has est=1 when the tool estimated a value by game rules because the export lacks it.
-    B_MISSING lines name what the export lacks.
-    Records start with B_*; call explain with names such as B_DOOM_SRC for details.
-    """
-    return _run(xq.briefing_text, top=top, visibility=visibility)
-
-
 ReportVisibility = Annotated[
     Literal["player", "all"],
     Field(description="player (default): only what the player can know. all: also use spoilers; lines "
@@ -246,11 +212,15 @@ def timeline(
                                                      "destroying it changes (TL_HIT).")] = None,
     visibility: ReportVisibility = "player",
 ) -> str:
-    """Return what is idle now and what happens until the month end, the Avatar Project, and the Chosen.
+    """Return the state of the strategy layer: what is idle, what finishes when, and what can be done next.
 
-    Covers resources; idle labs, proving ground, covert slot, engineers, and empty staff slots; events
-    until the month end in order (research done, soldiers back from covert actions, injury and will
-    recovery, the month end), with how many soldiers can deploy after each return; the Avatar Project
+    The tool to call for an open question such as what to do now. Covers resources; idle labs, proving
+    ground, covert slot, engineers, empty staff slots, and empty resistance order slots; waiting
+    promotions and bonds; what is running, in order (research, proving ground, psi training,
+    construction, the scan where the Avenger is, soldiers back from covert actions, injury and will
+    recovery until the month end, the month end), with how many soldiers can deploy after each return;
+    missions that can be launched or are about to expire (locked ones are only counted); contacts and
+    the regions that can be contacted, with cost; the other scan sites; the Avatar Project
     with doom per source, how to reach locked sources, and the earliest days the meter can fill by the
     game's rules, with what fills it (≤ marks worst-case assumptions); each Chosen with knowledge now,
     at month end, and after one more capture, what it does this month, the hunt, the stronghold, and

@@ -42,8 +42,8 @@ class McpTest(TempLogs):
             ("get", {"sections": ["all"], "ids": ["2"]}),
             ("explain", {"names": ["M_ENEMIES.cached_fl"]}),
         ])
-        self.assertEqual(sorted(tools), ["briefing", "changes", "covert", "explain", "get", "guerrilla", "planning", "roster",
-                                        "soldier", "sortie", "status", "timeline"])
+        self.assertEqual(sorted(tools), ["changes", "covert", "explain", "get", "guerrilla", "planning", "roster", "soldier",
+                                        "sortie", "status", "timeline"])
         self.assertTrue(all(t.annotations.read_only_hint for t in tools.values()))
         for r in (status, get, missing, soldier, one, explain):
             self.assertFalse(r.is_error)
@@ -59,13 +59,12 @@ class McpTest(TempLogs):
         for name in ("get", "soldier"):
             self.assertIn("visibility", tools[name].input_schema["properties"])
 
-    def test_briefing(self):
-        _, (player, full) = self.call([("briefing", {"top": 1}),
-                                       ("briefing", {"visibility": "all"})])
+    def test_report_visibility(self):
+        _, (player, full) = self.call([("timeline", {}), ("timeline", {"visibility": "all"})])
         self.assertFalse(player.is_error)
-        self.assertIn("top=1 visibility=player", player.content[0].text)
-        self.assertIn("B_RES|supplies=100|intel=5", player.content[0].text)
-        self.assertIn("top=20 visibility=all", full.content[0].text)
+        self.assertIn("| visibility=player", player.content[0].text)
+        self.assertIn("TL_RES|supplies=100|intel=5", player.content[0].text)
+        self.assertIn("| visibility=all", full.content[0].text)
 
     def test_error_is_text(self):
         (self.dir / "Launch.log").write_bytes(b"no exports\r\n")

@@ -785,6 +785,12 @@ def explain_text(names) -> str:
             if part:
                 out += [_section_text(sections, i) for i in part[:2]]
                 continue
+            # Not in any record row: return the lines of other sections that name it, such as the shared report keys.
+            lines = [f"{h}: {line.lstrip('- ')}" for s, h in zip(sections, headings) for line in s[1:]
+                     if not line.startswith("|") and word.search(line)]
+            if lines:
+                out += lines
+                continue
             out.append(f"# nothing in FORMAT.md for '{name}'. Records: {', '.join(rows)}. "
                        f"Sections: {', '.join(headings)}")
             continue

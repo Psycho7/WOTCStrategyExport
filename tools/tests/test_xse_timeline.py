@@ -315,13 +315,16 @@ class TimelineTest(unittest.TestCase):
             out = self.run_tl(scan_export(**kw))
             return out, [l for l in lines(out, "TL_EV") if "|kind=扫描|" in l]
         out, ev = scan()
-        self.assertEqual(ev, ["TL_EV|h=40|kind=扫描|id=600|n=Drop|rw=50 补给|est=1"])
+        self.assertEqual(ev, ["TL_EV|h=40|kind=扫描|id=600|n=Drop|rw=50 补给(全部 150 补给、9 天)|est=1"])
         self.assertEqual(one(out, "TL_SCAN"), "TL_SCAN|here=Drop|sites=Rumor#601(Scientist、96h)")
         self.assertNotIn("spoiler", out)
         out, ev = scan(at="region", market="needs_scan")
         self.assertEqual(ev, ["TL_EV|h=50|kind=扫描|id=2|n=Beta(联络)|est=1"])
-        self.assertEqual(one(out, "TL_SCAN"), "TL_SCAN|here=Beta|sites=Black Market#610(30h),Drop#600(50 补给、40h)"
+        self.assertEqual(one(out, "TL_SCAN"), "TL_SCAN|here=Beta|sites=Black Market#610(30h),Drop#600(50 补给、40h；全部 150 补给、9 天)"
                                               ",Rumor#601(Scientist、96h)")
+        # On the last scan of a supply drop one scan is all that is left.
+        ex = [l.replace("|supplies=150", "|supplies=50") for l in scan_export()]
+        self.assertIn("|rw=50 补给|", self.run_tl(ex))
         out, ev = scan(at="faction_hq", market="open")   # A round of intel mode gives intel.
         self.assertEqual(ev, ["TL_EV|h=10|kind=扫描|id=603|n=Reaper HQ|rw=情报|est=1"])
         self.assertIn("|here=Reaper HQ(Intel)|sites=Black Market#610(开放、30h),", one(out, "TL_SCAN"))

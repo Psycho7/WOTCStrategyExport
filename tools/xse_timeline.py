@@ -543,7 +543,8 @@ class Timeline(xr.Report):
                 return None
             h = xr.ints(site.use("scan_h"))
             hours(b, h).add("kind", "扫描").add("id", site.use("site_id")).add("n", site.use("name"))
-            b.add("rw", self.site_reward(site))
+            left = self.drop_left(site)
+            b.add("rw", f"{self.site_reward(site)}({left})" if left else self.site_reward(site))
         elif region is not None and region.get("scan_hours"):
             h = xr.ints(region.use("scan_hours"))
             hours(b, h).add("kind", "扫描").add("id", region.use("region_id")).add("n", self.region_scan(region))
@@ -563,6 +564,16 @@ class Timeline(xr.Report):
         if s.get("kind") == "faction_hq":
             return "情报" if s.get("mode_t") == "ResistanceMode_Intel" else None
         return s.use("reward", None)
+
+    @staticmethod
+    def drop_left(s):
+        """Return what is left of a supply drop and the days to take it all, as the map shows it.
+
+        None on the last scan, where one scan is all that is left, and for the other sites.
+        """
+        if s.get("kind") != "supply_drop" or not s.get("next_supplies") or s.get("supplies") == s.get("next_supplies"):
+            return None
+        return f"全部 {s.use('supplies')} 补给、{s.use('scan_days')} 天"
 
     def scan_line(self):
         """TL_SCAN: where the Avenger is, and the other scan sites with what they give and the hours of one scan.
@@ -586,7 +597,9 @@ class Timeline(xr.Report):
                 parts.append({"open": "开放", "closed": "关闭"}.get(bm.get("state")))
             if s.get("scan_h"):
                 parts.append(f"{s.use('scan_h')}h")
-            sites.append(f"{s.use('name')}#{s.use('site_id')}({'、'.join(p for p in parts if p)})")
+            text = "、".join(p for p in parts if p)
+            left = self.drop_left(s)
+            sites.append(f"{s.use('name')}#{s.use('site_id')}({text}{'；' + left if left else ''})")
         for r in self.recs("REGION"):   # A contact or outpost scan that was started and then left.
             if r.get("scan") and r is not region:
                 sites.append(f"{self.region_scan(r)}({r.use('scan_hours')}h)")

@@ -43,7 +43,6 @@ SHORT_KEYS = {
     "will": "current/max will",
     "kills": "kills as the soldier panel shows them, (晋升a/b) = kills counted for promotion (with assists, "
              "covert action kills …) and the number the next rank needs; no (…) at the highest rank",
-    "inj": "days until healed",
     "aim": "aim",
     "psi": "psi offense",
     "abil": "learned abilities (display names)",
@@ -81,7 +80,6 @@ SHORT_KEYS = {
     "sitrep": "negative sitreps, name:effect, separated by ';' (隐藏 = the mission hides its sitreps)",
     "can_launch": "0 when the mission cannot be launched",
     "launch_block": "why the mission cannot be launched",
-    "launch": "1 when the mission can be launched now",
     "path": "cheapest chain of regions to contact, with intel costs",
     "types": "enemy types, display name/template name (未知 = not seen yet)",
     "unknown": "number of enemy types not yet seen",
@@ -99,7 +97,6 @@ SHORT_KEYS = {
     "me": "Chosen knowledge after the month-end gain",
     "cap1": "Chosen knowledge after one more captured soldier",
     "scalar": "multiplier on the Chosen's knowledge gains (CHOSEN.kn_scalar)",
-    "to100": "knowledge points left to the maximum",
     "act": "the Chosen's current action",
     "counter": "whether the Chosen action can be countered (可挡 / 挡不了), with the counter action ids",
     "hunt": "Chosen hunt stage, n/RULES.hunt_steps",

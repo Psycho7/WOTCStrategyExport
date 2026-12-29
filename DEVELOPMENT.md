@@ -119,7 +119,7 @@ War of the Chosen SDK 装好后，还不能直接用命令行编译。先备份�
 | `CovertAction.CanActionBeDisplayed()` | 对主线和"需要可用"类行动，会调用奖励模板的 `IsRewardAvailableFn`。工程师和科学家奖励的这个函数在人员多时会 `Roll()` | 自己重写这个判断，只调用 7 个已确认只读的原版检查。其他 mod 加的奖励检查跳过，并标 `availability_unchecked=1` |
 | `StrategyCard.CanBeRemoved()` | 建临时游戏状态 | 不导出这一项 |
 | Highlander 的 `Unit.RealizeItemSlotsCount()` | 直接改传进来单位的属性，而军械库传的是 history 里的对象。mod 按原版源码编译，本来调不到它，这里记下来防止以后改用 Highlander 编译时误用 | 读 `GetCurrentStat(eStat_UtilityItems)` |
-| `UpdateSelectedMissionData`、`CacheSelectedMissionData` | 影子室的敌人信息在玩家打开任务界面时才生成，会掷随机数并提交游戏状态 | 只读游戏已经缓存的数据。没有缓存时输出 `status=not_cached` |
+| `UpdateSelectedMissionData`、`CacheSelectedMissionData` | 暗影舱的敌人信息在玩家打开任务界面时才生成，会掷随机数并提交游戏状态 | 只读游戏已经缓存的数据。没有缓存时输出 `status=not_cached` |
 | `Unit.HasSoldierAbility`，以及调用它的 `HasAvailablePerksToAssign`、`HasPurchasedPerkAtRank`、`MeetsAbilityPrerequisites` | native 且不是 const，看不到函数体，没法确认有没有副作用 | 晋升判断和灵能训练可选技能改为查 `GetEarnedSoldierAbilities()`。晋升判断包括 `perk_available` 和 `S_PERK`；灵能可选技能即 `S_PSI_NEXT`。原版 `UIChoosePsiAbility.GetAbilities` 用 HasSoldierAbility 判断是否已学。注意 v8 的 `grenade_slot`、`ammo_slot`、`heavy_slot` 用的 `HasGrenadePocket` 等内部仍会调用它 |
 | `AlienHQ.GetFacilityDoomHours()` | 用 `SYNC_RAND` 掷下一段外星设施化身计时 | 只读 `FacilityDoomIntervalEndTime` / `FortressDoomIntervalEndTime` |
 | `Haven.GetScanIntelReward()` | 用 `SYNC_RAND` 掷派系总部扫描给的情报数 | 不导出这个数 |
@@ -127,15 +127,19 @@ War of the Chosen SDK 装好后，还不能直接用命令行编译。先备份�
 | `BlackMarket.UpdateTechRushItems()`、`BlackMarket.UpdateHuntChosenItems()` | 购买界面打开时调用，会改货物列表和价格，再提交游戏状态 | 只读存着的 `ForSaleItems`。用只读的 `Tech.CanBeRushed` 判断，已研究完或不能再加速的加速研究标 `stale=1` |
 | `UIChosenInfo`、`UIAdventOperations` 的初始化 | 打开界面时会提交事件状态来触发剧情语音。黑暗事件卡片在 `bChosenActionEvent` 时也会提交 | 只读数据，不调用界面函数。另外 `AlienHQ.bHasSeenDoomMeter` 由界面自己写，mod 不写 |
 
-打开下面这些界面时，history 序号也会增加。这是游戏自己提交的游戏状态，不是本 mod 造成的。导出发生在提交之后，详见 FORMAT.md 的"触发"：
+打开下面这些界面时，history 序号也会增加。这是游戏自己提交的游戏状态，不是本 mod 造成的：
 
-- 选择研究：提交 `OpenChooseResearch`；科研树耗尽时 `GetAvailableTechsForResearch` 随机选突破科研并提交。
-- 黑市购买：重算加急科研的价格并提交。
-- 黑市出售：给还没定价的物品随机定价并提交。
-- 抵抗报告：提交月度报告的叙事事件。
-- 抵抗命令：每次打开都提交 "Policy Screen Init"。
-- 隐秘行动：每次打开都提交叙事事件，其中有随机数。
-- 晋升：打开之前游戏先调用 `PromoteSoldier` 完成晋升并提交。
+| 界面 | 游戏提交了什么 |
+|---|---|
+| 选择研究 | 每次打开都提交 `OpenChooseResearch`。没有可研究的科研、也没有存着的突破科研时，还会随机选一个突破科研并提交 |
+| 黑市购买 | 每次打开都提交一次：重算加速研究的价格，并下架用不上的天选者情报 |
+| 黑市出售 | 有物品还没定价时随机定价并提交 |
+| 抵抗报告 | 化身尸检完成之前，打开时提交议会发言的事件 |
+| 抵抗命令 | 打开前提交 `OnViewStrategyPolicies`；打开时提交 "Policy Screen Init"，记下当前的命令卡槽。有新命令卡或第一次打开时，还会弹窗并提交 |
+| 隐秘行动 | 每次打开都提交叙事事件，其中有随机数。打开时弹了教程的，等教程关掉、界面第一次重新获得焦点时才提交 |
+| 晋升（三种） | 打开之前游戏先调用 `PromoteSoldier` 完成晋升并提交，包括随机分配兵种、技能 |
+
+导出一般在提交之后。抵抗命令和隐秘行动在界面自己的 OnInit 里提交，要等界面加载完。月初报告这类流程里，地球仪先重新获得焦点，游戏才推入这两个界面，加载超过 0.75 秒时会先导出一次提交前的 `_focus`，再导出一次提交后的 `_open`。
 
 ## 验证方法
 
@@ -152,7 +156,7 @@ War of the Chosen SDK 装好后，还不能直接用命令行编译。先备份�
 | 晋升和能力点 | 兵营士兵头部看战斗智力和 AP、兵营列表的晋升图标、普通兵种的晋升界面、训练中心里英雄和普通兵种各一个晋升界面 | `ap` / `ap_hidden`；`can_rank_up`、`perk_available` 和晋升图标；每格自己算的 `ap_cost` 和 `can_buy` 是否和图标颜色一致；`S_PERK` 和 `S_PERK_HIDDEN` 的分界是否和界面能看到的格子一致 |
 | 设施格位置 | "建造设施"模式下的设施格 | 四个角的 `col`，即 map 3、5、12、14 |
 | 事件列表 | 地球仪右侧的事件列表 | 条目、顺序、文字和天数 |
-| 装备和特质 | 军械库的装备界面、武器改装界面、神经芯片植入界面、技能列表切换到特质、游击战术学院 | 通用物品格数和已用格数；配件槽"剩余/总数"；特质列表；学院每项的费用和能不能买 |
+| 装备和特质 | 军械库的装备界面、武器改装界面、神经芯片植入界面、技能列表切换到特质、游击战术学校 | 通用物品格数和已用格数；配件槽"剩余/总数"；特质列表；学院每项的费用和能不能买 |
 | 士兵属性 | 军械库的士兵面板。穿特殊护甲的、有技能加成的和灵能兵各一个，技能加成例如掷弹兵的护甲衬垫 | 每项"值+加成"是否和 `<属性>`、`_abil`、`_gear` 对得上 |
 | 羁绊进度 | 士兵羁绊界面的表头和列表、兵营列表的羁绊图标 | 进度条长度和 cohesion / threshold；契合度文字和 compat_label；"创造羁绊"按钮和 `ready=1` |
 | 外星统治者 | 没有战略层界面，对照玩家自己的战术层经历 | 见过、打死的统治者和 `RULER` 一致 |
@@ -183,11 +187,11 @@ War of the Chosen SDK 装好后，还不能直接用命令行编译。先备份�
   - 化身计划完成后的 `lose_timer`，以及进度条出现前的 `meter_hidden=1`。
   - 要塞的化身进度在地图上不单独显示，只能从总数推算。
 - **科研**：
-  - 影子室研究列表。
+  - 暗影舱研究列表。
   - 各科研的天数，目前只核对过界面上直接显示的两项。
   - 试验场队列 `PG_QUEUE`。
   - research、proving_ground、threats 的 `SECTION` 的 `count`。只有个别条目取不到游戏状态或模板时，它才会和按引用个数算的结果不同，验证用的存档里没碰到。
-- **任务**：任务在影子室建成前出击过、没打下来且仍在地图上。影子室建成后，如果不打开任务界面就导出，没验证会不会出现 `status=ok`、`shadow_count` 为空但 `count` 有数字。
+- **任务**：任务在暗影舱建成前出击过、没打下来且仍在地图上。暗影舱建成后，如果不打开任务界面就导出，没验证会不会出现 `status=ok`、`shadow_count` 为空但 `count` 有数字。
 - **战役和时间线**：
   - 计时器挂在旧的 HQPRES 上时，读档或切换战术层与战略层会怎样。源码里得不出结论，因为实现在 native 里，不知道计时器会不会丢或报错。从编队界面立刻出击、读档、从战术层回来这几次换地图时，都没有挂着的计时器，没丢导出也没报错，但这种情况本身还没触发。
   - 读另一个战役的存档：预期 `campaign_changed=1`，该战役第一次导出 `rewind=0`。
@@ -197,7 +201,7 @@ War of the Chosen SDK 装好后，还不能直接用命令行编译。先备份�
 - **触发**：
   - 月末报告里的天选者活动页 `UIResistanceReport_ChosenEvents`、新命令卡弹窗、教程弹窗：先出 SKIP、关掉后再出 `_focus` 的路径。
   - 晋升界面弹出确认框时的同一条路径。
-  - 影子室资料库 `UIShadowChamberArchives`：应该没有输出。
+  - 暗影舱资料库 `UIShadowChamberArchives`：应该没有输出。
 - **脚本**："文档"被 OneDrive 重定向时，`xse_query.py` 和 `xse_format.py` 用 `SHGetFolderPathW` 取默认日志路径的情况。
 - **装备和特质**（v8）：
   - 刚换过护甲、还没打开过军械库的士兵：`util_slots` 是否已更新。Highlander 的装备界面每次打开前都会重算格数，而导出读的是存着的值。
@@ -292,7 +296,7 @@ War of the Chosen SDK 装好后，还不能直接用命令行编译。先备份�
     - 什么都没改就关掉，history 没变时应为 `SKIP reason=unchanged`。
     - 在军械库里读档或回主菜单，不应报错。
   - `rank_kills`、`rank_kills_next`：士兵快晋升时看 `rank_kills` 达到 `rank_kills_next` 后是否出现 `can_rank_up`。
-  - `crew_t`：和影子室面板的敌人列表逐项对照，面板显示"未知敌人"的应为 `Unknown`。
+  - `crew_t`：和暗影舱面板的敌人列表逐项对照，面板显示"未知敌人"的应为 `Unknown`。
   - `DARK_EVENT` 的 `dur_d`、`until_supply_drop`、`infinite`：和模板配置对照。`end_h` 要和黑暗事件实际生效、结束的时刻对照。"冷酷地平线"没启用过。
 - **`changes` 工具**：
   - 已对照：默认基准；一次任务后疲惫的士兵和结算界面一致；资源、物品和化身进度与日志里的原始记录一致。

@@ -23,6 +23,7 @@ TOOLS = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(TOOLS))
 
 import xse_query as xq  # noqa: E402
+import xse_report as xr  # noqa: E402
 
 V = xq.load_spec()["version"]   # Single format version supported by these tools.
 BEGIN = (f"BEGIN|v={V}|seq={{seq}}|trigger=avenger_open|date=2035-03-01T07:00|history=100|realtime=3|load=1"
@@ -798,10 +799,10 @@ class UsabilityTest(TempLogs):
 
     def test_explain(self):
         cached_fl = xq.explain_text(["M_ENEMIES.cached_fl"])
-        self.assertIn("M_ENEMIES: cached_fl（", cached_fl)
+        self.assertIn("cached_fl 为", cached_fl)
         self.assertFalse([l for l in cached_fl.splitlines() if l.endswith("；")], cached_fl)
         self.assertTrue(xq.explain_text(["M_ENEMIES"]).startswith("| `M_ENEMIES` |"))
-        self.assertTrue(xq.explain_text(["影子室数据"]).startswith("## 影子室数据"))
+        self.assertTrue(xq.explain_text(["暗影舱数据"]).startswith("## 暗影舱数据"))
         nothing = xq.explain_text(["zzz"])
         self.assertIn("# nothing in FORMAT.md for 'zzz'", nothing)
         self.assertIn("visibility（剧透）", nothing)
@@ -828,6 +829,90 @@ class UsabilityTest(TempLogs):
             if len(cells) > 3 and not set(cells[1].strip()) <= set("-") and cells[1].strip() != "段":
                 counted[cells[1].strip()] = re.findall(r"`([A-Z][A-Z0-9_]*)`", cells[2])
         self.assertEqual(counted, spec["sections"])
+
+    # Field groups that FORMAT.md defines in "共用字段" and record rows name as one word.
+    FIELD_GROUPS = {"时间字段": ("hours", "days", "time", "instant"),
+                    "费用字段": ("cost", "cost_t", "afford"),
+                    "科研标记": ("instant", "breakthrough", "inspired", "repeatable", "autopsy")}
+
+    def _record_doc(self, rtype, rows, sections):
+        """Return a record's FORMAT.md rows plus what they refer to: 字段同 `X` rows and 见上文/见下文"heading" sections."""
+        text = "\n".join(rows[rtype])
+        parts = [text] + [r for other in re.findall(r"字段同 `([A-Z_]+)`", text) for r in rows[other]]
+        headings = [s[0].lstrip("#").strip() for s in sections]
+        parts += [xq._section_text(sections, headings.index(h)) for h in re.findall(r'见[上下]文"([^"]+)"', text)]
+        return "\n".join(parts)
+
+    @staticmethod
+    def _spec_fields(rule):
+        cases = list(rule.get("variants", {}).get("cases", {}).values())
+        return {f for part in [rule] + cases for f in part["required"] + part["optional"]}
+
+    @staticmethod
+    def _names(text, field):
+        return re.search(rf"(?<![A-Za-z0-9_]){re.escape(field)}(?![A-Za-z0-9_])", text)
+
+    def test_every_field_is_documented(self):
+        """Verify every spec field is named in its record's row, or in the row, section, or field group it refers to."""
+        rows, sections = xq._format_doc()
+        shared = xq.explain_text(["共用字段"])
+        for group, fields in self.FIELD_GROUPS.items():
+            line = next(l for l in shared.splitlines() if l.startswith(f"- {group}："))
+            self.assertEqual([f for f in fields if not self._names(line, f)], [], group)
+        missing = []
+        for rtype, rule in xq.load_spec()["records"].items():
+            text = self._record_doc(rtype, rows, sections)
+            named = {f for group, fields in self.FIELD_GROUPS.items() if group in text for f in fields}
+            for field in self._spec_fields(rule) - named:
+                base = re.match(r"(.+)(_abil|_gear)$", field)   # SOLDIER writes these as `<属性>_abil`.
+                if not (self._names(text, field)
+                        or base and f"<属性>{base[2]}" in text and self._names(text, base[1])):
+                    missing.append(f"{rtype}.{field}")
+        self.assertEqual(missing, [])
+
+    def test_no_unknown_field_in_the_record_table(self):
+        """Verify rows name no removed field: snake_case words, and x of `x=1`, must be spec fields."""
+        rows, _ = xq._format_doc()
+        records = xq.load_spec()["records"]
+        known = {f for rule in records.values() for f in self._spec_fields(rule)}
+        unknown = []
+        for rtype in records:
+            text = "\n".join(rows[rtype])
+            words = re.findall(r"`([a-z][a-z0-9_]*)=", text)
+            words += re.findall(r"(?<![A-Za-z0-9_])[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?![A-Za-z0-9_])",
+                                re.sub(r"`[^`]*`", " ", text))
+            unknown += [f"{rtype}: {w}" for w in words if w not in known]
+        self.assertEqual(unknown, [])
+
+    def test_every_report_key_is_documented(self):
+        """Verify the 报告工具 section names every short key and explain finds each one."""
+        text = xq.explain_text(["报告工具"])
+        self.assertEqual([k for k in xr.SHORT_KEYS if not self._names(text, k)], [])
+        self.assertEqual([k for k in xr.SHORT_KEYS if "# nothing in FORMAT.md" in xq.explain_text([k])], [])
+
+    def test_hidden_and_spoiler_fields_are_marked(self):
+        """Verify the sentence naming a uiHidden field says 界面不显示 or 剧透, and a spoiler field's says 剧透."""
+        rows, sections = xq._format_doc()
+        unmarked = []
+        for rtype, rule in xq.load_spec()["records"].items():
+            row = "\n".join(rows[rtype])
+            if rule.get("spoilerRecord"):
+                if "整条是剧透" not in row:
+                    unmarked.append(rtype)
+                continue
+            text = self._record_doc(rtype, rows, sections)
+            spoiler = set(rule.get("spoiler", ()))
+            for field in sorted(spoiler | set(rule.get("uiHidden", ()))):
+                marks = ("剧透",) if field in spoiler else ("界面不显示", "剧透")
+                if "整条界面不显示" in row and field not in spoiler:
+                    continue
+                # In a section's own field table the first cell names the field and the whole line is about it.
+                sentences = [s for line in text.splitlines() if self._names(line, field)
+                             for s in ([line] if self._names("|".join(line.split("|")[:2]), field)
+                                       else re.split("[。；]", line)) if self._names(s, field)]
+                if not any(m in s for s in sentences for m in marks):
+                    unmarked.append(f"{rtype}.{field}")
+        self.assertEqual(unmarked, [])
 
     def test_format_headings_unique(self):
         """Verify all FORMAT.md headings are unique because explain looks up sections by heading."""

@@ -76,6 +76,7 @@ class Log:
     backup: bool = False                        # True for Launch-backup-*.log from an earlier game process
     note: str | None = None                     # the "# ..." warning line when locate falls back to a backup
     opened: datetime | None = None              # local time from "Log file open, 12/16/26 18:36:56"
+    phase_after: list = field(default_factory=list)  # per block: True when a PHASE line comes before the next block
     begin_secs: list = field(default_factory=list)  # each block's "[0728.81]" timestamp, in seconds after opened
 
 
@@ -109,11 +110,14 @@ def scan_log(path: Path) -> Log:
             secs = float(m[1]) if m[1] else None
         if body.startswith(("SKIP|", "PHASE|")):  # SKIP and PHASE sit outside blocks; keep them even after an unfinished BEGIN.
             log.after.append(body)
+            if body.startswith("PHASE|") and log.blocks:
+                log.phase_after[-1] = True
         if cur is not None:
             cur.append(body)
             if body.startswith("END|"):
                 log.blocks.append(cur)
                 log.begin_secs.append(secs)
+                log.phase_after.append(False)
                 log.after, cur = [], None
     log.open_block = cur is not None
     return log
@@ -316,11 +320,12 @@ def _show(ex, r, visibility, out, marks, omitted=None):
     return True
 
 
-def _footer(marks):
-    spoilers, hidden = marks
+def _footer(marks, hidden=True):
+    """Return the spoiler note, and with hidden the note on fields the game UI does not show."""
+    spoilers, ui_hidden = marks
     return ((["# spoilers (the player cannot know these in the game): " + ", ".join(spoilers)] if spoilers else [])
-            + (["# not shown in the game UI (may differ from the screen; see FORMAT.md): " + ", ".join(hidden)]
-               if hidden else []))
+            + (["# not shown in the game UI (may differ from the screen; see FORMAT.md): " + ", ".join(ui_hidden)]
+               if hidden and ui_hidden else []))
 
 
 def _latest(log_path, keys=("v", "seq", "load", "date", "screen", "trigger", "selected_mission")):
@@ -358,6 +363,7 @@ _AFTER_HINTS = {
     "unchanged": "the game state's history had not changed at that moment",
     "not_on_trigger_screen": "the player was on a screen that does not export; things may have changed since",
     "not_in_strategy": "the game was not in the strategy layer",
+    "in_flight": "the Avenger or the Skyranger was flying; an export follows after landing, unless a mission starts",
 }
 
 
@@ -818,6 +824,8 @@ def roster_lines(ex, vis, top):
             _field(f, "comint", _pv(s.use("comint")))
             _field(f, "ap", s.use("ap"))
             _field(f, "ap_hidden", s.use("ap_hidden"))
+            for k in ("kills", "rank_kills", "rank_kills_next"):
+                _field(f, k, s.use(k) if k in s else None)
             items = [k for k in (vis.fields(r) for r in kids if r.type == "S_ITEM") if k is not None]
             by_slot = {}
             for it in items:
@@ -848,6 +856,8 @@ def roster_lines(ex, vis, top):
             _field(f, "status_unit", _pv(s.use("status_unit")))
             _field(f, "can_deploy", s.use("can_deploy"))
             _field(f, "mental", _pv(s.use("mental")))
+            for k in ("kills", "rank_kills", "rank_kills_next"):
+                _field(f, k, s.use(k) if k in s else None)
             lines.append("|".join(["ROSTER_REST"] + f))
     return lines
 
@@ -881,7 +891,7 @@ def roster_text(top=20, log_path=None, visibility="player") -> str:
 # rules (marked est=1). No advice, priorities, or thresholds.
 # ---------------------------------------------------------------------------------------------
 
-BRIEFING_VERSION = 4
+BRIEFING_VERSION = 5
 
 # Effect of filling each empty staff slot (FORMAT.md, 战略概览).
 # Source: FillFn in X2StrategyElement_DefaultStaffSlots, _XpackStaffSlots, and _DLC_Day90StaffSlots;
@@ -1284,11 +1294,18 @@ class _Briefing:
             self.out.append(b.text())
 
     def gear(self):
+        poor = []
         for bld in self.recs("BUILD"):
             if bld.get("one_time") == "1" and bld.get("item_t", "").endswith("_Schematic"):
+                if bld.get("afford") == "0":
+                    bld.use("afford")
+                    poor.append(bld.use("item"))
+                    continue
                 self.out.append(self.line("B_SCHEM").add("item", bld.use("item")).add("item_t", bld.use("item_t"))
                                 .add("cost", bld.use("cost", None)).add("afford", bld.use("afford", None))
                                 .add("can_build", bld.use("can_build", None)).add("req", bld.use("req", None)).text())
+        if poor:
+            self.out.append(self.line("B_SCHEM").add("afford", 0).add("cnt", len(poor)).add("items", poor).text())
         soldiers = self.soldiers
         for slot, name in (("eInvSlot_PrimaryWeapon", "primary"), ("eInvSlot_SecondaryWeapon", "secondary"),
                            ("eInvSlot_Armor", "armor")):
@@ -1403,37 +1420,29 @@ class _Briefing:
     def upgrades(self, soldiers):
         r = self.one("RESOURCES") or {}
         idle = [i for i in self.recs("INV") if i.get("cat") == "Upgrade"]
-        b = self.line("B_UPGRADE").add("kind", "summary").add("idle", sum(_int(i.get("qty"), 1) for i in idle))
-        b.add("modular_weapons", r.use("modular_weapons", None) if r else None)
-        b.add("reuse_upgrades", r.use("reuse_upgrades", None) if r else None)
-        self.out.append(b.text())
-        for i in idle:
-            self.out.append(self.line("B_UPGRADE").add("kind", "idle").add("item", i.use("item"))
-                            .add("item_t", i.use("item_t")).add("qty", i.use("qty")).text())
+        open_slot = 0
         for s, sub in soldiers:
             for it in sub.get("S_ITEM", []):
                 if it.get("upg_slots") and _int(it.get("upg_used")) < _int(it.get("upg_slots")):
-                    self.out.append(self.line("B_UPGRADE").add("kind", "open_slot").add("item", it.use("item"))
-                                    .add("item_t", it.use("item_t"))
-                                    .add("upg", f"{it.use('upg_used', '0')}/{it.use('upg_slots')}")
-                                    .add("owner_id", s.use("id")).add("owner", s.use("name")).text())
+                    it.use("upg_slots")
+                    open_slot += 1
+        b = self.line("B_UPGRADE").add("idle", sum(_int(i.use("qty"), 1) for i in idle)).add("open_slot", open_slot)
+        b.add("modular_weapons", r.use("modular_weapons", None) if r else None)
+        b.add("reuse_upgrades", r.use("reuse_upgrades", None) if r else None)
+        self.out.append(b.text())
 
     def pcs(self, soldiers):
         r = self.one("RESOURCES") or {}
         idle = [i for i in self.recs("INV") if i.get("cat") == "CombatSim"]
-        b = self.line("B_PCS").add("kind", "summary").add("idle", sum(_int(i.get("qty"), 1) for i in idle))
+        open_slot = 0
+        for s, sub in soldiers[:self.top]:
+            used = sum(1 for it in sub.get("S_ITEM", []) if it.get("slot") == "eInvSlot_CombatSim")
+            if _int(s.get("pcs_slots")) > used:
+                s.use("pcs_slots")
+                open_slot += 1
+        b = self.line("B_PCS").add("idle", sum(_int(i.use("qty"), 1) for i in idle)).add("open_slot", open_slot)
         b.add("reuse_pcs", r.use("reuse_pcs", None) if r else None)
         self.out.append(b.text())
-        for i in idle:
-            self.out.append(self.line("B_PCS").add("kind", "idle").add("item", i.use("item"))
-                            .add("item_t", i.use("item_t")).add("qty", i.use("qty")).text())
-        for s, sub in soldiers[:self.top]:
-            slots = _int(s.get("pcs_slots"))
-            used = sum(1 for it in sub.get("S_ITEM", []) if it.get("slot") == "eInvSlot_CombatSim")
-            if slots > used:
-                self.out.append(self.line("B_PCS").add("kind", "open_slot").add("id", s.use("id"))
-                                .add("name", s.use("name")).add("rank", s.use("rank"))
-                                .add("pcs", f"{used}/{s.use('pcs_slots')}").text())
 
     # --- geoscape ------------------------------------------------------------------------------
     def regions(self):
@@ -1631,7 +1640,12 @@ class _Briefing:
         else:
             b.add("busy", "none").add("month_end_h", me_h).add("est", "1" if me_est else None)
         self.out.append(b.text())
+        blocked = []
         for c in covert:
+            if c.get("status") == "blocked":
+                c.use("status")
+                blocked.append(f"{c.use('action')}#{c.use('action_id')}")
+                continue
             ranks = [_int(s.get("min_rank")) for s in staff.get(c.get("action_id"), [])
                      if s.get("min_rank") and s.get("required") == "1"]
             self.out.append(self.line("B_COVERT").add("action_id", c.use("action_id")).add("action", c.use("action"))
@@ -1640,13 +1654,18 @@ class _Briefing:
                             .add("days", c.use("days", None)).add("can_begin", c.use("can_begin", None))
                             .add("min_rank", max(ranks) if ranks else None).add("reward", c.use("reward", None))
                             .add("risks", c.use("risks", None)).text())
+        if blocked:
+            self.out.append(self.line("B_COVERT").add("status", "blocked").add("cnt", len(blocked))
+                            .add("actions", blocked).text())
 
     def dark(self):
         for d in self.recs("DARK_EVENT"):
             self.out.append(self.line("B_DARK").add("de_id", d.use("de_id")).add("list", d.use("list"))
                             .add("de", d.use("de")).add("de_t", d.use("de_t", None)).add("secret", d.use("secret", None))
                             .add("reveal_cost", d.use("cost", None) if d.get("secret") == "1" else None)
-                            .add("chosen", d.use("chosen", None)).text())
+                            .add("chosen", d.use("chosen", None)).add("dur_d", d.use("dur_d", None))
+                            .add("until_supply_drop", d.use("until_supply_drop", None))
+                            .add("infinite", d.use("infinite", None)).add("end_h", d.use("end_h", None)).text())
 
     def orders(self):
         empty = [o for o in self.recs("R_ORDER") if o.get("empty") == "1"]
@@ -1672,7 +1691,7 @@ class _Briefing:
         self.gts()
         self.soldiers_topics()
         return self.header() + self.out + self.missing + [
-            "# est=1: computed from the export by the game's rules (FORMAT.md, 战略概览)"] + _footer(self.vis.marks)
+            "# est=1: computed from the export by the game's rules (FORMAT.md, 战略概览)"] + _footer(self.vis.marks, hidden=False)
 
 
 def briefing_text(top=20, log_path=None, visibility="player") -> str:
@@ -1684,7 +1703,7 @@ def briefing_text(top=20, log_path=None, visibility="player") -> str:
     return "\n".join(_Briefing(log, ex, visibility, max(0, int(top))).build()) + "\n"
 
 
-REPORTS = ("sortie", "timeline", "covert", "guerrilla", "planning")
+REPORTS = ("sortie", "timeline", "covert", "guerrilla", "planning", "changes")
 
 
 def _report(name, log_path=None, visibility="player", **params) -> str:
@@ -1749,6 +1768,11 @@ def main(argv=None) -> int:
     pl.add_argument("--kind", choices=("lab", "shadow", "pg", "schematic", "facility", "upgrade", "gts", "repeat",
                                        "sell"),
                     help="List every remaining project of this kind (sell: every item the black market buys).")
+    ch = sub.add_parser("changes", parents=[common],
+                        help="Report: what changed from an earlier export to the latest one.")
+    ch.add_argument("--base", metavar="SEQ@DATE",
+                    help="Export to compare from, such as 415@2035-11-17T19:41 (seq and date from the first line "
+                         "of any report). Default: the last export before the last tactical mission.")
     e = sub.add_parser("explain", help="Show FORMAT.md notes for records, fields, or sections.")
     e.add_argument("names", nargs="+",
                    help="Names to explain: a record (SOLDIER), a field (M_ENEMIES.cached_fl or bare name), "
@@ -1768,6 +1792,7 @@ def main(argv=None) -> int:
                 "covert": lambda: _report("covert", a.log_path, a.visibility),
                 "guerrilla": lambda: _report("guerrilla", a.log_path, a.visibility, top=a.top),
                 "planning": lambda: _report("planning", a.log_path, a.visibility, kind=a.kind),
+                "changes": lambda: _report("changes", a.log_path, base=a.base),
                 "explain": lambda: explain_text(a.names)}[a.cmd]()
     except XseError as e:
         print(e)

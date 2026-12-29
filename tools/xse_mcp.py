@@ -5,7 +5,7 @@
 """Local stdio MCP server for WOTCStrategyExport.
 
 Exposes the status, get, soldier, roster, briefing, and explain commands from xse_query.py,
-and the report tools sortie, timeline, covert, guerrilla, and planning.
+and the report tools sortie, timeline, covert, guerrilla, planning, and changes.
 Run with uv, which installs the dependency on first use:
     uv run tools/xse_mcp.py
 
@@ -51,7 +51,8 @@ mcp = MCPServer(
         "For one decision, call the report tool made for it: sortie (whom to bring and with what), "
         "timeline (what is idle and what happens until the month end, the Avatar Project, the Chosen), "
         "covert (covert actions before the month-end refresh), guerrilla (which guerrilla op to take), "
-        "planning (remaining project needs against stock, what to sell). Each gives only the facts "
+        "planning (remaining project needs against stock, what to sell). "
+        "To see what is different since the last mission or an earlier export, call changes. Each gives only the facts "
         "that decision needs."
     ),
 )
@@ -166,8 +167,8 @@ def roster(
 @mcp.tool(structured_output=False, annotations=READ_ONLY)
 def briefing(
     top: Annotated[int, Field(description="Number of soldiers in roster order treated as the main "
-                                          "force, using the same rule as roster. Only the open chip "
-                                          "slots (B_PCS) use it.", ge=0)] = 20,
+                                          "force, using the same rule as roster. Only the count of "
+                                          "open chip slots (B_PCS) uses it.", ge=0)] = 20,
     visibility: Annotated[Literal["player", "all"],
                           Field(description="player (default): computed only from what the player can "
                                             "know. all: also use spoilers; lines using them carry "
@@ -179,13 +180,15 @@ def briefing(
     - resources and a timeline sorted by hours;
     - idle capacity: no lab research running, an idle proving ground, no covert action running,
       idle engineers, and empty staff slots;
-    - every mission, covert actions, contacts, and the cheapest contact path to each locked doom source;
+    - every mission, covert actions (blocked ones in one line), contacts, and the cheapest contact
+      path to each locked doom source;
     - scan sites and the black market;
-    - the Avatar Project, the Chosen (knowledge level and month-end +4), dark events, and
-      resistance orders;
-    - buyable schematics, the gear soldiers carry, and GTS;
+    - the Avatar Project, the Chosen (knowledge level and month-end +4), dark events with how long
+      they last, and resistance orders;
+    - schematics (unaffordable ones in one line), the gear soldiers carry, and GTS;
     - squad size and readiness, soldiers who cannot deploy, promotions, bonds, and psi lab;
-    - weapon upgrades and chips: idle ones in storage, and open slots.
+    - weapon upgrades and chips: one count line each for idle ones in storage and open slots
+      (details in sortie, roster or get).
 
     Reports only facts and values computed by game rules, with no advice or priorities.
     A line has est=1 when the tool estimated a value by game rules because the export lacks it.
@@ -219,13 +222,16 @@ def sortie(
     """Return what the squad select needs for one mission: whom to bring and with what.
 
     Covers:
-    - the mission: name, region, difficulty, squad size, reward, negative sitreps;
-    - the enemies as the shadow chamber shows them, and the Chosen with knowledge, level, strengths,
-      weaknesses, and its chance to appear;
+    - the mission: name, source_t, region, difficulty, squad size, reward, negative sitreps with their effects;
+    - the enemies as the shadow chamber shows them (display/template names), and the Chosen with
+      knowledge, level, strengths and weaknesses (with their effects when it may appear), and its
+      chance to appear;
     - two lines per soldier for the squad (or the soldiers in who): rank, class, combat intelligence,
-      HP and will when not full, tired or shaken, aim, abilities, negative traits, personal AP and how
-      many perks it alone buys, bonds, and gear with upgrade, utility, and chip slot counts;
-    - one short line for every other soldier who can deploy;
+      HP when not full, will, tired or shaken, aim, kills with promotion progress, abilities, negative
+      traits, personal AP and how many perks it alone buys, bonds, and gear with upgrade, utility, and
+      chip slot counts;
+    - one short line for every other soldier who can deploy, with will, kills and bond;
+    - who outside the squad holds a Chosen weapon or a weapon with upgrades;
     - storage for the loadout: ammo, grenades, utility items, heavy weapons, idle upgrades and chips,
       better or modified weapons with the classes that can use them, armor.
     Call again after changing the squad or loadout. Facts and values computed by game rules (est=1)
@@ -285,8 +291,9 @@ def guerrilla(
     - GU_CTX: supplies, intel, the Avatar Project, soldiers able to deploy, main-force soldiers who
       cannot deploy with reason and time left (out), and those who can deploy but are tired (tired).
     - GU: one line per op: reward (unit rewards add how many soldiers of that class you have),
-      difficulty, the dark event it blocks and its effect (hidden events with their reveal cost),
-      negative sitreps, and the Chosen of the region with its chance to appear.
+      difficulty, the dark event it blocks with its effect and how long it lasts (hidden events with
+      their reveal cost), negative sitreps with their effects, and the Chosen of the region with its
+      chance to appear.
     GU|cnt=0 means there is no guerrilla op on the map. Facts only, no advice.
     """
     return _report("guerrilla", top=top, visibility=visibility)
@@ -306,8 +313,6 @@ def planning(
     Without kind:
     - PL_SUM: remaining one-time projects by kind (research, shadow chamber, proving ground,
       schematics, facilities, facility upgrades, GTS).
-    - PL_FLOW: supplies and intel the projects need, against stock and monthly income; no difference,
-      because both are also spent elsewhere.
     - PL_NEED: per material: need, have, left (have - need; negative = short), black-market price, and the
       repeatable builds that also use it. Repeatables are never summed into need.
     - PL_SELL: what the black market buys: materials left over after the need, the supplies all of
@@ -315,12 +320,40 @@ def planning(
       costs or requires has its own line; the rest is counted into the sums (kind=sell lists it).
     - PL_BLOCK: blocked projects grouped by the unmet requirement, with the research that can start
       next on the prerequisite chain, and projects blocked only by cost.
-    With kind: one PL_PJ line per project of that kind, PL_REPEAT lines for kind=repeat, or every
-    PL_SELL line for kind=sell.
+    Supplies and intel are not summed: both are also spent elsewhere, and supplies come in every month.
+    With kind: one PL_PJ line per project of that kind (a last line names the repeatable projects of
+    that kind, listed by kind=repeat), PL_REPEAT lines for kind=repeat, or every PL_SELL line for kind=sell.
     Lines with computed values (sums against stock, shortfalls, prerequisite chains) carry est=1.
     Facts only, no advice on what to keep or sell. Records start with PL_.
     """
     return _report("planning", kind=kind, visibility=visibility)
+
+
+@mcp.tool(structured_output=False, annotations=READ_ONLY)
+def changes(
+    base: Annotated[str | None, Field(description="Export to compare from, as seq@date, such as "
+                                                  "415@2035-11-17T19:41. Both are in the first line of every "
+                                                  "report. seq restarts at 1 with every game process, so seq "
+                                                  "alone is an error. Default: the last export before the last "
+                                                  "tactical mission.")] = None,
+) -> str:
+    """Return what changed from an earlier export to the latest one: after a mission, or after some days.
+
+    Call it once the player is back on the Avenger: exports made on the screens right after a mission can
+    miss loot. The # base line names both exports and their screens.
+    Covers only what differs: resources; Avatar Project progress in total and by source; soldiers newly wounded,
+    tired or shaken, promoted, captured, new, or no longer on the list, and new negative traits; bonds that can
+    now be formed or raised; missions that appeared or are gone; finished research, one-time proving ground
+    projects, facilities, and covert actions; dark events; the Chosen; items gained and lost, counting storage
+    and everything soldiers carry together, so moving gear is no change.
+    Facts only: a cause is never guessed. A soldier who is gone may be dead or dismissed, a mission that is gone
+    may be done or expired, a covert action that ended has no recorded outcome.
+    CH_NONE: compared, nothing differs. CH_REFUSED: not compared, with why (no base, an earlier save was loaded,
+    another campaign); base_ok is the earliest base that works now.
+    "# warning" on top: a save was loaded in between, so the two exports may be on different branches.
+    Only exports in the same log can be compared, not across a game restart. Records start with CH_.
+    """
+    return _report("changes", base=base)
 
 
 @mcp.tool(structured_output=False, annotations=READ_ONLY)

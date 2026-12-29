@@ -11,15 +11,15 @@ Repeatable things (PJ_REPEAT) are listed with their unit cost and never summed i
 
 Records:
 - PL_SUM: remaining one-time projects by kind.
-- PL_FLOW: supplies and intel. They are spent on much more than projects and supplies come in every
-  month, so the line gives need and stock but no difference.
 - PL_NEED: one line per material a remaining one-time project costs: need, have, left (have - need).
 - PL_SELL: what the black market buys: materials left over after the need, other items, unpriced items.
   The summary lists only what a listed project costs or requires; the rest only counts into the sums.
 - PL_BLOCK: projects not meeting their requirements, grouped by what is unmet; projects that meet
   them but cost more than the stock.
 - With kind: PL_PJ per project of that kind (PL_ALT for alternative requirement sets), PL_REPEAT, or
-  every PL_SELL line (kind=sell).
+  every PL_SELL line (kind=sell). A kind that also has repeatable projects ends with a note naming them.
+Supplies and intel are left out of the need: they are spent on much more than projects and supplies
+come in every month.
 Amounts are written as the game's cost text: cost=150 补给,10 外星合金.
 Display names and rank names come only from the export (the name lists next to the PJ template lists,
 RULES.rank_names); values never fall back to template names (NO_NAME when the export has no name).
@@ -31,7 +31,7 @@ import xse_query as xq
 import xse_report as xr
 
 KINDS = ("lab", "shadow", "pg", "schematic", "facility", "upgrade", "gts", "repeat", "sell")
-FLOW = ("Supplies", "Intel")      # spent on much more than projects; never "left over"
+FLOW = ("Supplies", "Intel")      # spent on much more than projects; never in the need or "left over"
 CATEGORY_ORDER = ("tech", "item", "equip", "facility", "upgrade", "objective", "science", "engineering",
                   "rank", "class", "special")
 NO_NAME = "(无显示名)"   # written where the export has no display name; template names are never shown
@@ -55,7 +55,7 @@ def _done(b):
 
 class Planning(xr.Report):
     NAME = "planning"
-    VERSION = 1
+    VERSION = 2
 
     def __init__(self, log, ex, visibility="player", kind=None):
         super().__init__(log, ex, visibility)
@@ -284,13 +284,6 @@ class Planning(xr.Report):
                        .add("repeat_cnt", len(self.repeat)).text())
         need, need_by, rep = self.needs(projects)
         prices = {b.get("item_t"): b for b in self.recs("BM_SELL")}
-        res = self.one("RESOURCES") or {}
-        for t in FLOW:
-            if t not in need:
-                continue
-            b = self.line("PL_FLOW").add("t", t).add("n", self.name(t)).add("need", need[t])
-            b.add("have", self.have.get(t)).add("monthly", res.use("monthly_supplies", None) if t == "Supplies" and res else None)
-            out.append(b.add("by", [f"{k}:{v}" for k, v in need_by[t].items()]).est().text())
         rows = [t for t in need if t not in FLOW]
         rows.sort(key=lambda t: (self.have.get(t, 0) - need[t], t))
         for t in rows:
@@ -463,7 +456,12 @@ class Planning(xr.Report):
                 ab.add("item", [self.name(t) for t in _split(a.get("req_item_t"))])
                 ab.add("meets", a.use("meets"))
                 out.append(ab.text())
-        return out or [self.line("PL_PJ").add("kind", self.kind).add("cnt", 0).text()]
+        out = out or [self.line("PL_PJ").add("kind", self.kind).add("cnt", 0).text()]
+        names = [r.use("pj") for r in self.repeat if r.get("kind") == self.kind]
+        if names:
+            out.append(f"# repeatable projects of this kind are listed by planning kind=repeat ({len(names)}): "
+                       + ",".join(names))
+        return out
 
     def body(self):
         if not self.has_projects:   # Every export writes the section (FORMAT.md 段和计数): this one is cut short.

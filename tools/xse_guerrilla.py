@@ -2,7 +2,8 @@
 
 The guerrilla ops shown together (source MissionSource_GuerillaOp) exclude each other: taking one
 removes the others, and the dark events of the ops not taken go ahead. The report gives, per op,
-the reward, difficulty, the dark event it blocks and its effect, negative sitreps and the Chosen;
+the reward, difficulty, the dark event it blocks with its effect and duration, negative sitreps with
+their effects, and the Chosen;
 and one context line with supplies, intel, the Avatar Project and the main-force soldiers who
 cannot deploy, or can deploy but are tired. Facts only; which op to take is the reader's decision.
 
@@ -30,7 +31,7 @@ def _tired_time(reason):
 
 class Guerrilla(xr.Report):
     NAME = "guerrilla"
-    VERSION = 1
+    VERSION = 2
 
     def __init__(self, log, ex, visibility="player", top=20):
         super().__init__(log, ex, visibility)
@@ -70,6 +71,13 @@ class Guerrilla(xr.Report):
                 return d.use("cost").strip().replace(", ", ",")
         return None
 
+    def duration(self, de_id):
+        """Return how long the DARK_EVENT that M_DARKEVENT.de_id names lasts once active (xr.de_duration), or None."""
+        for d in self.recs("DARK_EVENT"):
+            if d.get("de_id") == de_id:
+                return xr.de_duration(d)
+        return None
+
     def class_count(self, rw):
         """Return '<class><count>' for a unit reward with a class (v13 M_REWARD), counting the barracks."""
         cls, cls_t = rw.use("class", None), rw.get("class_t")
@@ -95,16 +103,11 @@ class Guerrilla(xr.Report):
                 des.append(f"{name}(揭示{cost})" if cost else name)
             else:
                 effect = (d.use("pre", None) or d.use("summary", None) or "").rstrip("。").strip()
+                dur = self.duration(d.get("de_id"))
+                effect += f"({dur})" if dur else ""
                 des.append(f"{name}:{effect}" if effect else name)
         b.add("de", ";".join(des))
-        sitreps = []
-        for s in sub.get("M_SITREP", []):
-            if s.get("hidden") == "1":   # The op hides its sitreps (uiHidden): there are some, names unknown.
-                s.use("hidden")
-                sitreps.append("隐藏")
-            elif s.get("negative") == "1":
-                sitreps.append(s.use("sitrep"))
-        b.add("sitrep", sitreps)
+        b.add("sitrep", xr.sitreps(sub))
         for c in sub.get("M_CHOSEN", []):
             b.add("chosen", c.use("class", None) or c.use("chosen", None))
             b.add("appear", xr.appear(self, c.use("appear_pct", None))).add("spawns", c.use("spawns", None))

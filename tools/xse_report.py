@@ -1,4 +1,4 @@
-"""Shared base for the report tools (sortie, timeline, covert, guerrilla, planning).
+"""Shared base for the report tools (sortie, timeline, covert, guerrilla, planning, changes).
 
 Each report answers one planning question (TOOLS_DESIGN: one tool per question).
 Output rules shared by every report (FORMAT.md, 报告工具):
@@ -7,8 +7,8 @@ Output rules shared by every report (FORMAT.md, 报告工具):
 - Lines are RECORD|key=value|..., with short keys shared by all reports (SHORT_KEYS).
 - A field with no value is left out. Lists are comma-separated in one key.
 - Values computed by game rules rather than read from the export carry est=1.
-- Values that use spoilers carry spoiler=1, and the last lines name the spoiler and
-  uiHidden fields that were read, as in briefing.
+- Values that use spoilers carry spoiler=1, and the last line names the spoiler fields that were read,
+  as in briefing. Fields not shown in the game UI are not named.
 - Records are read only through xse_query.Visible, so visibility="player" can never see a spoiler.
 """
 from datetime import datetime, timedelta
@@ -31,7 +31,7 @@ SHORT_KEYS = {
     "h": "hours from now",
     "d": "days, rounded up as in the UI",
     "by": "breakdown of a count or amount, group:value",
-    "items": "list of items, name x count",
+    "items": "list of items, name x count (changes: name +gained or -lost, or the names of what was finished)",
     "est": "1 when the line holds values computed by game rules",
     "spoiler": "1 when the line uses spoilers",
     # soldiers
@@ -40,7 +40,9 @@ SHORT_KEYS = {
     "ci": "combat intelligence",
     "m": "mental state when not Ready (疲惫 / 动摇)",
     "hp": "current/max HP, only when not full",
-    "will": "current/max will, only when not full",
+    "will": "current/max will",
+    "kills": "kills as the soldier panel shows them, (晋升a/b) = kills counted for promotion (with assists, "
+             "covert action kills …) and the number the next rank needs; no (…) at the highest rank",
     "inj": "days until healed",
     "aim": "aim",
     "psi": "psi offense",
@@ -69,30 +71,31 @@ SHORT_KEYS = {
     "pcs": "combat chips, used/slots",
     # missions
     "reg": "region",
+    "source_t": "mission source template name (tells what failing or ignoring the mission costs)",
     "rw": "reward",
     "diff": "mission difficulty",
     "max": "squad size",
     "exp": "1 when the mission is marked as expiring",
     "exp_h": "hours until the mission expires (spoiler)",
     "rank_limit": "highest rank allowed on the mission",
-    "sitrep": "negative sitreps (display names)",
+    "sitrep": "negative sitreps, name:effect, separated by ';' (隐藏 = the mission hides its sitreps)",
     "can_launch": "0 when the mission cannot be launched",
     "launch_block": "why the mission cannot be launched",
     "launch": "1 when the mission can be launched now",
     "path": "cheapest chain of regions to contact, with intel costs",
-    "types": "enemy types",
+    "types": "enemy types, display name/template name (未知 = not seen yet)",
     "unknown": "number of enemy types not yet seen",
     "cache": "why the enemy list is not available (M_ENEMIES.status: not_cached …)",
     "de": "dark event blocked by the mission",
     "same_class": "soldiers of the reward unit's class in the barracks",
     "chosen": "the Chosen on the mission (display name)",
-    "appear": "chance that the Chosen appears, by the game's rule; 0(间隔n/gap) when fewer missions than "
-              "RULES.chosen_gap passed since any Chosen appeared",
+    "appear": "chance in percent that the Chosen appears, by the game's rule; with the reason when it is 0 "
+              "because too few missions passed since any Chosen appeared (RULES.chosen_gap)",
     "spawns": "1 when the game already rolled the Chosen to appear (spoiler)",
     # Chosen
     "know": "Chosen knowledge (with its level)",
-    "str": "Chosen strengths",
-    "weak": "Chosen weaknesses",
+    "str": "Chosen strengths; name:effect separated by ';' when the Chosen may appear, else names only",
+    "weak": "Chosen weaknesses, written like str",
     "me": "Chosen knowledge after the month-end gain",
     "cap1": "Chosen knowledge after one more captured soldier",
     "scalar": "multiplier on the Chosen's knowledge gains (CHOSEN.kn_scalar)",
@@ -196,6 +199,17 @@ SHORT_KEYS = {
     "inspired": "1 when the research is inspired",
     "visible": "0 when the game's list does not show it now",
     "free": "1 when the facility is free after this event",
+    # changes: a value that changed is written before→after, amounts with the difference: 308→559(+251)
+    "chg": "what happened between the two exports: 出现 / 消失 / 新加入 / 不在名单里了 …, dark events 准备中→进行中",
+    "rest": "change of the Avatar Project total that the listed sources do not account for",
+    "team_ap": "shared ability points",
+    "scientists": "number of scientists",
+    "engineers": "number of engineers",
+    "contacts": "resistance contacts, used/capacity",
+    "power": "Avenger power, used/capacity",
+    "captor": "who captured the soldier",
+    "bond_to": "bond level the pair can now form or reach",
+    "base_ok": "earliest export that can serve as the base, seq@date",
 }
 
 
@@ -300,7 +314,7 @@ class Report:
     def footer(self):
         est = (["# est=1: computed by the game's rules"]
                if getattr(self.vis, "est_used", False) else [])
-        return est + xq._footer(self.vis.marks)
+        return est + xq._footer(self.vis.marks, hidden=False)
 
     def body(self):
         raise NotImplementedError
@@ -393,7 +407,7 @@ def appear(rep, pct):
     """Return a Chosen's appear_pct as the reports write it.
 
     When it is 0 and fewer missions than RULES.chosen_gap have passed since any Chosen appeared
-    (AVATAR.chosen_missions_since), the game's gap check is why: '0(间隔1/3)' (FORMAT.md, CHOSEN).
+    (AVATAR.chosen_missions_since), the game's gap check is why, and the text says so (FORMAT.md, CHOSEN).
     Otherwise pct as it is (None stays None).
     """
     if pct != "0":
@@ -405,7 +419,34 @@ def appear(rep, pct):
     if not 0 <= since < gap:
         return pct
     av.use("chosen_missions_since")   # RULES holds config constants: read with get(), as rank_name does.
-    return f"0(间隔{since}/{gap})"
+    return f"0(距上次天选者出场{since}个任务，满{gap}个后才可能出场)"
+
+
+def de_duration(d):
+    """Return how long a DARK_EVENT lasts once active, as the reports write it, or None (one-time event)."""
+    if d.get("infinite") == "1":
+        d.use("infinite")
+        return "永久"
+    if d.get("until_supply_drop") == "1":
+        d.use("until_supply_drop")
+        return "持续到下次补给空投"
+    if d.get("dur_d"):
+        return f"持续{d.use('dur_d')}天"
+    return None
+
+
+def sitreps(sub):
+    """Return a mission's negative sitreps as 'name:effect;…' from M_SITREP, '隐藏' when the mission hides them."""
+    out = []
+    for s in sub.get("M_SITREP", []):
+        if s.get("hidden") == "1":   # The mission hides its sitreps (uiHidden): there are some, names unknown.
+            s.use("hidden")
+            out.append("隐藏")
+        elif s.get("negative") == "1":
+            name = s.use("sitrep").replace(";", "；")
+            desc = (s.use("desc", None) or "").rstrip("。").strip().replace(";", "；")
+            out.append(f"{name}:{desc}" if desc else name)
+    return ";".join(out)
 
 
 def rank_name(rep, n):

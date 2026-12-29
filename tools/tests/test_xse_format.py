@@ -194,6 +194,12 @@ class CommandLineTests(TempDirTest):
         self.assertEqual(code, 0)
         self.assertTrue(output.splitlines()[-1].endswith(", 0 error(s)"), output)
 
+    def test_skip_in_flight(self):
+        valid = (HERE / "check-valid.txt").read_bytes()
+        log = valid.replace(b"reason=not_in_strategy", b"reason=in_flight")
+        self.assertNotEqual(log, valid)
+        self.assertEqual(run_checker(self.write("Launch.log", log))[0], 0)
+
     def test_errors_exit_1(self):
         code, output = run_checker(HERE / "check-fields.txt")
         self.assertEqual(code, 1)

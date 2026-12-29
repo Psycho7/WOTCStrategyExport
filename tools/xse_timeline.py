@@ -200,7 +200,7 @@ def full_min_detail(m, destroy=None):
 
 class Timeline(xr.Report):
     NAME = "timeline"
-    VERSION = 1
+    VERSION = 2
 
     def __init__(self, log, ex, visibility="player", facility=None):
         super().__init__(log, ex, visibility)

@@ -258,6 +258,12 @@ class StatusTest(TempLogs):
         self.assertIn("after_export: SKIP|trigger=geoscape_focus|reason=not_on_trigger_screen|screen=UIAlert", out)
         self.assertIn("things may have changed", out)
 
+    def test_after_export_in_flight(self):
+        line = "SKIP|trigger=geoscape_focus|reason=in_flight"
+        out = xq.status_text(self.launch(*export(4), line))
+        self.assertIn("after_export: " + line, out)
+        self.assertIn("was flying", out)
+
     def test_phase(self):
         out = xq.status_text(self.launch(*export(4), "PHASE|phase=tactical|seq=5|campaign=c|date=d"))
         self.assertIn("after_export: PHASE|phase=tactical", out)
@@ -921,13 +927,9 @@ class BriefingTest(TempLogs):
         self.assertIn("B_PROMO|id=1|name=Ann|rank=R3|class=C|can_rank_up=1", out)
         self.assertIn("B_BOND|id=1|name=Ann|mate_id=2|mate=Bob|next_level=1", out)
         self.assertIn("B_PSI|kind=lab|status=no_facility", out)
-        self.assertIn("B_UPGRADE|kind=summary|idle=2", out)
-        self.assertIn("B_UPGRADE|kind=open_slot|item=Gun|item_t=AssaultRifle_MG|upg=1/2|owner_id=2|owner=Bob", out)
-        self.assertNotIn("owner=仓库", out)   # Stored weapons cannot be upgraded.
-        self.assertEqual(self.lines(out, "B_PCS"), [
-            "B_PCS|kind=summary|idle=0|reuse_pcs=0",
-            "B_PCS|kind=open_slot|id=1|name=Ann|rank=R3|pcs=0/1",
-            "B_PCS|kind=open_slot|id=3|name=Cid|rank=R0|pcs=0/1"])
+        # One line each: Bob's gun has an open slot; stored weapons cannot be upgraded and are not counted.
+        self.assertEqual(self.lines(out, "B_UPGRADE"), ["B_UPGRADE|idle=2|open_slot=1"])
+        self.assertEqual(self.lines(out, "B_PCS"), ["B_PCS|idle=0|open_slot=2|reuse_pcs=0"])   # Ann and Cid
         self.assertEqual([l.split("|")[1] for l in self.lines(out, "B_MISSING")],
                          ["item=scan_sites", "item=black_market"])
         self.assertNotIn("spoiler", out)
@@ -956,7 +958,7 @@ class BriefingTest(TempLogs):
 
     def test_main_force_only_for_chips(self):
         out = xq.briefing_text(top=1, log_path=self.launch(*briefing_export()))
-        self.assertEqual(self.lines(out, "B_PCS")[1:], ["B_PCS|kind=open_slot|id=1|name=Ann|rank=R3|pcs=0/1"])
+        self.assertEqual(self.lines(out, "B_PCS"), ["B_PCS|idle=0|open_slot=1|reuse_pcs=0"])   # Ann only
 
     def test_more_fields(self):
         threats = ("AVATAR|doom=3/12|new_facility_weeks=2|retaliation_weeks=4|accelerating=1|facility_doom_h=50"
@@ -1033,7 +1035,7 @@ class BriefingTest(TempLogs):
         self.assertNotIn("B_MISSING", out)
         for spoiler in ("despawn", "appear", "reward_amount", "expires_h", "h=200", "spoiler"):
             self.assertNotIn(spoiler, out)
-        self.assertIn("SCAN_SITE.scan_h, SCAN_SITE.next_supplies", out.splitlines()[-1])   # uiHidden footer
+        self.assertNotIn("# not shown in the game UI", out)   # briefing names no uiHidden fields
 
     def test_scan_spoilers(self):
         out = xq.briefing_text(log_path=self.launch(*scan_export()), visibility="all")
@@ -1093,28 +1095,22 @@ class BriefingTest(TempLogs):
         with self.assertRaises(xq.XseError):
             xq.briefing_text(log_path=path, visibility="spoiler")
 
-    @staticmethod
-    def ui_hidden(out):
-        """Return the field names listed in the "# not shown in the game UI" footer."""
-        line = next((l for l in out.splitlines() if l.startswith("# not shown in the game UI")), "")
-        return line.partition(": ")[2].split(", ") if line else []
-
-    def test_ui_hidden_values_are_marked(self):
-        # Captured soldier ids appear in B_CHOSEN captured_ids.
+    def test_no_ui_hidden_footer(self):
+        # uiHidden values are used, but briefing does not end with the "# not shown in the game UI" line.
         out = xq.briefing_text(log_path=self.launch(*briefing_export()))
-        self.assertIn("B_CHOSEN|kind=rescue|captured_ids=9:Chosen_Assassin", out)
-        self.assertIn("SOLDIER.captured", self.ui_hidden(out))
-        # Month end from the event list's supply drop uses EVENT.hours in B_CLOCK and B_COVERT.
-        drop = "EVENT|pos=1|text=\\u7A7A\\u6295\\u8865\\u7ED9|kind=resistance|hours=100|days=5"
-        out = xq.briefing_text(log_path=self.launch(*briefing_export(events=[drop])))
-        self.assertIn("|kind=month_end|", out)
-        self.assertIn("EVENT.hours", self.ui_hidden(out))
+        self.assertIn("B_CHOSEN|kind=rescue|captured_ids=9:Chosen_Assassin", out)   # SOLDIER.captured
+        self.assertNotIn("# not shown in the game UI", out)
         # A region scanning while the Avenger is elsewhere uses REGION.scan_hours in B_NET scanning.
         scanning = [x + "|scan=contact|scan_hours=50|scan_days=3" if x.startswith("REGION|region_id=2|") else x
                     for x in scan_export()]
         out = xq.briefing_text(log_path=self.launch(*scanning))
         self.assertIn("|scanning=Beta contact 50h|", out)
-        self.assertIn("REGION.scan_hours", self.ui_hidden(out))
+        self.assertNotIn("# not shown in the game UI", out)
+
+    def test_blocked_covert_actions_in_one_line(self):
+        out = xq.briefing_text(log_path=self.launch(*briefing_export()))
+        self.assertIn("B_COVERT|status=blocked|cnt=1|actions=Hunt#81", out)
+        self.assertNotIn("B_COVERT|action_id=81", out)
 
     def test_every_record_is_explained(self):
         out = xq.briefing_text(log_path=self.launch(*briefing_export()), visibility="all")

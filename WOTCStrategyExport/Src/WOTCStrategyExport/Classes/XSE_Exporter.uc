@@ -17,7 +17,7 @@
 //---------------------------------------------------------------------------------------
 class XSE_Exporter extends Object;
 
-const XSE_FORMAT_VERSION = 13;
+const XSE_FORMAT_VERSION = 14;
 // Chosen hunt stage once the stronghold is available. UIChosenInfo.RefreshDisplay shows the faction
 // influence (0 to eFactionInfluence_MAX - 1) as fragments, and this literal 3 when
 // IsStrongholdMissionAvailable(). The game has no config for it; CHOSEN.hunt_stage and RULES.hunt_steps
@@ -43,13 +43,43 @@ struct XSE_PsiOffer
 //---------------------------------------------------------------------------------------
 // Entry point
 //---------------------------------------------------------------------------------------
-// Returns true when a BEGIN ... END block was written, false for SKIP reason=not_in_strategy.
+// Returns true when a BEGIN ... END block was written, false for SKIP reason=not_in_strategy
+// or reason=in_flight.
 static function bool Run(string Trigger)
 {
 	local XSE_Exporter Exporter;
 
 	Exporter = new class'XSE_Exporter';
 	return Exporter.DoExport(Trigger);
+}
+
+// Returns true while the Avenger or the Skyranger flies and the projects are paused for it.
+// OnTakeOff calls PauseProjectsForFlight, which sets their completion year to 9999 but keeps the
+// work rate, so every remaining time reads as millions of days. ResumeProjectsPostFlight undoes it
+// in the same call that ends flight mode. Flight mode alone is not enough: the map also uses it for
+// camera pans, such as doom changes and faction reveals, which pause nothing.
+static function bool IsPausedForFlight()
+{
+	local XComGameStateHistory History;
+	local XComGameState_HeadquartersXCom XComHQ;
+	local XComGameState_HeadquartersProject Proj;
+	local StateObjectReference Ref;
+
+	if (`HQPRES == none || `HQPRES.StrategyMap2D == none || !`HQPRES.StrategyMap2D.IsInFlightMode())
+		return false;
+
+	History = `XCOMHISTORY;
+	XComHQ = XComGameState_HeadquartersXCom(History.GetSingleGameStateObjectForClass(class'XComGameState_HeadquartersXCom', true));
+	if (XComHQ == none)
+		return false;
+
+	foreach XComHQ.Projects(Ref)
+	{
+		Proj = XComGameState_HeadquartersProject(History.GetGameStateForObjectID(Ref.ObjectID));
+		if (Proj != none && !Proj.bProgressesDuringFlight && Proj.MakingProgress() && Proj.CompletionDateTime.m_iYear == 9999)
+			return true;
+	}
+	return false;
 }
 
 function bool DoExport(string Trigger)
@@ -65,6 +95,11 @@ function bool DoExport(string Trigger)
 	if (`HQPRES == none || XComHQ == none)
 	{
 		`log("XSE|SKIP|trigger=" $ Trigger $ "|reason=not_in_strategy",, 'XSE');
+		return false;
+	}
+	if (IsPausedForFlight())
+	{
+		`log("XSE|SKIP|trigger=" $ Trigger $ "|reason=in_flight",, 'XSE');
 		return false;
 	}
 
@@ -2059,7 +2094,15 @@ function ExportDarkEvent(XComGameState_HeadquartersXCom XComHQ, XComGameState_Da
 {
 	local array<StrategyCostScalar> NoScalars;
 	local StateObjectReference NoneRef;
+	local X2DarkEventTemplate Template;
 	local string S;
+	local bool bForever, bSupplyDrop;
+
+	// Second wave "Playing for Keeps" turns off both ways an active event ends
+	// (AlienHQ.UpdateDarkEvents, DeactivateEndOfMonthEvents).
+	Template = DE.GetMyTemplate();
+	bForever = Template.bInfiniteDuration || `SecondWaveEnabled('PlayingForKeeps');
+	bSupplyDrop = !bForever && Template.bLastsUntilNextSupplyDrop;
 
 	S = "DARK_EVENT|de_id=" $ DE.ObjectID $ "|list=" $ ListName;
 	S $= "|de=" $ Esc(DE.GetDisplayName());   // secret events: the secret title only
@@ -2075,7 +2118,24 @@ function ExportDarkEvent(XComGameState_HeadquartersXCom XComHQ, XComGameState_Da
 		S $= "|summary=" $ Esc(DE.GetSummary());
 		if (DE.ChosenRef != NoneRef)
 			S $= "|chosen=1";
+		// How long the event lasts once active. AlienHQ.UpdateDarkEvents puts an event on the
+		// active list only when it has one of these; only MaxDurationDays starts a timer.
+		if (Template.MaxDurationDays > 0 || Template.bLastsUntilNextSupplyDrop || Template.bInfiniteDuration)
+		{
+			if (bForever)
+				S $= "|infinite=1";
+			else if (bSupplyDrop)
+				S $= "|until_supply_drop=1";
+			else
+				S $= "|dur_d=" $ Template.MinDurationDays $ "-" $ Template.MaxDurationDays;
+		}
 	}
+	// Spoiler: EndDateTime is the activation time on the pending list and the expiry on the
+	// active list. Both were rolled (StartActivationTimer, StartDurationTimer). Active events
+	// that never expire or end with the supply drop have no expiry. PauseTimer marks a paused
+	// timer with year 9999.
+	if ((ListName == "pending" || (!bForever && !bSupplyDrop)) && DE.EndDateTime.m_iYear != 9999)
+		S $= "|end_h=" $ HoursUntil(DE.EndDateTime);
 	Emit(S);
 }
 
@@ -3151,6 +3211,16 @@ function ExportSoldier(XComGameState_HeadquartersXCom XComHQ, XComGameState_Unit
 		S $= "|can_rank_up=1";
 	if (HasPerksToAssign(Unit, Earned))
 		S $= "|perk_available=1";
+	// The soldier header shows GetNumKills, the units killed. Promotion compares GetTotalNumKills
+	// with the next rank's required kills (CanRankUpSoldier). The total adds assists, bonus kills,
+	// covert action kills and the kills of the starting rank. Both only read the unit and config.
+	S $= "|kills=" $ Unit.GetNumKills();
+	if (ClassTemplate != none)
+	{
+		S $= "|rank_kills=" $ Unit.GetTotalNumKills();
+		if (Rank + 1 < `GET_MAX_RANK)
+			S $= "|rank_kills_next=" $ class'X2ExperienceConfig'.static.GetRequiredKills(Rank + 1);
+	}
 	S $= WillRecoveryFields(XComHQ, Unit);
 	S $= CaptiveFields;
 	Emit(S);
@@ -4098,8 +4168,10 @@ function ExportMissionEnemies(XComGameState_HeadquartersXCom XComHQ, XComGameSta
 	local int NumUnits;
 	local array<X2CharacterTemplate> Templates;
 	local X2CharacterTemplate CharTemplate;
-	local string Names, TemplateNames;
-	local int Unknown;
+	local array<X2CharacterTemplate> Shown;
+	local array<string> Crew;
+	local string Names, TemplateNames, CrewNames, CrewField;
+	local int Unknown, i;
 
 	// Enemy info is only shown when the Shadow Chamber is built.
 	// See UIMission.IsShadowChamberConstructed.
@@ -4125,6 +4197,7 @@ function ExportMissionEnemies(XComGameState_HeadquartersXCom XComHQ, XComGameSta
 		if (CharTemplate == none || CharTemplate.bIsCivilian || CharTemplate.bHideInShadowChamber)
 			continue;
 
+		Shown.AddItem(CharTemplate);
 		if (XComHQ.HasSeenCharacterTemplate(CharTemplate))
 		{
 			Names $= (Names == "" ? "" : ",") $ Esc(CharTemplate.strCharacterName);
@@ -4136,6 +4209,21 @@ function ExportMissionEnemies(XComGameState_HeadquartersXCom XComHQ, XComGameSta
 		}
 	}
 
+	// crew_t names the template behind each entry of shadow_crew, in the panel's order, and
+	// "Unknown" where the panel shows unknown. The game wrote shadow_crew from the same cached
+	// list (UpdateShadowChamberStrings), so entries match by position and name. Left out when
+	// the two lists differ in length.
+	if (Mission.m_strShadowCrew != "")
+	{
+		ParseStringIntoArray(Mission.m_strShadowCrew, Crew, ", ", false);
+		if (Crew.Length == Shown.Length)
+		{
+			for (i = 0; i < Shown.Length; i++)
+				CrewNames $= (i == 0 ? "" : ",") $ (Crew[i] == Shown[i].strCharacterName ? string(Shown[i].DataName) : "Unknown");
+			CrewField = "|crew_t=" $ CrewNames;
+		}
+	}
+
 	// shadow_count and shadow_crew are the two texts the Shadow Chamber panel shows.
 	// See UIMission.UpdateShadowChamber. Both texts were fixed when the game wrote its cache.
 	// types is judged now, so it may name types that the panel shows as unknown.
@@ -4143,6 +4231,7 @@ function ExportMissionEnemies(XComGameState_HeadquartersXCom XComHQ, XComGameSta
 		$ "|count=" $ NumUnits
 		$ "|shadow_count=" $ Esc(Mission.m_strShadowCount)
 		$ "|shadow_crew=" $ Esc(Mission.m_strShadowCrew)
+		$ CrewField
 		$ "|types=" $ Names
 		$ "|types_t=" $ TemplateNames
 		$ "|unknown_types=" $ Unknown

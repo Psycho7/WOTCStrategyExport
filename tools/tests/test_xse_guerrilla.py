@@ -96,7 +96,7 @@ MISSIONS = [
     u("M_CHOSEN|id=90953|chosen=Kon-Rai Balladhur|class=术士|chosen_t=Chosen_Warlock"),
     mission(90955, "破坏信号发射器", "SabotageTransmitter", "新北极地区", "困难", "213 补给"),
     u("M_REWARD|id=90955|reward=213 补给|reward_t=Reward_Supplies"),
-    u("M_SITREP|id=90955|sitrep=自动防御设备|sitrep_t=AutomatedDefenses|negative=1|desc=x"),
+    u("M_SITREP|id=90955|sitrep=自动防御设备|sitrep_t=AutomatedDefenses|negative=1|desc=炮塔守卫着该区域。"),
     u("M_DARKEVENT|id=90955|hidden=0|de=新建设|de_t=DarkEvent_NewConstruction|summary=长说明。"
       "|pre=外星人设施倒计时减少2 周|de_id=629"),
     mission(90965, "保护装置", "ProtectDevice", "新印度", "极难", "上校 Lok Xiao - 游侠"),
@@ -131,7 +131,7 @@ class GuerrillaTest(unittest.TestCase):
 
     def test_scene(self):
         text = self.run_tool(export(MISSIONS, SOLDIERS, THREATS))
-        self.assertTrue(text.startswith("# guerrilla v=1 | export seq=1"), text)
+        self.assertTrue(text.startswith("# guerrilla v=2 | export seq=1"), text)
         ctx = self.fields(self.lines(text, "GU_CTX")[0])
         self.assertEqual(ctx["supplies"], "39")
         self.assertEqual(ctx["intel"], "129")
@@ -152,7 +152,7 @@ class GuerrillaTest(unittest.TestCase):
         self.assertEqual(self.fields(self.lines(text, "GU")[2])["sitrep"], "隐藏")   # the op hides its sitreps
         self.assertEqual(a["t"], "NeutralizeFieldCommander")
         self.assertEqual(b["de"], "新建设:外星人设施倒计时减少2 周")   # the GOps screen text (pre)
-        self.assertEqual(b["sitrep"], "自动防御设备")
+        self.assertEqual(b["sitrep"], "自动防御设备:炮塔守卫着该区域")   # effect from desc, no 。
         self.assertEqual(b["rw"], "213 补给")
         self.assertEqual(c["de"], "变种人密封式护甲:所有变种人士兵完全免疫毒素")  # summary when pre is empty
         self.assertNotIn("chosen", c)
@@ -175,7 +175,7 @@ class GuerrillaTest(unittest.TestCase):
                   "CA_STAFF|action_id=93440|slot=0|required=1|type=soldier|slot_t=S|unit_id=433"]
         text = self.run_tool(export(MISSIONS, SOLDIERS, THREATS, covert=covert))
         self.assertTrue(self.fields(self.lines(text, "GU_CTX")[0])["out"].endswith(",Tom#433(执行隐秘行动中50h)"))
-        self.assertIn("COVERT.hours", text)   # uiHidden: the UI shows days only
+        self.assertNotIn("# not shown in the game UI", text)   # reports name no uiHidden fields
 
     def test_v13_fields(self):
         missions = [m.replace("reward_t=Reward_Soldier", "reward_t=Reward_Soldier|unit_id=90970"
@@ -206,8 +206,8 @@ class GuerrillaTest(unittest.TestCase):
             return self.fields(self.lines(text, "GU")[0])["appear"], text
 
         a, text = appear(1)
-        self.assertEqual(a, "0(间隔1/3)")
-        self.assertIn("AVATAR.chosen_missions_since", text)   # uiHidden footer
+        self.assertEqual(a, "0(距上次天选者出场1个任务，满3个后才可能出场)")
+        self.assertNotIn("# not shown in the game UI", text)   # reports name no uiHidden fields
         self.assertEqual(appear(3)[0], "0")      # the gap is met: 0 for another reason
         self.assertEqual(appear(None)[0], "0")   # no counter in the export
         self.assertEqual(appear(1, rules=None)[0], "0")   # no RULES.chosen_gap
@@ -221,6 +221,21 @@ class GuerrillaTest(unittest.TestCase):
         missions = [m.replace("|de_id=633", "|de_id=640") for m in MISSIONS]
         text = self.run_tool(export(missions, SOLDIERS, threats))
         self.assertEqual(self.fields(self.lines(text, "GU")[0])["de"], "隐藏事件(揭示30 情报)")
+
+    def test_dark_event_duration(self):
+        # The DARK_EVENT with the same de_id gives how long the event lasts once active (not shown in the UI).
+        def de(extra):
+            threats = [t + extra if "de_id=629" in t or "de_id=631" in t else t
+                       for t in THREATS + [u("DARK_EVENT|de_id=631|list=pending|de=变种人密封式护甲|de_t=DarkEvent_SealedArmor|summary=s")]]
+            gu = self.lines(self.run_tool(export(MISSIONS, SOLDIERS, threats)), "GU")
+            return self.fields(gu[1])["de"], self.fields(gu[2])["de"]
+        self.assertEqual(de("|dur_d=14-21"), ("新建设:外星人设施倒计时减少2 周(持续14-21天)",
+                                              "变种人密封式护甲:所有变种人士兵完全免疫毒素(持续14-21天)"))
+        self.assertEqual(de("|until_supply_drop=1")[0], "新建设:外星人设施倒计时减少2 周(持续到下次补给空投)")
+        self.assertEqual(de("|infinite=1")[0], "新建设:外星人设施倒计时减少2 周(永久)")
+        self.assertEqual(de("")[0], "新建设:外星人设施倒计时减少2 周")   # one-time event
+        # end_h is a spoiler and never reaches the player view.
+        self.assertNotIn("end_h", self.run_tool(export(MISSIONS, SOLDIERS, [t + "|end_h=50" if t.startswith("DARK_EVENT|") else t for t in THREATS])))
 
     def test_cannot_launch(self):
         missions = [m.replace("can_launch=1", "can_launch=0|launch_block=" + u("需要上校"))

@@ -11,7 +11,7 @@ Output rules shared by every report (FORMAT.md, 报告工具):
   as in briefing. Fields not shown in the game UI are not named.
 - Records are read only through xse_query.Visible, so visibility="player" can never see a spoiler.
 """
-from datetime import datetime, timedelta
+from datetime import datetime
 
 import xse_query as xq
 
@@ -296,9 +296,8 @@ class Report:
                 f"date={ex.begin.value('date')} screen={ex.begin.value('screen')}")
         if ex.begin.get("selected_mission") is not None:
             head += f" selected_mission={ex.begin.value('selected_mission')}"
-        if log.opened and log.begin_secs and log.begin_secs[-1] is not None:
-            t = log.opened + timedelta(seconds=log.begin_secs[-1])
-            head += f" | exported {t:%Y-%m-%d %H:%M} ({xq._ago(t, datetime.now())})"
+        if log.exported:
+            head += f" | exported {log.exported:%Y-%m-%d %H:%M} ({xq._ago(log.exported, datetime.now())})"
         out = [log.note] if log.note else []
         out.append(head + f" | visibility={'all' if self.all else 'player'}")
         if log.after:
@@ -324,10 +323,10 @@ class Report:
         return self.header() + body + self.footer()
 
 
-def run(cls, log_path=None, visibility="player", **kwargs) -> str:
-    """Build report cls over the latest export and return its text."""
-    log = xq.locate(log_path)
-    ex = xq.parse_export(log.blocks[-1])
+def run(cls, log_path=None, visibility="player", latest=None, **kwargs) -> str:
+    """Build report cls over the latest export and return its text. Pass latest if it is already loaded."""
+    log = latest or xq.latest_export(log_path)
+    ex = xq.parse_export(log.block)
     return "\n".join(cls(log, ex, visibility, **kwargs).build()) + "\n"
 
 

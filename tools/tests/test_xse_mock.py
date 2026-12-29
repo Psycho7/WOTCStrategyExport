@@ -39,7 +39,7 @@ def scenario_text(name):
 
 def facility_id(path):
     """The id of the first alien facility mission in the log's latest export, or None."""
-    ex = xq.parse_export(xq.locate(path).blocks[-1])
+    ex = xq.parse_export(xq.latest_export(path).block)
     return next((r.value("id") for _, recs in ex.sections.values() for r in recs
                  if r.type == "MISSION" and r.value("source_t") == "MissionSource_AlienNetwork"), None)
 

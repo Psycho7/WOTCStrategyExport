@@ -10,6 +10,7 @@ import argparse
 import codecs
 import difflib
 import json
+import mmap
 import os
 import re
 import sys
@@ -68,16 +69,23 @@ def resolve_log_path(log_path: str | None) -> Path:
 
 
 @dataclass
-class Log:
+class LatestExport:
+    """The latest complete export in a log, and what the log says after it."""
     path: Path
-    blocks: list = field(default_factory=list)  # complete BEGIN..END blocks as line bodies
-    after: list = field(default_factory=list)   # SKIP and PHASE lines after the last complete block
-    open_block: bool = False                    # True when a BEGIN has no matching END after the last complete block
+    block: list | None = None                   # line bodies from BEGIN to END; never None once located
+    exported: datetime | None = None            # local time of the export, or None when the log does not tell
+    after: list = field(default_factory=list)   # SKIP and PHASE lines after the export
+    open_block: bool = False                    # True when a BEGIN after the export has no matching END
     backup: bool = False                        # True for Launch-backup-*.log from an earlier game process
-    note: str | None = None                     # the "# ..." warning line when locate falls back to a backup
-    opened: datetime | None = None              # local time from "Log file open, 12/16/26 18:36:56"
+    note: str | None = None                     # the "# ..." warning line when a backup is read in place of Launch.log
+
+
+@dataclass
+class ExportHistory:
+    """Every complete export in a log. latest comes from the same read, so the two always agree."""
+    latest: LatestExport
+    blocks: list = field(default_factory=list)       # complete BEGIN..END blocks as line bodies, oldest first
     phase_after: list = field(default_factory=list)  # per block: True when a PHASE line comes before the next block
-    begin_secs: list = field(default_factory=list)  # each block's "[0728.81]" timestamp, in seconds after opened
 
 
 def _log_opened(text):
@@ -92,57 +100,136 @@ _BACKUP_NAME = re.compile(r"launch-backup-.*\.log", re.I)
 # Matches "[0035.89] XSE: XSE|RECORD|key=value|...". The engine can omit the timestamp.
 # Lines that only contain "XSE|" elsewhere, such as a script quoting an export line, do not match.
 _XSE_LINE = re.compile(r"^(?:\[(?:(\d+\.\d+)|[^\]\r\n]*)\] )?XSE: XSE\|([^\r\n]*)", re.M)
+_UTF16_BOMS = (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
 
 
-def scan_log(path: Path) -> Log:
-    log = Log(path, backup=bool(_BACKUP_NAME.fullmatch(path.name)))
-    if not path.is_file():
-        return log
-    data = path.read_bytes()  # Python uses shared access on Windows, so the running game is not disturbed.
-    utf16 = data[:2] in (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
-    text = data.decode("utf-16" if utf16 else "utf-8-sig", "replace")
-    log.opened = _log_opened(text)
-    cur, secs = None, None
+def _decode_utf8(data, at_start=True):
+    """Decode UTF-8 log bytes. Only the start of the file can have a BOM."""
+    return data.decode("utf-8-sig" if at_start else "utf-8", "replace")
+
+
+def _read_lines(path, text, opened) -> ExportHistory:
+    """Collect the exports in text. opened is the time its "[0728.81]" timestamps count from, or None."""
+    latest = LatestExport(path, backup=bool(_BACKUP_NAME.fullmatch(path.name)))
+    log = ExportHistory(latest)
+    cur, secs, latest_secs = None, None, None
     for m in _XSE_LINE.finditer(text):
         body = m[2]
         if body.startswith("BEGIN|"):
             cur = []
             secs = float(m[1]) if m[1] else None
         if body.startswith(("SKIP|", "PHASE|")):  # SKIP and PHASE sit outside blocks; keep them even after an unfinished BEGIN.
-            log.after.append(body)
+            latest.after.append(body)
             if body.startswith("PHASE|") and log.blocks:
                 log.phase_after[-1] = True
         if cur is not None:
             cur.append(body)
             if body.startswith("END|"):
                 log.blocks.append(cur)
-                log.begin_secs.append(secs)
                 log.phase_after.append(False)
-                log.after, cur = [], None
-    log.open_block = cur is not None
+                latest.block, latest_secs = cur, secs
+                latest.after, cur = [], None
+    latest.open_block = cur is not None
+    if opened and latest_secs is not None:
+        latest.exported = opened + timedelta(seconds=latest_secs)
     return log
 
 
-def locate(log_path: str | None = None) -> Log:
-    """Return the Log holding the latest complete export, falling back to Launch-backup-*.log files."""
+def _scan_all(path: Path) -> ExportHistory:
+    """Read the whole log. A missing file gives an empty result."""
+    if not path.is_file():
+        return _read_lines(path, "", None)
+    data = path.read_bytes()  # Python uses shared access on Windows, so the running game is not disturbed.
+    text = data.decode("utf-16", "replace") if data[:2] in _UTF16_BOMS else _decode_utf8(data)
+    return _read_lines(path, text, _log_opened(text))
+
+
+def _rfind_line(data, kind, stop):
+    """Return where the last BEGIN or END line (kind) in data[:stop] starts, or -1."""
+    marker = b"XSE: XSE|" + kind + b"|"
+    hit = data.rfind(marker, 0, stop)
+    while hit >= 0:
+        # The marker can also be quoted in another line or in a value, so check the line as _read_lines does.
+        line = data.rfind(b"\n", 0, hit) + 1
+        m = _XSE_LINE.match(_decode_utf8(data[line:hit + len(marker)], line == 0))
+        if m and m[2] == kind.decode() + "|":
+            return line
+        hit = data.rfind(marker, 0, hit)
+    return -1
+
+
+def _latest_start(data):
+    """Return where the BEGIN line of the last complete export starts in UTF-8 log bytes, or -1."""
+    # The last BEGIN with an END somewhere after it starts the last complete export. If several ENDs follow,
+    # the first one closes the export; _read_lines ignores the others.
+    end = _rfind_line(data, b"END", len(data))
+    return _rfind_line(data, b"BEGIN", end) if end >= 0 else -1
+
+
+def _cut_latest(data):
+    """Return (first line, bytes from the last complete export on, whether those start the file), or None.
+
+    data is the whole log as any bytes-like object with rfind. None means that only a full scan can tell:
+    there is no complete export, or the log is UTF-16.
+    """
+    if data[:2] in _UTF16_BOMS:
+        return None
+    start = _latest_start(data)
+    if start < 0:
+        return None
+    return data[:data.find(b"\n")], data[start:], start == 0
+
+
+def _scan_latest(path: Path) -> ExportHistory:
+    """Read only the latest complete export and what follows it; without one, fall back to _scan_all."""
+    cut = None
+    if path.is_file():
+        with path.open("rb") as f:
+            try:
+                data = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+            except (ValueError, OSError):   # An empty file, or one that Windows cannot map right now.
+                data = None
+            if data is not None:
+                # Copy and unmap before parsing: on Windows the game cannot empty or recreate a mapped log.
+                with data:
+                    cut = _cut_latest(data)
+    if cut is None:
+        return _scan_all(path)
+    first, tail, at_start = cut
+    return _read_lines(path, _decode_utf8(tail, at_start), _log_opened(_decode_utf8(first)))
+
+
+def _locate(log_path, scan) -> ExportHistory:
+    """Return scan(path) for the log with the latest complete export, falling back to Launch-backup-*.log files."""
     path = resolve_log_path(log_path)
-    log = scan_log(path)
-    if log.blocks:
+    log = scan(path)
+    if log.latest.block:
         return log
     is_launch_log = path.name.lower() == "launch.log"
     if is_launch_log:
         for b in sorted(path.parent.glob("Launch-backup-*.log"), key=lambda b: b.name, reverse=True):
-            backup = scan_log(b)
-            if backup.blocks:  # Current Launch.log was written after the backup.
-                backup.after += log.after
-                backup.open_block |= log.open_block
-                backup.note = ("# Launch.log has no complete export. Reading an earlier game process's log: "
-                               f"{b.name} (last written {datetime.fromtimestamp(b.stat().st_mtime):%Y-%m-%d %H:%M})")
+            backup = scan(b)
+            if backup.latest.block:  # Current Launch.log was written after the backup.
+                backup.latest.after += log.latest.after
+                backup.latest.open_block |= log.latest.open_block
+                backup.latest.note = (
+                    "# Launch.log has no complete export. Reading an earlier game process's log: "
+                    f"{b.name} (last written {datetime.fromtimestamp(b.stat().st_mtime):%Y-%m-%d %H:%M})")
                 return backup
     where = log_path if log_path and not Path(log_path).is_dir() else str(path)
     if is_launch_log:
         where += " or the Launch-backup-*.log files next to it"
     raise XseError(f"No complete XSE export found in {where}" + ("" if path.exists() else " (the file does not exist)"))
+
+
+def latest_export(log_path: str | None = None) -> LatestExport:
+    """Return the latest complete export. Fast on any log size: it reads the log from the end."""
+    return _locate(log_path, _scan_latest).latest
+
+
+def export_history(log_path: str | None = None) -> ExportHistory:
+    """Return every complete export in the log. Reads the whole log, so use it only when older exports matter."""
+    return _locate(log_path, _scan_all)
 
 
 @dataclass
@@ -330,8 +417,8 @@ def _footer(marks, hidden=True):
 
 def _latest(log_path, keys=("v", "seq", "load", "date", "screen", "trigger", "selected_mission")):
     """Return (log, export, header_lines) for the latest export to start get and soldier output."""
-    log = locate(log_path)
-    ex = parse_export(log.blocks[-1])
+    log = latest_export(log_path)
+    ex = parse_export(log.block)
     line = "# export " + " ".join(f"{k}={ex.begin.value(k)}" for k in keys if ex.begin.get(k) is not None)
     return log, ex, [x for x in (log.note, line) if x]
 
@@ -341,10 +428,14 @@ def read_text(all_exports=False, raw=False, log_path=None, visibility="player") 
 
     With visibility="all", nothing is omitted. Otherwise, records and fields are filtered as in get.
     """
-    log = locate(log_path)
-    out = [log.note, ""] if log.note else []
+    if all_exports:
+        history = export_history(log_path)
+        note, blocks = history.latest.note, history.blocks
+    else:
+        latest = latest_export(log_path)
+        note, blocks = latest.note, [latest.block]
+    out = [note, ""] if note else []
     spec = load_spec()
-    blocks = log.blocks if all_exports else log.blocks[-1:]
     for block in blocks:   # Check every block first so nothing prints if any block has the wrong format version.
         check_version(parse_record(block[0]), spec)
     for block in blocks:
@@ -380,8 +471,8 @@ def _real_time_line(log):
     def at(t):
         return f"{t:%Y-%m-%d %H:%M:%S} ({_ago(t, now)})"
     parts = []
-    if log.opened and log.begin_secs and log.begin_secs[-1] is not None:
-        parts.append("exported=" + at(log.opened + timedelta(seconds=log.begin_secs[-1])))
+    if log.exported:
+        parts.append("exported=" + at(log.exported))
     parts.append("log_written=" + at(datetime.fromtimestamp(log.path.stat().st_mtime)))
     return "real_time: " + " ".join(parts) + f" now={now:%Y-%m-%d %H:%M}"
 
@@ -1083,9 +1174,8 @@ class _Briefing:
                  f"date={ex.begin.value('date')} screen={ex.begin.value('screen')}"]
         if ex.begin.get("selected_mission") is not None:
             parts[0] += f" selected_mission={ex.begin.value('selected_mission')}"
-        if log.opened and log.begin_secs and log.begin_secs[-1] is not None:
-            t = log.opened + timedelta(seconds=log.begin_secs[-1])
-            parts.append(f"exported {t:%Y-%m-%d %H:%M} ({_ago(t, datetime.now())})")
+        if log.exported:
+            parts.append(f"exported {log.exported:%Y-%m-%d %H:%M} ({_ago(log.exported, datetime.now())})")
         if log.after:
             last = parse_record(log.after[-1])
             parts.append("after: " + (f"PHASE (tactical) seq={last.value('seq')}" if last.type == "PHASE"
@@ -1698,8 +1788,8 @@ def briefing_text(top=20, log_path=None, visibility="player") -> str:
     """Build and return the strategic briefing for the latest export (FORMAT.md, 战略概览)."""
     if visibility not in ("player", "all"):
         raise XseError(f"briefing: visibility must be player or all, not '{visibility}'")
-    log = locate(log_path)
-    ex = parse_export(log.blocks[-1])
+    log = latest_export(log_path)
+    ex = parse_export(log.block)
     return "\n".join(_Briefing(log, ex, visibility, max(0, int(top))).build()) + "\n"
 
 

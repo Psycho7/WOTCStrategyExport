@@ -57,35 +57,35 @@ def _begin(block):
     return xq.parse_record(block[0])
 
 
-def pick_base(log, base=None):
+def pick_base(history, base=None):
     """Return (index of the base block, None), or (None, why) when no export can serve as the default base.
 
     Raises XseError when base is given but is not seq@date of an earlier export in this log.
     """
-    last = len(log.blocks) - 1
+    last = len(history.blocks) - 1
     if base is None:
-        i = next((i for i in range(last - 1, -1, -1) if log.phase_after[i]), None)
+        i = next((i for i in range(last - 1, -1, -1) if history.phase_after[i]), None)
         return (i, None) if i is not None else (None, "这份日志里,最新导出之前没有进过战术层的记录,或进战术层之前没有导出")
     m = BASE.fullmatch(base.strip())
     if not m:
         raise xq.XseError(f"changes: base must be seq@date, such as 415@2035-11-17T19:41, not '{base}': "
                           "seq restarts at 1 with every game process, so seq alone can name the wrong export")
-    i = next((i for i, b in enumerate(log.blocks) if _begin(b).value("seq") == str(int(m[1]))), None)
+    i = next((i for i, b in enumerate(history.blocks) if _begin(b).value("seq") == str(int(m[1]))), None)
     if i is None:
-        raise xq.XseError(f"changes: no complete export with seq={m[1]} in {log.path.name}; exports from before "
+        raise xq.XseError(f"changes: no complete export with seq={m[1]} in {history.latest.path.name}; exports from before "
                           "the last game restart cannot be compared")
-    date = _begin(log.blocks[i]).value("date")
+    date = _begin(history.blocks[i]).value("date")
     if date != m[2]:
         raise xq.XseError(f"changes: seq={m[1]} in this log has date={date}, not {m[2]}: the base is from another "
                           "game process, or the date is wrong")
     if i == last:
-        raise xq.XseError(f"changes: {_tag(_begin(log.blocks[i]))} is the latest export; nothing came after it")
+        raise xq.XseError(f"changes: {_tag(_begin(history.blocks[i]))} is the latest export; nothing came after it")
     return i, None
 
 
-def check_path(log, i):
+def check_path(history, i):
     """Check the exports after block i up to the latest: return (why refused, base_ok, warning), each or None."""
-    begins = [_begin(b) for b in log.blocks[i:]]
+    begins = [_begin(b) for b in history.blocks[i:]]
     broken = [j for j, b in enumerate(begins) if j and (b.value("rewind") == "1" or b.value("campaign_changed") == "1")]
     if broken:
         j = broken[-1]
@@ -106,13 +106,14 @@ class Changes(xr.Report):
     NAME = "changes"
     VERSION = 1
 
-    def __init__(self, log, ex, visibility="player", base=None):
+    def __init__(self, log, ex, visibility="player", *, history, base=None):
         super().__init__(log, ex, visibility)
-        self.base_i, self.no_base = pick_base(log, base)
+        self.history = history
+        self.base_i, self.no_base = pick_base(history, base)
         self.default = base is None
         self.old = None
         if self.base_i is not None:
-            self.old = xr.Report(log, xq.parse_export(log.blocks[self.base_i]), visibility)
+            self.old = xr.Report(log, xq.parse_export(history.blocks[self.base_i]), visibility)
 
     # --- pairs of records --------------------------------------------------------------------------
     def both(self, rtype, key):
@@ -384,7 +385,7 @@ class Changes(xr.Report):
         begin = self.old.ex.begin
         how = "last export before the last tactical mission" if self.default else "as asked"
         out = [f"# base: {_tag(begin)} screen={begin.value('screen')} ({how}); now: {_tag(self.ex.begin)}"]
-        why, base_ok, warning = check_path(self.log, self.base_i)
+        why, base_ok, warning = check_path(self.history, self.base_i)
         campaigns = [next((r.value("campaign") for r in ex.head if r.type == "CAMPAIGN"), "")
                      for ex in (self.old.ex, self.ex)]
         if why is None and campaigns[0] != campaigns[1]:
@@ -402,7 +403,8 @@ class Changes(xr.Report):
 
 def changes_text(log_path=None, visibility="player", base=None) -> str:
     """Return what changed from the base export to the latest one."""
-    return xr.run(Changes, log_path, visibility, base=base)
+    history = xq.export_history(log_path)
+    return xr.run(Changes, visibility=visibility, latest=history.latest, history=history, base=base)
 
 
 if __name__ == "__main__":

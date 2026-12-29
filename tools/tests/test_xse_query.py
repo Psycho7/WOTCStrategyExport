@@ -5,7 +5,9 @@ Run with:
 
 Test logs are written to a temporary folder.
 """
+import codecs
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -296,9 +298,9 @@ class StatusTest(TempLogs):
     def test_lines_without_timestamp(self):
         text = "Log: Log file open, 12/17/26 11:00:00\r\n" + "".join(f"XSE: XSE|{b}\r\n" for b in export(5))
         (self.dir / "Launch.log").write_bytes(text.encode("utf-8"))
-        log = xq.locate(str(self.dir / "Launch.log"))
-        self.assertEqual(log.begin_secs, [None])
-        self.assertEqual(log.blocks[0], export(5))   # no trailing "\r"
+        log = xq.latest_export(str(self.dir / "Launch.log"))
+        self.assertIsNone(log.exported)
+        self.assertEqual(log.block, export(5))   # no trailing "\r"
         self.assertIn("seq=5", xq.status_text(str(self.dir / "Launch.log")))
 
     def test_phase_after_aborted_export(self):
@@ -308,6 +310,177 @@ class StatusTest(TempLogs):
         self.assertIn("seq=1", out)
         self.assertIn("after_export: PHASE|phase=tactical|seq=3", out)
         self.assertEqual(xq.read_text(log_path=path).splitlines()[0].split("|")[2], "seq=1")
+
+
+def marks(latest):
+    """Return everything the log-reading code tells about the latest export, for comparing two reads."""
+    return (latest.path, latest.block, latest.exported, latest.after, latest.open_block, latest.backup, latest.note)
+
+
+class LatestExportTest(TempLogs):
+    """latest_export reads the log from its end; it must agree with the full read of export_history."""
+
+    PHASE = "PHASE|phase=tactical|seq=9|campaign=c|date=d"
+    SKIP = "SKIP|trigger=a|reason=unchanged"
+    BACKUP = "Launch-backup-2026.12.16-10.00.00.log"
+
+    def check(self, path=None):
+        """Return the latest export after checking that both entry points agree on it."""
+        path = str(path or self.dir / "Launch.log")
+        latest, history = xq.latest_export(path), xq.export_history(path)
+        self.assertEqual(marks(latest), marks(history.latest))
+        self.assertEqual(latest.block, history.blocks[-1])
+        self.assertEqual(len(history.blocks), len(history.phase_after))
+        return latest
+
+    def fast(self):
+        """Fail when the latest export is found by a full scan instead of from the end of the log."""
+        return mock.patch.object(xq, "_scan_all", side_effect=AssertionError("full scan"))
+
+    def raw(self, data, name="Launch.log"):
+        p = self.dir / name
+        p.write_bytes(data)
+        return p
+
+    def test_reads_from_the_end(self):
+        path = self.launch(*export(1), *export(2), self.SKIP)
+        with self.fast():
+            latest = xq.latest_export(path)
+        self.assertEqual((latest.block, latest.after, latest.open_block), (export(2), [self.SKIP], False))
+        # BEGIN of export 2 is line len(export(1)), written at 6.<line> seconds after the log was opened.
+        self.assertEqual(latest.exported, datetime(2026, 12, 17, 11, 0, 6, len(export(1)) * 10000))
+        self.check()
+
+    def test_unfinished_after_latest(self):
+        self.launch(*export(1), self.SKIP, *export(2)[:4], self.PHASE, self.SKIP)
+        latest = self.check()
+        self.assertEqual((latest.block, latest.after, latest.open_block),
+                         (export(1), [self.SKIP, self.PHASE, self.SKIP], True))
+
+    def test_end_without_begin(self):
+        end = "END|seq=8|lines=3"
+        for name, bodies in {"before": [end, *export(1)], "after": [*export(1), end], "both": [end, *export(1), end, end],
+                             "after with lines": [*export(1), self.SKIP, end, self.PHASE]}.items():
+            with self.subTest(name):
+                path = self.launch(*bodies)
+                with self.fast():
+                    self.assertEqual(xq.latest_export(path).block, export(1))
+                self.check()
+        self.assertEqual(self.check().after, [self.SKIP, self.PHASE])
+        with self.assertRaisesRegex(xq.XseError, "No complete XSE export"):
+            xq.latest_export(self.launch(end, self.SKIP, end))
+
+    def test_interrupted_block(self):
+        self.launch(*export(1), *export(2)[:5], *export(3))
+        latest = self.check()
+        self.assertEqual((latest.block, latest.open_block), (export(3), False))
+        self.assertEqual(xq.export_history(str(self.dir / "Launch.log")).blocks, [export(1), export(3)])
+
+    def test_quoted_markers(self):
+        quotes = ("Log: quoted [0001.00] XSE: XSE|END|seq=7|lines=2", "ScriptLog: XSE: XSE|BEGIN|v=1|seq=7",
+                  "[0001.00] XSE: XSE|NOTE|text=[0001.00] XSE: XSE|END|seq=7", "[0001.00] XSE: XSE|NOTE|text=XSE: XSE|BEGIN|v=1",
+                  "[0001.00] XSE: XSE|NOTE|text=XSE: XSE|END|a=XSE: XSE|BEGIN|b=XSE: XSE|END|")
+        lines = log_text(*export(1), *export(2)).split("\r\n")
+        inside = lines.index(next(l for l in lines if "|seq=2|" in l)) + 3
+        after = len(lines) - 1
+        for at in (inside, after):
+            for quote in (*quotes, "\r\n".join(quotes)):
+                with self.subTest(at=at, quote=quote):
+                    text = "\r\n".join([*lines[:at], quote, *lines[at:]])
+                    path = self.raw(text.encode("utf-8"))
+                    with self.fast():
+                        latest = xq.latest_export(str(path))
+                    self.assertEqual([b for b in latest.block if not b.startswith("NOTE|")], export(2))
+                    self.assertFalse(latest.open_block)
+                    self.check()
+
+    def test_no_complete_export(self):
+        logs = {"unfinished": log_text(self.SKIP, *export(3)[:4], self.PHASE).encode(), "no xse": b"Log: hi\r\n",
+                "empty": b"", "missing": None}
+        for name, data in logs.items():
+            with self.subTest(name):
+                for p in self.dir.iterdir():
+                    p.unlink()
+                path = str(self.dir / "Launch.log") if data is None else str(self.raw(data))
+                for load in (xq.latest_export, xq.export_history):
+                    with self.assertRaises(xq.XseError) as e:
+                        load(path)
+                    self.assertEqual("does not exist" in str(e.exception), data is None)
+                self.write(self.BACKUP, *export(7), self.SKIP)
+                self.raw(b"", "Launch-backup-2026.12.17-10.00.00.log")   # Newer, but has no export.
+                latest = self.check()
+                self.assertEqual((latest.path.name, latest.block, latest.backup), (self.BACKUP, export(7), True))
+                self.assertTrue(latest.note.startswith("# Launch.log has no complete export"))
+                self.assertIn(self.BACKUP, latest.note)
+                unfinished = name == "unfinished"
+                self.assertEqual(latest.after, [self.SKIP, self.SKIP, self.PHASE] if unfinished else [self.SKIP])
+                self.assertEqual(latest.open_block, unfinished)
+
+    def test_encodings(self):
+        text = log_text(*export(1), *export(2), self.SKIP).replace("name=Ann", "name=\u5b89")
+        first_line = "".join(f"[0001.00] XSE: XSE|{b}\r\n" for b in export(2))
+        for codec in ("utf-8", "utf-8-sig", "utf-16"):   # utf-16 writes a BOM.
+            for name, t, opened in (("whole", text, True), ("export on the first line", first_line, False)):
+                with self.subTest(codec=codec, log=name):
+                    self.raw(t.encode(codec))
+                    latest = self.check()
+                    self.assertEqual(latest.block[0], export(2)[0])
+                    self.assertEqual(latest.exported is not None, opened)
+        self.raw(codecs.BOM_UTF16_BE + text.encode("utf-16-be"))
+        self.assertIn("name=\u5b89", "\n".join(self.check().block))
+        self.raw(text.encode("utf-8").replace(b"name=Bob", b"name=\xff\xe5"))   # invalid UTF-8
+        self.assertIn("name=\ufffd\ufffd", "\n".join(self.check().block))
+
+    def test_history_sees_older_exports(self):
+        path = self.launch(*export(1), self.PHASE, *export(2), *export(3))
+        history = xq.export_history(path)
+        self.assertEqual((history.blocks, history.phase_after), ([export(1), export(2), export(3)], [True, False, False]))
+        self.assertEqual(xq.read_text(all_exports=True, log_path=path).count("BEGIN|"), 3)
+        self.assertEqual(xq.read_text(log_path=path).count("BEGIN|"), 1)
+
+    @unittest.skipUnless(os.name == "nt", "only Windows refuses to empty a mapped file")
+    def test_log_is_unmapped(self):
+        path = Path(self.launch(*export(1)))
+        latest = xq.latest_export(str(path))
+        # Not os.truncate: on a mapped file it does nothing and raises no error.
+        with open(path, "wb"):
+            pass
+        self.assertEqual(path.stat().st_size, 0)
+        self.assertEqual(latest.block, export(1))
+
+    def test_log_cannot_be_mapped(self):
+        path = self.launch(*export(1), *export(2), self.SKIP)
+        with mock.patch.object(xq.mmap, "mmap", side_effect=OSError(22, "cannot map")):
+            self.assertEqual(self.check().block, export(2))
+            self.assertIn("seq=2", xq.status_text(path))
+
+    def test_latest_start_takes_bytes(self):
+        data = log_text(*export(1), *export(2)).encode("utf-8")
+        start = xq._latest_start(data)
+        self.assertTrue(data[start:].startswith(b"[0006."))
+        self.assertEqual(data[start:].count(b"XSE|BEGIN|"), 1)
+        self.assertIn(b"|seq=2|", data[start:].split(b"\n")[0])
+
+    def test_random_logs_cut_anywhere(self):
+        rng = random.Random(1228)
+        pool = [*["BEGIN|v=1|seq=1", "END|seq=1|lines=2"] * 3, "SKIP|reason=unchanged", self.PHASE, "INV|item=\u5251",
+                "NOTE|text=XSE: XSE|END|x", "NOTE|text=[0001.00] XSE: XSE|BEGIN|x"]
+        plain = ["Log: other", "Log: XSE: XSE|END|x", "", "\r[0001.00] XSE: XSE|END|x"]
+        name = self.dir / "Launch.log"
+        found = 0
+        for _ in range(60):
+            lines = ["Log: Log file open, 12/17/26 11:00:00"] if rng.random() < 0.8 else []
+            for i in range(rng.randrange(1, 30)):
+                stamp = rng.choice((f"[{i:04d}.50] ", "", "[x] "))
+                lines.append(rng.choice(plain) if rng.random() < 0.2 else f"{stamp}XSE: XSE|{rng.choice(pool)}")
+            text = rng.choice(("\r\n", "\n")).join(lines) + "\n"
+            data = text.encode(rng.choice(("utf-8", "utf-8-sig")))
+            for cut in {len(data), *(rng.randrange(len(data)) for _ in range(12))}:
+                name.write_bytes(data[:cut])
+                fast, full = xq._scan_latest(name).latest, xq._scan_all(name).latest
+                self.assertEqual(marks(fast), marks(full), data[:cut])
+                found += fast.block is not None
+        self.assertGreater(found, 300)   # Enough logs had a complete export to compare.
 
 
 class GetTest(TempLogs):

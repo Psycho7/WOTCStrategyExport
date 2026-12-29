@@ -1,14 +1,20 @@
 """Timeline report (FORMAT.md, 时间线): what is idle now, what happens until the month-end supply drop,
-how urgent the Avatar Project is, and where each Chosen stands.
+which missions can be launched, how urgent the Avatar Project is, and where each Chosen stands.
 
 Answers "现在该干什么" after returning to the Avenger and "现在适合打某个天选者吗". Facts and values
 computed by the game's rules only (est=1); what to do is the reader's decision.
 
 Records:
 - TL_RES: resources, monthly income, soldiers who can deploy now.
-- TL_IDLE: lab, proving ground, covert slot idle; idle engineers; empty staff slots someone could fill.
-- TL_EV: events until the month end, sorted by time, and the month end itself. Soldier events carry
-  deploy= (soldiers who can deploy after it).
+- TL_IDLE: lab, proving ground, covert slot idle; idle engineers; empty staff slots someone could fill;
+  empty resistance order slots.
+- TL_UP: soldiers with a promotion waiting and pairs that can form or raise a bond.
+- TL_EV: what is running, sorted by time (projects, training, construction, the scan where the Avenger is, soldiers
+  recovering until the month end), and the month end itself. Soldier events carry deploy= (soldiers who can
+  deploy after it).
+- TL_MIS: missions that can be launched or are about to expire; how many are locked.
+- TL_NET: resistance contacts and the regions that can be contacted now.
+- TL_SCAN: where the Avenger is and the other scan sites.
 - TL_DOOM: Avatar Project meter, timers and the earliest time it can fill (full_min), with what fills it.
 - TL_SRC: one line per mission holding Avatar progress.
 - TL_CHOSEN: one line per Chosen.
@@ -200,7 +206,7 @@ def full_min_detail(m, destroy=None):
 
 class Timeline(xr.Report):
     NAME = "timeline"
-    VERSION = 2
+    VERSION = 3
 
     def __init__(self, log, ex, visibility="player", facility=None):
         super().__init__(log, ex, visibility)
@@ -267,7 +273,9 @@ class Timeline(xr.Report):
                 in_action[st.get("unit_id")] = st.get("action_id")
         events = []
         now_ok = now_tired = 0
-        for s, _ in self.soldiers():
+        for s, sub in self.soldiers():
+            psi_h = next((xr.ints(t.get("hours")) for t in sub.get("S_PSI_TRAIN", [])
+                          if t.get("paused") != "1" and xr.ints(t.get("hours"), -1) >= 0), None)
             will_h = xr.ints(s.use("will_rec_h"), None) if s.get("will_rec_h") else None
             mental = s.get("mental_t")
             hq = s.get("hq_status")
@@ -283,6 +291,8 @@ class Timeline(xr.Report):
                     s["_action"] = aid
                 elif hq == "eStatus_Healing":
                     parts.append(("伤愈", ui_hours(s)))
+                elif psi_h is not None:
+                    parts.append(("灵能训练", psi_h))
                 elif hq in ("eStatus_Training", "eStatus_PsiTesting", "eStatus_PsiTraining"):
                     parts.append(("训练", ui_hours(s)))
                 elif hq != "eStatus_Active":
@@ -362,6 +372,25 @@ class Timeline(xr.Report):
             place = room.get("facility") or room.get("feature") or s.get("room_id")
             slots[place] = slots.get(place, 0) + 1
         b.add("slots", [f"{k}:{v}" for k, v in slots.items()])
+        if any(c.get("card") for c in self.recs("R_HAND")):
+            b.add("cards", sum(1 for o in self.recs("R_ORDER") if o.get("empty") == "1") or None)
+        return [b.text()] if len(b.parts) > 1 else []
+
+    def upgrades(self):
+        """TL_UP: soldiers whose promotion or perk choice waits, and pairs the game marks ready to bond."""
+        b = self.line("TL_UP")
+        promo = []
+        here = {s.get("id"): s for s, _ in self.soldiers()}
+        bonds = []
+        for s, sub in self.soldiers():
+            if s.get("can_rank_up") == "1" or s.get("perk_available") == "1":
+                promo.append(xr.ref(s.use("name"), s.use("id")))
+            for c in sub.get("S_COHESION", []):   # Under one of the two only, so each pair comes once.
+                mate = here.get(c.get("mate_id"))
+                if c.get("ready") == "1" and mate is not None:
+                    bonds.append(f"{xr.ref(s.use('name'), s.use('id'))}+{xr.ref(mate.use('name'), mate.use('id'))}"
+                                 f"(L{xr.ints(c.use('level')) + 1})")
+        b.add("promo", promo).add("bond_up", bonds)
         return [b.text()] if len(b.parts) > 1 else []
 
     def events(self, me_h, sold_events):
@@ -370,9 +399,10 @@ class Timeline(xr.Report):
         horizon = me_h if me_h is not None else self.month_h()
         if horizon is None:
             horizon = math.inf
+        # Projects run on past the month end and are few: list them all. The horizon only limits recovery.
         for p in self.recs("R_PROJECT"):
             h = xr.ints(p.get("hours"), -1)
-            if p.get("paused") == "1" or h < 0 or h > horizon:
+            if p.get("paused") == "1" or h < 0:
                 continue
             kind = "研究" if p.get("list") == "labs" else "暗影舱"
             b = hours(self.line("TL_EV"), xr.ints(p.use("hours"))).add("kind", kind).add("n", p.use("tech"))
@@ -380,23 +410,30 @@ class Timeline(xr.Report):
         pg = self.recs("PG_QUEUE")
         for i, p in enumerate(pg):
             h = xr.ints(p.get("hours"), -1)
-            if h < 0 or h > horizon:
+            if h < 0:
                 continue
             b = hours(self.line("TL_EV"), xr.ints(p.use("hours"))).add("kind", "试验场").add("n", p.use("tech"))
             b.add("free", "1" if i == len(pg) - 1 else None)
             rows.append((h, b.text()))
+        rows += self.construction()
+        scan = self.scan_event()
+        if scan:
+            rows.append(scan)
         # Soldier events, grouped by time and kind (one line per covert action).
         soldiers = self.soldiers()
+        rows += self.psi_training(soldiers)
         groups = {}
         for h, kind, s in sold_events:
+            if kind == "灵能训练":
+                continue   # Has its own line from psi_training.
             # Days from the UI are rounded up: such an event can be up to 23 h earlier than h.
             early = h - 23 if kind in ("伤愈", "训练") or (kind == "隐秘行动" and not s.get("_action")) else h
-            if early > horizon:
+            if early > horizon and kind != "隐秘行动":
                 continue
-            key = (h, kind, s.get("_action") if kind == "隐秘行动" else None)
+            key = (h, h if early > horizon else min(h, horizon), kind, s.get("_action") if kind == "隐秘行动" else None)
             groups.setdefault(key, []).append(s)
         covert = {c.get("action_id"): c for c in self.recs("COVERT")}
-        for (h, kind, aid), ss in groups.items():
+        for (h, at, kind, aid), ss in groups.items():
             b = self.line("TL_EV")
             if kind in ("伤愈", "训练") or (kind == "隐秘行动" and not aid):
                 b.add("d", -(-h // 24))
@@ -410,7 +447,7 @@ class Timeline(xr.Report):
             b.add("deploy", xr.fmt_deploy(*self.deploy_at(soldiers, h))).est()
             # Sort by h, the time the deploy count is for; a UI-day event that may still come before the
             # month end stays before the month-end line.
-            rows.append((min(h, horizon), b.text()))
+            rows.append((at, b.text()))
         if me_h is not None:
             b = hours(self.line("TL_EV"), me_h).add("kind", "月末")
             if self.has_soldiers():
@@ -418,6 +455,156 @@ class Timeline(xr.Report):
             rows.append((me_h, b.text()))
         rows.sort(key=lambda x: x[0])
         return [r for _, r in rows]
+
+    def psi_training(self, soldiers):
+        """Return TL_EV rows for running psi training (S_PSI_TRAIN has hours; most of these soldiers can deploy)."""
+        rows = []
+        for s, sub in soldiers:
+            for t in sub.get("S_PSI_TRAIN", []):
+                h = xr.ints(t.get("hours"), -1)
+                if t.get("paused") == "1" or h < 0:
+                    continue
+                b = hours(self.line("TL_EV"), xr.ints(t.use("hours"))).add("kind", "灵能训练")
+                b.add("n", t.use("abil", None)).add("who", xr.ref(s.use("name"), s.use("id")))
+                if s.get("can_deploy") != "1" and s.get("_ready") == h:   # A rookie comes back when it ends.
+                    b.add("deploy", xr.fmt_deploy(*self.deploy_at(soldiers, h))).est()
+                rows.append((h, b.text()))
+        return rows
+
+    def construction(self):
+        """Return TL_EV rows for rooms being built or cleared and facility upgrades being installed."""
+        rows = []
+        rooms = {r.get("room_id"): r for r in self.recs("ROOM")}
+        work = [(r, "建造", r.use("facility", None)) for r in rooms.values() if r.get("state") == "under_construction"]
+        work += [(r, "挖掘", r.use("feature", None)) for r in rooms.values() if r.get("state") == "clearing"]
+        work += [(u, "升级", u.use("upgrade", None)) for u in self.recs("R_UPGRADE") if u.get("status") == "building"]
+        for r, kind, name in work:
+            h = xr.ints(r.get("hours"), -1)
+            if r.get("paused") == "1" or h < 0:
+                continue
+            rows.append((h, hours(self.line("TL_EV"), xr.ints(r.use("hours"))).add("kind", kind).add("n", name).text()))
+        return rows
+
+    # --- missions, contacts, scan sites ------------------------------------------------------------
+    def mission_lines(self):
+        """TL_MIS: every mission except the locked ones, which are only counted."""
+        out, locked = [], 0
+        for m in self.recs("MISSION"):
+            # expires_h is a spoiler: Visible leaves it out unless visibility is all.
+            if m.get("locked") == "1" and m.get("expiring") != "1" and not m.get("expires_h"):
+                locked += 1
+                continue
+            b = self.line("TL_MIS").add("id", m.use("id")).add("n", m.use("mission"))
+            b.add("source_t", m.use("source_t")).add("reg", m.use("region")).add("rw", m.use("reward", None))
+            b.add("exp", m.use("expiring", None)).add("exp_h", m.use("expires_h", None))
+            b.add("rank_limit", m.use("rank_limit", None))
+            if m.get("can_launch") != "1":
+                b.add("can_launch", 0).add("locked", m.use("locked", None))
+                b.add("launch_block", m.use("launch_block", None))
+            out.append(b.text())
+        if locked:
+            out.append(self.line("TL_MIS").add("locked_n", locked).text())
+        return out
+
+    def network(self):
+        """TL_NET: contacts used/capacity and the regions the map offers for contact, with cost and scan days."""
+        net = self.one("RES_NETWORK")
+        if net is None:
+            return []
+        offers = []
+        for r in self.recs("REGION"):
+            if r.get("next") != "contact":
+                continue
+            parts = [r.use("cost", None), f"{r.use('next_days')}天" if r.get("next_days") else None,
+                     "买不起" if r.get("afford") == "0" else None]
+            offers.append(f"{r.use('region')}({'、'.join(p for p in parts if p)})")
+        b = self.line("TL_NET").add("contacts", net.use("contacts", None)).add("contact", offers)
+        return [b.text()] if len(b.parts) > 1 else []
+
+    def avenger_at(self):
+        """Return (scan site or None, region or None) where the Avenger is (AVENGER.at_id)."""
+        av = self.one("AVENGER")
+        at = av.get("at_id") if av is not None else None
+        if at is None:
+            return None, None
+        site = next((s for s in self.recs("SCAN_SITE") if s.get("site_id") == at), None)
+        return site, None if site else next((r for r in self.recs("REGION") if r.get("region_id") == at), None)
+
+    def scan_event(self):
+        """Return the TL_EV row for the scan where the Avenger is, or None.
+
+        est=1: a scan runs only while the Avenger stays there and the player lets time pass. A faction HQ scan
+        repeats, and gives something per round only in intel mode (XComGameState_Haven.Update).
+        """
+        site, region = self.avenger_at()
+        b = self.line("TL_EV")
+        if site is not None and site.get("scan_h"):
+            if site.get("kind") == "faction_hq" and site.get("mode_t") != "ResistanceMode_Intel":
+                return None
+            h = xr.ints(site.use("scan_h"))
+            hours(b, h).add("kind", "扫描").add("id", site.use("site_id")).add("n", site.use("name"))
+            left = self.drop_left(site)
+            b.add("rw", f"{self.site_reward(site)}({left})" if left else self.site_reward(site))
+        elif region is not None and region.get("scan_hours"):
+            h = xr.ints(region.use("scan_hours"))
+            hours(b, h).add("kind", "扫描").add("id", region.use("region_id")).add("n", self.region_scan(region))
+        else:
+            return None
+        return h, b.est().text()
+
+    @staticmethod
+    def region_scan(r):
+        return f"{r.use('region')}({'联络' if r.get('scan') == 'contact' else '中继站'})"
+
+    @staticmethod
+    def site_reward(s):
+        """Return what one scan of site s gives, as the player can know it, or None."""
+        if s.get("kind") == "supply_drop":
+            return f"{s.use('next_supplies')} 补给" if s.get("next_supplies") else None
+        if s.get("kind") == "faction_hq":
+            return "情报" if s.get("mode_t") == "ResistanceMode_Intel" else None
+        return s.use("reward", None)
+
+    @staticmethod
+    def drop_left(s):
+        """Return what is left of a supply drop and the days to take it all, as the map shows it.
+
+        None on the last scan, where one scan is all that is left, and for the other sites.
+        """
+        if s.get("kind") != "supply_drop" or not s.get("next_supplies") or s.get("supplies") == s.get("next_supplies"):
+            return None
+        return f"全部 {s.use('supplies')} 补给、{s.use('scan_days')} 天"
+
+    def scan_line(self):
+        """TL_SCAN: where the Avenger is, and the other scan sites with what they give and the hours of one scan.
+
+        Faction HQs other than the one the Avenger is at are left out: they are always there.
+        """
+        here, region = self.avenger_at()
+        b = self.line("TL_SCAN")
+        if here is not None:
+            mode = f"({here.use('mode')})" if here.get("mode") else ""
+            b.add("here", f"{here.use('name')}{mode}")
+        elif region is not None:
+            b.add("here", region.use("region"))
+        bm = self.one("BLACK_MARKET") or {}
+        sites = []
+        for s in self.recs("SCAN_SITE"):
+            if s.get("kind") == "faction_hq" or s is here:
+                continue
+            parts = [self.site_reward(s)]
+            if s.get("kind") == "black_market":
+                parts.append({"open": "开放", "closed": "关闭"}.get(bm.get("state")))
+            if s.get("scan_h"):
+                parts.append(f"{s.use('scan_h')}h")
+            text = "、".join(p for p in parts if p)
+            left = self.drop_left(s)
+            sites.append(f"{s.use('name')}#{s.use('site_id')}({text}{'；' + left if left else ''})")
+        for r in self.recs("REGION"):   # A contact or outpost scan that was started and then left.
+            if r.get("scan") and r is not region:
+                sites.append(f"{self.region_scan(r)}({r.use('scan_hours')}h)")
+        b.add("sites", sites)
+        return [b.text()] if len(b.parts) > 1 else []
 
     # --- Avatar Project --------------------------------------------------------------------------
     def doom_model(self, lose=False):
@@ -673,7 +860,6 @@ class Timeline(xr.Report):
             b.add(key, f"{pct}({names[new]})" if new != lv else pct)
 
     def chosen(self):
-
         factions = {f.get("faction_t"): f for f in self.recs("FACTION")}
         covert = self.recs("COVERT")
         staff = {}
@@ -759,8 +945,8 @@ class Timeline(xr.Report):
     def body(self):
         now_ok, now_tired, sold_events = self.roster_plan()
         me_h = self.month_end()
-        return (self.resources(now_ok, now_tired) + self.idle() + self.events(me_h, sold_events)
-                + self.doom() + self.chosen())
+        return (self.resources(now_ok, now_tired) + self.idle() + self.upgrades() + self.events(me_h, sold_events)
+                + self.mission_lines() + self.network() + self.scan_line() + self.doom() + self.chosen())
 
 
 def timeline_text(log_path=None, visibility="player", facility=None) -> str:
